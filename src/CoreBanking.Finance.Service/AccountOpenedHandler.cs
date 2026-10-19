@@ -26,6 +26,13 @@ public static class AccountOpenedHandler
             throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
     }
 
+    public static void Before(AccountOpened message, Envelope envelope, BankTenantRegistry tenants, IMessageContext context)
+    {
+        ValidateContext(message, envelope, tenants);
+        if (context.TenantId != message.TenantId)
+            throw new InvalidOperationException("Finance message context tenant does not match the contract.");
+    }
+
     public static async Task<IStartStream?> Handle(
         AccountOpened message, Envelope envelope, IDocumentSession session,
         BankTenantRegistry tenants, ILogger<GLJournalTransaction> logger, CancellationToken cancellationToken)

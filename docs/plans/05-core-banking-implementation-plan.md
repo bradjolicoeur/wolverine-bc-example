@@ -141,18 +141,18 @@ Tasks:
 **E1-S1 — Tenant registry and database selection.** *As a bank platform operator, I want each tenant mapped to its own database in each context so that bank data has an explicit isolation boundary.* **Owner:** Backend · **Size:** L
 
 Acceptance criteria:
-- Given tenant `northbank`, when all context/bank databases are provisioned and registered, Marten resolves the mapping to `accounts-northbank`; no cross-context DB reuse.
+- Given tenant `harborcu`, when all context/bank databases are provisioned and registered, Marten resolves the mapping to `accounts-harborcu` (separate from `accounts-demobank` and both Finance DBs); no cross-context DB reuse.
 - Given unknown/unprovisioned tenant, when a request/message arrives, it fails closed before database access and leaves no default-tenant writes.
 - Unprovisioned DBs fail visibly before use. After DB creation, startup setup initializes Wolverine storage across registered tenant databases; repeatable setup is safe.
 
 Tasks:
-- [ ] Define `TenantId`, `TenantDatabaseRegistry` and connection reference/config contracts in `CoreBanking.ServiceDefaults` or a narrowly scoped infrastructure project; no shared domain model.
-- [ ] Implement an allowlisted per-service tenant-to-connection registry in each `Persistence/MartenConfiguration.cs`; after DB provisioning, register each mapping with `MultiTenantedDatabases(tenancy => tenancy.AddSingleTenantDatabase(connectionString, tenantId))`.
-- [ ] Configure `.IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()` per service; use a master DB per context shared by that service's replicas and initialize Wolverine resources across mapped tenant DBs.
-- [ ] Define bank fixtures and provision each context/bank DB plus per-service master DB using `AddDatabase()` in `CoreBanking.AppHost/Program.cs`; use `WithReference()` and `WaitFor()` for service startup. Aspire resources do not create Marten tenant mappings.
-- [ ] Add idempotent database provisioning before tenant registration, then invoke Marten/Wolverine startup setup; add a `CoreBanking.TenantProvisioning` command or documented AppHost dev fixture.
-- [ ] Add tests for unknown tenant, wrong database mapping and repeatable schema setup.
-- [ ] Make tenant provisioning register the matching realm issuer and service-client configuration atomically with each tenant database mapping; reject partial provisioning.
+- [x] Define canonical tenant ids, `BankTenant` / `BankTenantRegistry`, `TenantDatabaseRegistry` and connection reference/config contracts in `CoreBanking.ServiceDefaults`; no shared domain model. `BankTenant.TenantId` is the stable canonical id (a string), not the realm name.
+- [x] Implement an allowlisted per-service tenant-to-connection registry in each `Persistence/MartenConfiguration.cs`; after DB provisioning, register each mapping with `MultiTenantedDatabases(tenancy => tenancy.AddSingleTenantDatabase(connectionString, tenantId))`.
+- [x] Configure `.IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()` per service; use a master DB per context shared by that service's replicas and initialize Wolverine resources across mapped tenant DBs.
+- [x] Define bank fixtures and provision each context/bank DB plus per-service master DB using `AddDatabase()` in `CoreBanking.AppHost/Program.cs`; use `WithReference()` and `WaitFor()` for service startup. Aspire resources do not create Marten tenant mappings.
+- [x] Add idempotent database provisioning before tenant registration, then invoke Marten/Wolverine startup setup; add a `CoreBanking.TenantProvisioning` command or documented AppHost dev fixture.
+- [x] Add tests for unknown tenant, wrong database mapping and repeatable schema setup.
+- [x] Make tenant provisioning register the matching realm issuer and service-client configuration atomically with each tenant database mapping; reject partial provisioning.
 
 **E1-S2 — Trusted tenant flow over HTTP and RabbitMQ.** *As a bank API client, I want tenant identity validated at ingress and propagated through messages so that requests cannot cross bank boundaries.* **Owner:** Backend · **Size:** M
 
@@ -162,11 +162,13 @@ Acceptance criteria:
 - Mismatched or missing tenant values are rejected/poisoned through configured Wolverine error handling without writing to another tenant.
 
 Tasks:
-- [ ] Replace development-only bank-client auth with the E11 allowlisted issuer-to-tenant resolver in `CoreBanking.ServiceDefaults`; reject unknown issuer and route/claim tenant mismatch before Marten session creation. For trusted validated `tenant` claims, configure Wolverine HTTP with `opts.TenantId.IsClaimTypeNamed("tenant")`; validate its canonical value against issuer registry, route, envelope and Marten mapping before any session access. See the [Wolverine HTTP tenancy guide](https://wolverinefx.net/guide/http/tenancy).
-- [ ] Set the canonical verified tenant on outgoing messages and validate consumer `IMessageContext.TenantId` against contract and provisioned tenant registry; reject unknown or mismatched context before opening the tenant database.
-- [ ] Add `TenantId` to all integration contracts in `CoreBanking.Contracts` and validate contract/envelope equality in consumers.
-- [ ] Test HTTP issuer/route/claim tenant mismatch and Rabbit envelope/contract tenant mismatch using validated identities, real Wolverine envelopes and tracked sessions.
-- [ ] Cover realm-to-canonical-tenant authorization explicitly: tenant A realm/token on tenant B route, tenant claim inconsistent with registered issuer, unknown/retired realm mapping, wrong database registry entry; assert denial before any Marten session/write.
+- [x] Replace development-only bank-client auth with the E11 allowlisted issuer-to-tenant resolver in `CoreBanking.ServiceDefaults`; reject unknown issuer and route/claim tenant mismatch before Marten session creation. The resolver writes trusted internal `core_banking_tenant` from validated issuer after checking `tenant_id`; configure Wolverine HTTP with `opts.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim)`; validate its canonical value against issuer registry, route, envelope and Marten mapping before any session access. See the [Wolverine HTTP tenancy guide](https://wolverinefx.net/guide/http/tenancy).
+- [x] Set the canonical verified tenant on outgoing messages and validate consumer `IMessageContext.TenantId` against contract and provisioned tenant registry; Finance native-mapper ingress validates tenant/body/headers before inbox DB selection. Invalid envelopes go to a master-inbox rejection handler and durable poison storage, never a default business DB.
+- [x] Add `TenantId` to all integration contracts in `CoreBanking.Contracts` and validate contract/envelope equality in consumers.
+- [x] Test HTTP issuer/route/claim tenant mismatch and Rabbit envelope/contract tenant mismatch using validated identities and real broker-delivered Wolverine envelopes; assert durable poison and no cross-bank writes. Standalone tracked-session replay remains an E9 follow-up, not required in place of this stronger live-broker boundary check.
+- [x] Cover realm-to-canonical-tenant authorization explicitly: tenant A realm/token on tenant B route, tenant claim inconsistent with registered issuer, unknown/retired realm mapping, wrong database registry entry; assert denial before any Marten session/write.
+
+**E1 implementation evidence (2026-10-19):** Two provisioned banks (`demobank`, `harborcu`), exact-issuer named JWT schemes, canonical-tenant authorization, four isolated business DBs and per-context masters. Final broker/schema-inclusive cold suites passed **48/48 twice**, including two live schema reapplications per context with data/schema snapshots unchanged; see `docs/validation/e0-backend-slice.md` and Tester evidence.
 
 ### E11 — Identity, access policies, and actor audit
 
@@ -183,10 +185,10 @@ Tasks:
 - [x] Add `Aspire.Keycloak.Authentication` to services and use separate named-realm registrations, e.g. `AddKeycloakJwtBearer("keycloak", "demobank", "demobank")`; see [client extension source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs). Package/Aspire compatibility and actual issuer URL behavior verified locally; see `docs/validation/e0-platform-smoke.md`.
 - [x] Add top-level complete Keycloak realm-export JSON files under `realms/`, with local-only clients, roles (no browser redirect flow in this slice) and deterministic users; exclude production secrets. `WithRealmImport` consumes top-level `.json` files only; subdirectories are ignored and an already-existing realm is skipped (see [Keycloak import/export documentation](https://www.keycloak.org/server/importExport)).
 - [x] Document initial-import-only behavior and add a safe disposable Keycloak volume reset or deliberate import/update workflow; persistent data volumes do not reconcile changed JSON.
-- [ ] Implement `IssuerTenantRegistry` in `CoreBanking.ServiceDefaults` mapping exact validated issuer URLs to stable canonical `TenantId` and tenant DB registry; realm names are not assumed to equal business tenant IDs. Accept only configured realms/JWKS and validate issuer, audience, signature and lifetime.
+- [x] Implement exact-issuer resolution in `BankTenantRegistry` in `CoreBanking.ServiceDefaults` mapping exact validated issuer URLs to stable canonical `TenantId` and tenant DB registry; realm names are not assumed to equal business tenant IDs. Accept only configured realms/JWKS and validate issuer, audience, signature and lifetime.
 - [x] Register a named `JwtBearer` scheme per allowlisted realm with separate Authority, expected issuer and audience; optionally use a policy scheme to route on parsed-but-unvalidated `iss` only among those fixed names. The chosen scheme must validate signature, expiry, exact issuer and audience. See [JWT bearer](https://learn.microsoft.com/aspnet/core/security/authentication/configure-jwt-bearer-authentication) and [policy schemes](https://learn.microsoft.com/aspnet/core/security/authentication/policyschemes).
 - [x] Configure each realm using a unique named scheme through `AddKeycloakJwtBearer(serviceName, realm, schemeName)`; do not repeatedly register the default `Bearer` scheme. Authority, discovery issuer and token `iss` verified live against the browser-reachable localhost URL. Browser/OIDC callback testing remains a separate open task below.
-- [ ] Add startup/health validation that each mapped realm tenant has provisioned context databases; fail closed on missing or conflicting mappings.
+- [x] Add startup/health validation that each mapped realm tenant has provisioned context databases; fail closed on missing or conflicting mappings.
 - [ ] Add issuer allowlist, unknown issuer, wrong audience, expired token and mismatched route/claim tenant tests for every realm, including realm A token against realm B URL/tenant.
 - [ ] Exercise an actual browser login and API validation per realm; assert Keycloak discovery issuer, token `iss`, configured Authority, callback/redirect URLs and browser-reachable hostname match exactly. Test internal-container versus browser-facing address differences.
 
@@ -468,7 +470,7 @@ Acceptance criteria:
 Tasks:
 - [ ] Add Wolverine tracked-session tests for `AccountOpened` to Finance and duplicate source-event handling.
 - [x] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
-- [ ] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
+- [x] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
 - [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
 - [ ] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime.
 

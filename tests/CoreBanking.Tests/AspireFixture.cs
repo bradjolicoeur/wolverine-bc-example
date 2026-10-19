@@ -30,6 +30,7 @@ public sealed class AspireFixture : IAsyncLifetime
         Keycloak = _application.CreateHttpClient("keycloak");
         CritterWatch = _application.CreateHttpClient("critterwatch-console");
         await WaitForHttpAsync(Accounts, "/health");
+        await WaitForHttpAsync(Finance, "/health");
         await WaitForHttpAsync(Keycloak, "/realms/demobank/.well-known/openid-configuration");
         await WaitForHttpAsync(CritterWatch, "/");
     }

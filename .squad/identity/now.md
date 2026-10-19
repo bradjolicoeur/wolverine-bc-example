@@ -1,3 +1,3 @@
 # Now
 
-Focus: E0 walking skeleton complete. Next: E1 database-per-tenant with a second tenant, and E11 identity.
+Focus: E1 done (database-per-tenant, issuer→tenant, ingress quarantine); next E7 (contracts/durability/error policy) then E11.

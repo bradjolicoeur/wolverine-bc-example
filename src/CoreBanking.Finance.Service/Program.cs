@@ -1,49 +1,35 @@
-using CoreBanking.Finance.Service;
+using CoreBanking.Finance.Service.Persistence;
+using CoreBanking.Finance.Service.Messaging;
 using CoreBanking.Finance.Service.Features;
 using CoreBanking.ServiceDefaults;
-using JasperFx.Resources;
-using Marten;
+using JasperFx.MultiTenancy;
 using Wolverine;
 using Wolverine.CritterWatch;
+using Wolverine.ErrorHandling;
 using Wolverine.Marten;
 using Wolverine.RabbitMQ;
+using Wolverine.RabbitMQ.Internal;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
-var authority = builder.Configuration["Identity:Authority"]
-    ?? (builder.Environment.IsDevelopment() ? "http://localhost:18080/realms/demobank"
-        : throw new InvalidOperationException("Missing allowlisted Identity:Authority."));
-builder.Services.AddSingleton(new BankTenantRegistry(authority));
-
-var tenantConnection = builder.Configuration.GetConnectionString("finance-demobank")
-    ?? throw new InvalidOperationException("Missing finance-demobank connection string.");
-var masterConnection = builder.Configuration.GetConnectionString("finance-master")
-    ?? throw new InvalidOperationException("Missing finance-master connection string.");
+var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(tenants);
+builder.AddFinancePersistence(tenants);
 var rabbitConnection = builder.Configuration.GetConnectionString("rabbitmq")
     ?? throw new InvalidOperationException("Missing rabbitmq connection string.");
-
-builder.Services.AddMarten(options =>
-    {
-        options.MultiTenantedDatabases(tenancy =>
-            tenancy.AddSingleTenantDatabase(tenantConnection, "demobank"));
-        options.Events.AddEventType<GLJournalPosted>();
-        options.Events.MetadataConfig.UserNameEnabled = true;
-        options.Events.MetadataConfig.HeadersEnabled = true;
-        options.Events.MetadataConfig.CausationIdEnabled = true;
-        options.Events.MetadataConfig.CorrelationIdEnabled = true;
-    })
-    .ApplyAllDatabaseChangesOnStartup()
-    .IntegrateWithWolverine(options => options.MainDatabaseConnectionString = masterConnection);
-builder.Services.AddResourceSetupOnStartup();
 builder.Host.UseWolverine(options =>
 {
     options.ServiceName = "CoreBanking.Finance.Service";
     options.EnableRelayOfUserName = true;
+    options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
+    options.Policies.OnException<RejectedBankTenantException>().MoveToErrorQueue();
     options.Durability.Mode = DurabilityMode.Balanced;
     options.UseRabbitMq(new Uri(rabbitConnection))
         .DisableDeadLetterQueueing().AutoProvision();
     options.ListenToRabbitQueue("finance");
-    options.ListenToRabbitQueue("finance.account-opened");
+    options.ListenToRabbitQueue("finance.account-opened")
+        .UseInterop((runtime, endpoint) =>
+            new BankTenantEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants));
     options.Policies.UseDurableInboxOnAllListeners();
     options.Policies.UseDurableOutboxOnAllSendingEndpoints();
     options.Policies.UseDurableLocalQueues();

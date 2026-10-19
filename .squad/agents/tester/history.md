@@ -47,3 +47,24 @@ Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plan
 - Backend-reported full validation: **26 passed / 0 skipped / 0 failed** (~20 seconds), build **0 warnings / 0 errors**. All containers and service/DCP processes stopped and scratch files removed. Tester did not launch overlapping validation.
 - Accounts endpoint types now live in `Features/OpenAccount.cs`, `Features/GetAccount.cs`, and `Features/Ping.cs`; Finance diagnostics lives in `Features/GetJournalDiagnostics.cs`. Success routes/JSON are unchanged.
 Convention: one Wolverine endpoint/handler per file with its request/response contracts and validators (Features/ folder); shared integration events stay in CoreBanking.Contracts.
+
+### 2026-10-19 — E1 isolation test implementation and Backend validation handoff
+- Added ten full-stack cases in `TenantIsolationTests`: each bank owns account/read/journal state only in its own DBs, foreign token reads cannot leak it, own scoped reads work, signed mismatched/unknown tenant claims and foreign/unknown scoped routes deny without writes, per-realm issuer/token alignment, and four distinct initialized databases.
+- Added nine fast `TenantProvisioningTests` cases covering canonical tenant different from realm name, unknown/retired issuer and mismatched tenant rejection, missing/swapped/cross-context DB connections, duplicate/partial bank entries and absent service client.
+- `DemoIdentity.Load(realm)` and optional token `clientId` load Backend-owned realm credentials; project copies all realm exports. Backend fixture contract: harborcu teller2; demobank core-banking-mismatched and core-banking-unknown clients for genuinely signed invalid-context tokens.
+- Full solution compilation after test additions: zero warnings/errors. No tests/AppHost launched: Backend owns final full Aspire run and cleanup; expected suite total45. E9 add-two-tenant-fullstack checkbox ticked; broader E1 tests task remains pending repeated schema setup evidence.
+- Test README and tester-e1-isolation decision record document coverage boundaries. No service/realm source changes and no commits.
+### 2026-10-19 — E1 broker regressions exposed an unknown-tenant ingress failure
+- Backend reports two initial cold E1 suites passed45/45 before adding the two broker cases.
+- New strict broker tests revealed that an unknown native envelope tenant does not reach durable poison storage within30 seconds and stalls the Finance listener, preventing subsequent valid messages from journaling. Backend is investigating tenant-aware durable inbox routing before handler dispatch; handler exception policy alone did not repair it.
+- Tests retain precise message-id poison observation and all-four-DB no-write assertions. No competing runtime started. Do not claim E1-S2 broker failure handling complete until Backend fixes the source and runs the expanded47-case suite.
+### 2026-10-19 — E1 final validation
+- Backend reports two final fresh Podman runs, each **47 passed / 0 skipped / 0 failed** (~22 seconds), build **0 warnings / 0 errors**. Both strict Rabbit poison cases passed unchanged after ingress quarantine fix.
+- Backend confirmed all validation containers/processes cleaned up and runtime released. Tester did not start overlapping runtime and made only final documentation edits after successful runs.
+- Final E1 test delta: 10 HTTP/DB isolation cases,9 provisioning cases,2 broker cases (21 additions to baseline26). Both bank realm credentials/negative clients verified from Backend-owned fixtures without printing values.
+- E9 fullstack isolation task checked. Backend owns remaining E1/E11 plan/documentation updates. No commits. Test README now distinguishes passing E1 coverage from future browser callbacks, persistent migration reapplication and tracked-session replay.
+### 2026-10-19 — E1 live-schema reapplication gate closed
+- At Backend request added `TenantSchemaReapplicationTests` using shared production Accounts/Finance Configure helpers, not duplicated test mappings. Seeds real account+journal per bank, snapshots complete mt_events/mt_streams rows and mt_* column/index definitions, reapplies all mapped business schemas twice in each context, and compares after each pass.
+- Backend reports first final **48/48 passed**, no skips/failures (~23 seconds), build zero warnings/errors. This validates repeat schema application against the same existing live four tenant DBs, beyond fresh disposable provisioning.
+- E1-S1 unknown/wrong/repeatable-schema test task now checked. Second final48 run is in progress under Backend ownership; Tester did not launch runtime.
+- Final confirmation: Backend reports second final48-case cold suite passed **48/48** (~22 seconds); both final runs48/48 (23s,22s), no skips/failures, build zero warnings/errors. Backend verified empty container and CoreBanking/DCP process checks. Test README finalized; no additional executable edits or commits.

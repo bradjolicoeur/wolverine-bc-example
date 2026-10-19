@@ -15,10 +15,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="../../realms/demobank-realm.json" Link="demobank-realm.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../realms/*-realm.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

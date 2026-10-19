@@ -12,15 +12,15 @@ internal sealed class DemoIdentity
         _realm = realm;
     }
 
-    public static DemoIdentity Load()
+    public static DemoIdentity Load(string realm = "demobank")
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "demobank-realm.json");
+        var path = Path.Combine(AppContext.BaseDirectory, $"{realm}-realm.json");
         return new DemoIdentity(JsonDocument.Parse(File.ReadAllText(path)));
     }
 
     public string Realm => _realm.RootElement.GetProperty("realm").GetString()!;
 
-    public async Task<string> GetAccessTokenAsync(HttpClient keycloak, string username)
+    public async Task<string> GetAccessTokenAsync(HttpClient keycloak, string username, string clientId = "core-banking-api")
     {
         var user = _realm.RootElement.GetProperty("users").EnumerateArray()
             .Single(candidate => candidate.GetProperty("username").GetString() == username);
@@ -28,7 +28,7 @@ internal sealed class DemoIdentity
             .Single(credential => credential.GetProperty("type").GetString() == "password")
             .GetProperty("value").GetString()!;
         var client = _realm.RootElement.GetProperty("clients").EnumerateArray()
-            .Single(candidate => candidate.GetProperty("clientId").GetString() == "core-banking-api");
+            .Single(candidate => candidate.GetProperty("clientId").GetString() == clientId);
 
         using var response = await keycloak.PostAsync(
             $"/realms/{Realm}/protocol/openid-connect/token",

@@ -28,3 +28,5 @@ Agent Architect initialized as Lead / Solution Architect.
 - Wolverine docs identify broker-health probes and listener-health data for dashboards such as CritterWatch, but public source reviewed here did not establish CritterWatch package/license/hosting/bootstrap details or specific Marten dashboard capabilities; keep those as verify items rather than inventing setup APIs.
 📌 Team update (2026-10-19T16:20:00-04:00): E0 walking skeleton completed and verified; next are E1 (database-per-tenant with a second tenant) and E11 (identity).
 Convention: one Wolverine endpoint/handler per file with its request/response contracts and validators (Features/ folder); shared integration events stay in CoreBanking.Contracts.
+
+📌 Team update (2026-10-19T20:58:07Z): E1 complete: HarborCU database-per-tenant isolation, validated issuer→tenant resolution, and pre-inbox ingress quarantine; two cold runs passed 48/48 with clean shutdown.

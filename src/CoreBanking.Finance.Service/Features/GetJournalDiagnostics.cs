@@ -12,9 +12,9 @@ public static class GetJournalDiagnosticsEndpoint
         endpoints.MapGet("/diagnostics/tenants/{tenantId}/journals/{id:guid}", Get);
 
     public static async Task<IResult> Get(
-        string tenantId, Guid id, IDocumentStore store, CancellationToken cancellationToken)
+        string tenantId, Guid id, IDocumentStore store, BankTenantRegistry tenants, CancellationToken cancellationToken)
     {
-        if (tenantId != BankTenantRegistry.DemoBank) return Results.NotFound();
+        if (tenants.FindByTenant(tenantId) is null) return Results.NotFound();
         await using var session = store.QuerySession(tenantId);
         var journal = await session.Events.AggregateStreamAsync<GLJournalTransaction>(id, token: cancellationToken);
         return journal is null ? Results.NotFound() : Results.Ok(

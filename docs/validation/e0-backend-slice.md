@@ -243,3 +243,126 @@ PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
 Tester was notified before edits/runtime ownership. Final container/process check
 confirmed no session containers or CoreBanking/DCP processes remain. No AppHost
 changes, dependency changes or commits. Downloaded API-reference scratch removed.
+
+## E1 — two-bank database isolation and issuer-derived tenant flow
+
+Implemented E1 with a second fictional bank, Harbor Credit Union (`harborcu`),
+while retaining Demo Bank's routes/users/behavior. AppHost changes are intentional
+for this epic: `BankTenantRegistry.DevelopmentBanks` is the single provisioning
+manifest for canonical tenant id, realm, exact issuer, each context's connection
+resource and service-client id. AppHost validates complete primary API/service
+realm fixtures before constructing resources, creates all four business DBs plus
+two context masters and console DB, passes identical bank configuration to both
+services and wires each referenced DB's readiness dependency.
+
+`BankTenantRegistry` rejects empty/duplicate/incomplete entries and distinguishes
+canonical id from realm name. `TenantDatabaseRegistry` rejects missing, swapped
+and cross-context connection database mappings. Both services configure all
+mapped tenant databases through their own `Persistence/MartenConfiguration.cs`,
+explicit event registration, startup schema application and Wolverine resource
+setup; no default business DB exists. Shared `Configure` methods allow tests to
+reapply the actual production schema settings without duplicating configuration.
+
+### Identity/HTTP behavior
+
+- Added `realms/harborcu-realm.json`, primary clients `core-banking-api` and
+  `finance-jobs`, the same realm role shape, teller2/auditor2 local-only fixtures.
+- Named JWT validators `demobank` / `harborcu` have independent fixed Authorities,
+  issuer/JWKS, audience, signature and lifetime validation. `bank-realms` policy
+  dispatches based on unvalidated `iss` only among these preconfigured names.
+  It never discovers keys from an arbitrary issuer. Malformed/unknown token
+  selection falls back to a fixed validator that rejects invalid credentials.
+- The authenticated principal's **validated exact issuer** selects the canonical
+  tenant. `tenant_id` must match that entry; duplicate/missing issuer or tenant,
+  missing subject/display actor, unknown/retired issuers fail closed. All inbound
+  same-named internal tenant claims are removed; a verified
+  `core_banking_tenant` claim is synthesized and used by Wolverine tenancy.
+- Existing `POST /api/accounts` and `GET /api/accounts/{id}` remain unchanged.
+  Added separate per-file scoped endpoints `POST /api/tenants/{tenantId}/accounts`
+  and `GET /api/tenants/{tenantId}/accounts/{id}` with identical request/success
+  response JSON. Role/route/claim authorization runs before endpoint sessions.
+- `/ping` reports the authenticated bank. Finance's existing Development-only
+  diagnostic supports both provisioned tenants and returns404 for unknown ones.
+- Accounts hosted readiness verifies live discovery issuer for **each** realm;
+  schema/connection/realm failures prevent startup rather than selecting a default.
+- Demo Bank's deliberate local negative-test clients `core-banking-mismatched`
+  and `core-banking-unknown` issue signed teller tokens with conflicting/unknown
+  tenant claims. Both are rejected before reads/writes; ordinary clients unchanged.
+
+### Rabbit ingress discovery and source fix
+
+Two initial cold suites passed45/45 (HTTP/schema/registry tests). Real broker
+negative tests then exposed a missing boundary: an unknown native Wolverine
+`tenant-id` fails during durable-inbox database selection **before** a handler-level
+exception policy can run. The listener stalled, subsequent legitimate journals
+were delayed, and no durable poison appeared. A mapper that simply threw before
+inbox dispatch also did not provide durable poison on the pinned runtime.
+Neither failing test was weakened/skipped.
+
+Finance now uses the documented `UseInterop((runtime, endpoint) => ...)` factory
+to **decorate Wolverine's native Rabbit mapper**, retaining normal wire metadata.
+Before inbox database routing, the guard parses `AccountOpened` and validates
+contract/envelope/header tenant, provisioned issuer, actor/subject and expected
+publisher/source. Invalid context is converted only to an internal
+`RejectedBankEnvelope`: retain original native message id/raw payload and add
+`rejected-tenant-id`, `rejected-message-type`, `tenant-rejection-reason`; clear the
+native tenant solely for **infrastructure master-inbox quarantine**. A dedicated
+one-handler-per-file rejection handler immediately moves it to Wolverine durable
+dead-letter storage. It has no Marten session or business writes. This is not
+fallback to another bank or a default business DB. Normal valid facts continue
+through each bank's durable tenant inbox and journal; handler checks context again.
+
+The two unchanged broker tests now publish fresh native envelope/account ids,
+mutate either the audit tenant header or native tenant to an unprovisioned bank,
+require `routed=true`, observe matching durable poison by id/reason and assert
+unchanged event counts across all four business DBs. Unique durable capture queues
+are deleted in `finally`. Targeted broker tests passed2/2, then full suites passed
+47/47 twice before the final live-schema test was added.
+
+### Final executable verification
+
+Tester exclusively edited `tests/` and handed runtime ownership to Backend; no
+concurrent AppHost/test processes were run. Final source and tests:
+
+```sh
+dotnet build --nologo -v minimal
+# Build succeeded. 0 Warning(s), 0 Error(s).
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests --nologo -v minimal
+# Final cold run 1: Passed48, Failed0, Skipped0 (~23 seconds)
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests --nologo -v minimal
+# Final cold run 2: Passed48, Failed0, Skipped0 (~22 seconds)
+```
+
+Coverage includes:
+
+- Each bank opens/reads only its account; cross-bank UUID GET does not disclose it.
+  Events/journals exist only in the owner's Accounts/Finance databases, with
+  issuer/tenant actor metadata and balanced signed lines.
+- Both live discovery documents match their token issuers. Scoped cross-tenant
+  and unknown-bank routes and valid signed conflicting/unknown tenant claims are
+  denied with no writes to any bank's DB.
+- All four distinct business DBs have initialized event/incoming/outgoing tables.
+- Wrong/missing database mappings and incomplete bank/service entries fail closed;
+  a realm name different from the canonical tenant resolves through the registry.
+- Live schema repeatability: seed both banks' accounts/journals, build stores from
+  the **same production Configure methods**, apply all configured DB changes
+  **twice per context**, and compare full event/stream rows and business
+  columns/indexes after each pass. No data/schema changes or loss occur.
+- Real Rabbit invalid tenant messages reach durable poison, not a bank/default
+  store, without stopping normal cross-context processing.
+
+After each final run, `podman ps -a` was empty. Final process inspection found no
+CoreBanking or DCP server/controller processes. API-reference scratch removed;
+`git diff --check` passed. No commit was created.
+
+Still deliberately out of scope: browser/OIDC callbacks, full per-realm expired/
+wrong-audience negative matrix, real publisher ACL/delegation proof, dynamic
+operational provisioning and standalone tracked-session/replay scenarios. Existing
+local shared broker trust is unchanged; relay headers are not cryptographic proof.
+
+Sources checked: official Wolverine full LLM guide (HTTP tenancy, Rabbit
+interoperability, error policies), installed6.51.1 XML API docs, authoritative
+Rabbit envelope mapper/listener source, and Microsoft's ASP.NET Core policy
+scheme/JWT guidance. APIs were verified through build and live tests, not assumed.
