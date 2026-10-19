@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "squad_state": {
+      "command": "/opt/homebrew/Caskroom/squad/0.13.0/squad-darwin-arm64/squad",
+      "args": [
+        "state-mcp"
+      ],
+      "env": {},
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

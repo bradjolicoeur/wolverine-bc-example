@@ -1,0 +1,72 @@
+{
+  "agents": {
+    "architect": {
+      "persistent_name": "Architect",
+      "universe": "descriptive",
+      "role": "Lead / Solution Architect",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "backend": {
+      "persistent_name": "Backend",
+      "universe": "descriptive",
+      "role": "Wolverine/Marten Developer",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "platform": {
+      "persistent_name": "Platform",
+      "universe": "descriptive",
+      "role": "Aspire/Infra Engineer",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "tester": {
+      "persistent_name": "Tester",
+      "universe": "descriptive",
+      "role": "QA Engineer",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "docs": {
+      "persistent_name": "Docs",
+      "universe": "descriptive",
+      "role": "Technical Writer",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "scribe": {
+      "persistent_name": "Scribe",
+      "universe": "exempt",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "ralph": {
+      "persistent_name": "Ralph",
+      "universe": "exempt",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "Rai": {
+      "persistent_name": "Rai",
+      "universe": "exempt",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    },
+    "fact-checker": {
+      "persistent_name": "Fact Checker",
+      "universe": "exempt",
+      "created_at": "2026-10-19T13:18:28-04:00",
+      "legacy_named": false,
+      "status": "active"
+    }
+  }
+}

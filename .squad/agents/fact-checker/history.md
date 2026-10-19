@@ -1,0 +1,27 @@
+# Project Context
+
+- **Project:** wolverine-bc-example
+- **Created:** 2026-10-19
+
+## Core Context
+
+Agent Fact Checker initialized and ready for work.
+
+## Recent Updates
+
+📌 Team initialized on 2026-10-19
+
+## Learnings
+
+Initial setup complete.
+
+
+## 2026-10-19 — CritterWatch proposal verification
+
+- For monitored Wolverine services, use the `Wolverine.CritterWatch` package and the two-URI `AddCritterWatchMonitoring(consoleQueueUri, serviceQueueUri)` API; set `EnableEventStoreExplorer = true` when event-store inspection is wanted. First queue is the shared console control/telemetry queue, second is that service's own queue.
+- The standalone Marten/PostgreSQL console uses `CritterWatch` + `WolverineFx.RabbitMQ`, `builder.AddCritterWatch(...)`, and `app.UseCritterWatch()`. It owns a separate console database. In Aspire it is an ordinary referenced project with PostgreSQL/RabbitMQ references, not a special CritterWatch resource API.
+- Read-only monitoring is free; administrative operations and MCP require a commercial license. In the sample, license-key propagation to child project resources is optional; services still register without it, but paid operations are gated.
+- Configure Marten document tenancy and event tenancy separately: document `MultiTenanted()` / `AllDocumentsAreMultiTenanted()`; event `Events.TenancyStyle = TenancyStyle.Conjoined`.
+- Wolverine RabbitMQ defaults to a native DLX, while the JasperFx Fleet sample disables native dead-lettering and uses `.MoveToErrorQueue()`; distinguish the default from that sample policy.
+- Check the sample's package central props and NuGet listings rather than trusting its stale top-level sample README paragraph about local prerelease feeds: current sample props and NuGet show CritterWatch 1.0.1.
+- Leave scheduled-delivery durability/cancellation and financial account-level concurrency version-specific until pinned implementation code/tests exist.
