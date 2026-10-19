@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../realms/demobank-realm.json" Link="demobank-realm.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

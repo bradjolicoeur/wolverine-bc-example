@@ -32,6 +32,7 @@
 - Aspire hosts local Keycloak with imported, development-only bank realm JSON. A configured allowlist maps exact validated token issuer URLs to provisioned bank TenantIds; issuer, route/claim tenant, Wolverine envelope and Marten tenant must match. No arbitrary issuer discovery.
 - Use bank realm roles `customer`, `teller`, `customer-service`, `ops`, and `auditor`; sensitive authorization is enforced in HTTP endpoints and message handlers. A platform-admin realm is optional and never implicitly grants bank access.
 - Wolverine relays username and only explicitly allowlisted audit headers; these are context, not proof of human identity. Rabbit publisher credentials/permissions establish the trusted service boundary, and consumers authorize the publisher/service plus canonical tenant. Any stronger user-delegation proof remains a separate **⚠️ Verify** design. Service-originated EOD/scheduled work uses narrowly scoped tenant client credentials. Record actor/issuer/tenant/correlation/causation metadata on relevant events, never bearer tokens.
+- **Code convention:** one HTTP endpoint/message handler per file; colocate its request/response contracts, validators and small endpoint-specific types with the handler (vertical slices). Keep shared domain aggregates/events in domain files, cross-context integration DTOs in `CoreBanking.Contracts`, and `Program.cs` composition-only. Prefer Wolverine's built-in `Before`/`Validate` convention for endpoint input validation.
 
 ## Pinned-version checklist (resolve before E0 exits)
 
@@ -110,15 +111,16 @@ Acceptance criteria:
 - When I omit a CritterWatch license key, read-only monitoring and application startup still work. Seeded users/credentials are disposable local-only identities.
 
 Tasks:
-- [ ] Create `CoreBanking.sln`, `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost`, `src/CoreBanking.ServiceDefaults`, `src/CoreBanking.Accounts.Api`, and `src/CoreBanking.Finance.Service` with selected SDK/packages. **⚠️ Verify** current templates/package APIs.
-- [ ] Add `Aspire.Hosting.PostgreSQL` and `Aspire.Hosting.RabbitMQ`; define `AddPostgres()`, `AddRabbitMQ()`, service references and `WaitFor()` in `CoreBanking.AppHost/Program.cs`.
-- [ ] Pin `Aspire.Hosting.Keycloak` and `Aspire.Keycloak.Authentication` to `13.6.1-preview.1.26506.6` after checking compatibility; configure `builder.AddKeycloak("keycloak", port: 8080, adminUsername: ..., adminPassword: ...).WithDataVolume().WithRealmImport("../realms")` with secret Aspire parameters. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
-- [ ] Record `quay.io/keycloak/keycloak:26.6` as the currently verified Aspire source default ([image tag source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakContainerImageTags.cs)), then verify image resolved by pinned package; HTTPS is conditional on TLS setup.
-- [ ] Add client authentication package to consuming services and register uniquely named realm schemes. **⚠️ Verify** Aspire/package compatibility and issuer/discovery/browser callback address alignment, not the API names.
-- [ ] Add `AddDatabase()` resources for Accounts/Finance tenant DBs, each service's Wolverine master DB, and CritterWatchConsole's own DB; keep business, master and console references distinct. Aspire does not create Marten tenant mappings.
-- [ ] Implement one dev-only account-opening endpoint/handler and a Finance consumer; wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs`.
-- [ ] Configure initial services with `IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()`; verify message storage initializes in every mapped tenant database.
-- [ ] Run AppHost manually and capture startup/readiness evidence before adding remaining services.
+- [x] Create `CoreBanking.slnx`, `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost`, `src/CoreBanking.ServiceDefaults`, `src/CoreBanking.Accounts.Api`, and `src/CoreBanking.Finance.Service` with selected SDK/packages; build and live startup verified.
+- [x] Add `Aspire.Hosting.PostgreSQL` and `Aspire.Hosting.RabbitMQ`; define `AddPostgres()`, `AddRabbitMQ()`, service references and `WaitFor()` in `CoreBanking.AppHost/Program.cs`.
+- [x] Pin `Aspire.Hosting.Keycloak` and `Aspire.Keycloak.Authentication` to `13.6.1-preview.1.26506.6` after checking compatibility; configure `builder.AddKeycloak("keycloak", port: 18080, adminUsername: ..., adminPassword: ...).WithoutHttpsCertificate().WithRealmImport("../../realms")` with secret Aspire parameters. Use disposable data (no volume) for repeatable fixture imports. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
+- [x] Record `quay.io/keycloak/keycloak:26.6` as the verified Aspire package default (runtime reports 26.6.4; explicitly pinned to `26.6.4` in AppHost) ([image tag source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakContainerImageTags.cs)), then verify image resolved by pinned package; HTTPS is conditional on TLS setup.
+- [x] Add client authentication package to consuming services and register the uniquely named demo-realm scheme. Aspire/package compatibility and discovery/token/API issuer alignment verified live; browser callbacks are outside this slice.
+- [x] Add `AddDatabase()` resources for Accounts/Finance tenant DBs, each service's Wolverine master DB, and CritterWatchConsole's own DB; keep business, master and console references distinct. Aspire does not create Marten tenant mappings.
+- [x] Wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs` and authenticated `/ping`; Backend subsequently added the versioned `CoreBanking.Contracts.AccountOpened` integration DTO and authorized banking endpoints.
+- [x] Implement one dev-only account-opening endpoint/handler and a Finance consumer. **Backend:** authorized `POST /api/accounts`, tenant-scoped GET, actor-attributed `DepositAccount` stream, durable `accounts.events` → `finance.account-opened` integration and one balanced `GLJournalTransaction` per account verified live; see `docs/validation/e0-backend-slice.md`.
+- [x] Configure initial services with `IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()`; verify message storage initializes in every mapped tenant database.
+- [x] Run AppHost manually and capture startup/readiness evidence before adding remaining services. See `docs/validation/e0-platform-smoke.md` (Podman, imported realm, password grant, ping 401/200, CritterWatch 200, all resources healthy).
 
 **E0-S2 — CritterWatch console host.** *As an operator, I want a local read-only CritterWatch console so that I can inspect the running service/event-store workflow.* **Owner:** Platform · **Size:** M
 
@@ -128,11 +130,11 @@ Acceptance criteria:
 - AppHost waits for console dependencies; missing `JASPERFX__LICENSEKEY` does not block free monitoring.
 
 Tasks:
-- [ ] Create `src/CoreBanking.CritterWatchConsole` with `CritterWatch` + `WolverineFx.RabbitMQ`; follow official Fleet.RabbitMq sample.
-- [ ] Configure `builder.AddCritterWatch(...)` and `app.UseCritterWatch()` in console `Program.cs`; connect its own database and RabbitMQ.
-- [ ] Add `Wolverine.CritterWatch` 1.0.1 to Accounts and Finance and call `AddCritterWatchMonitoring(consoleQueueUri, serviceQueueUri).EnableEventStoreExplorer = true`; set each service’s unique `ServiceName`.
-- [ ] Add AppHost `AddProject` references, `WithReference()` to Rabbit/Postgres resources and `WaitFor()` dependencies; expose console endpoint. Configure dedicated console DB and the business/master DB references before startup.
-- [ ] Ensure license key is an optional secret/config value only for licensed actions; never put it in source or committed settings.
+- [x] Create `src/CoreBanking.CritterWatchConsole` with `CritterWatch` + `WolverineFx.RabbitMQ`; follow official Fleet.RabbitMq sample.
+- [x] Configure `builder.AddCritterWatch(...)` and `app.UseCritterWatch()` in console `Program.cs`; connect its own database and RabbitMQ.
+- [x] Add `Wolverine.CritterWatch` 1.0.1 to Accounts and Finance and call `AddCritterWatchMonitoring(consoleQueueUri, serviceQueueUri).EnableEventStoreExplorer = true`; set each service’s unique `ServiceName`.
+- [x] Add AppHost `AddProject` references, `WithReference()` to Rabbit/Postgres resources and `WaitFor()` dependencies; expose console endpoint. Configure dedicated console DB and the business/master DB references before startup.
+- [x] Ensure license key is an optional secret/config value only for licensed actions; never put it in source or committed settings.
 
 ### E1 — Database-per-tenant and tenant resolution
 
@@ -176,17 +178,18 @@ Acceptance criteria:
 - Aspire Keycloak builder and client API names/import behavior are source-verified; preview package compatibility, resolved image and browser-facing issuer/hostname alignment are checked against the selected release and live topology.
 
 Tasks:
-- [ ] Pin preview Keycloak packages to `13.6.1-preview.1.26506.6` (recheck NuGet index/compatibility); use `builder.AddKeycloak("keycloak", port: 8080, adminUsername: ..., adminPassword: ...).WithDataVolume().WithRealmImport("../realms")` with secret Aspire parameters. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
-- [ ] Record resolved image `quay.io/keycloak/keycloak:26.6` and verify manifest for this package; HTTPS is conditional on TLS configuration.
-- [ ] Add `Aspire.Keycloak.Authentication` to services and use separate named-realm registrations, e.g. `AddKeycloakJwtBearer("keycloak", "northbank", "NorthBankBearer")`; see [client extension source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs). **⚠️ Verify** package/Aspire compatibility and actual issuer URL behavior in deployed topology.
-- [ ] Add top-level complete Keycloak realm-export JSON files under `src/CoreBanking.Keycloak/realms/`, with local-only clients, redirect URIs, roles and deterministic users; exclude production secrets. `WithRealmImport` consumes top-level `.json` files only; subdirectories are ignored and an already-existing realm is skipped (see [Keycloak import/export documentation](https://www.keycloak.org/server/importExport)).
-- [ ] Document initial-import-only behavior and add a safe disposable Keycloak volume reset or deliberate import/update workflow; persistent data volumes do not reconcile changed JSON.
+- [x] Pin preview Keycloak packages to `13.6.1-preview.1.26506.6` (recheck NuGet index/compatibility); use `builder.AddKeycloak("keycloak", port: 18080, adminUsername: ..., adminPassword: ...).WithoutHttpsCertificate().WithRealmImport("../../realms")` (no persistent volume) with secret Aspire parameters. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
+- [x] Record resolved image `quay.io/keycloak/keycloak:26.6.4` (package default tag was `26.6`) and verify manifest for this package; HTTPS is conditional on TLS configuration.
+- [x] Add `Aspire.Keycloak.Authentication` to services and use separate named-realm registrations, e.g. `AddKeycloakJwtBearer("keycloak", "demobank", "demobank")`; see [client extension source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs). Package/Aspire compatibility and actual issuer URL behavior verified locally; see `docs/validation/e0-platform-smoke.md`.
+- [x] Add top-level complete Keycloak realm-export JSON files under `realms/`, with local-only clients, roles (no browser redirect flow in this slice) and deterministic users; exclude production secrets. `WithRealmImport` consumes top-level `.json` files only; subdirectories are ignored and an already-existing realm is skipped (see [Keycloak import/export documentation](https://www.keycloak.org/server/importExport)).
+- [x] Document initial-import-only behavior and add a safe disposable Keycloak volume reset or deliberate import/update workflow; persistent data volumes do not reconcile changed JSON.
 - [ ] Implement `IssuerTenantRegistry` in `CoreBanking.ServiceDefaults` mapping exact validated issuer URLs to stable canonical `TenantId` and tenant DB registry; realm names are not assumed to equal business tenant IDs. Accept only configured realms/JWKS and validate issuer, audience, signature and lifetime.
-- [ ] Register a named `JwtBearer` scheme per allowlisted realm with separate Authority, expected issuer and audience; optionally use a policy scheme to route on parsed-but-unvalidated `iss` only among those fixed names. The chosen scheme must validate signature, expiry, exact issuer and audience. See [JWT bearer](https://learn.microsoft.com/aspnet/core/security/authentication/configure-jwt-bearer-authentication) and [policy schemes](https://learn.microsoft.com/aspnet/core/security/authentication/policyschemes).
-- [ ] Configure each realm using a unique named scheme through `AddKeycloakJwtBearer(serviceName, realm, schemeName)`; do not repeatedly register the default `Bearer` scheme. Source-verified API; **⚠️ Verify** authority, discovery issuer, token `iss` and browser URL/callback alignment in real Aspire browser/API flows.
+- [x] Register a named `JwtBearer` scheme per allowlisted realm with separate Authority, expected issuer and audience; optionally use a policy scheme to route on parsed-but-unvalidated `iss` only among those fixed names. The chosen scheme must validate signature, expiry, exact issuer and audience. See [JWT bearer](https://learn.microsoft.com/aspnet/core/security/authentication/configure-jwt-bearer-authentication) and [policy schemes](https://learn.microsoft.com/aspnet/core/security/authentication/policyschemes).
+- [x] Configure each realm using a unique named scheme through `AddKeycloakJwtBearer(serviceName, realm, schemeName)`; do not repeatedly register the default `Bearer` scheme. Authority, discovery issuer and token `iss` verified live against the browser-reachable localhost URL. Browser/OIDC callback testing remains a separate open task below.
 - [ ] Add startup/health validation that each mapped realm tenant has provisioned context databases; fail closed on missing or conflicting mappings.
 - [ ] Add issuer allowlist, unknown issuer, wrong audience, expired token and mismatched route/claim tenant tests for every realm, including realm A token against realm B URL/tenant.
 - [ ] Exercise an actual browser login and API validation per realm; assert Keycloak discovery issuer, token `iss`, configured Authority, callback/redirect URLs and browser-reachable hostname match exactly. Test internal-container versus browser-facing address differences.
+
 
 **E11-S2 — Enforce banking roles and audit actors.** *As a bank supervisor, I want role-specific permissions and attributed account events so that access and changes are reviewable.* **Owner:** Backend · **Size:** L
 
@@ -464,9 +467,9 @@ Acceptance criteria:
 
 Tasks:
 - [ ] Add Wolverine tracked-session tests for `AccountOpened` to Finance and duplicate source-event handling.
-- [ ] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
+- [x] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
 - [ ] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
-- [ ] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
+- [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
 - [ ] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime.
 
 ### E10 — Documentation and scripted demo

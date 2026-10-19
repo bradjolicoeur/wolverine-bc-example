@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/CoreBanking.Tests/CoreBanking.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
+    <Project Path="src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
+    <Project Path="src/CoreBanking.Contracts/CoreBanking.Contracts.csproj" />
+    <Project Path="src/CoreBanking.CritterWatchConsole/CoreBanking.CritterWatchConsole.csproj" />
+    <Project Path="src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
+    <Project Path="src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+  </Folder>
+</Solution>

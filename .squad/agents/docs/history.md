@@ -25,3 +25,6 @@ Agent Docs initialized as Technical Writer.
 Core banking implementation plan at docs/plans/05-core-banking-implementation-plan.md — see your owned tasks.
 
 Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plans/05-core-banking-implementation-plan.md.
+
+📌 Team update (2026-10-19T16:20:00-04:00): E0 walking skeleton completed and verified; next are E1 (database-per-tenant with a second tenant) and E11 (identity).
+Convention: one Wolverine endpoint/handler per file with its request/response contracts and validators (Features/ folder); shared integration events stay in CoreBanking.Contracts.

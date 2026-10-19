@@ -1,3 +1,3 @@
 # Now
 
-Focus: proposal 05 core banking implementation plan ready; next is E0 walking skeleton.
+Focus: E0 walking skeleton complete. Next: E1 database-per-tenant with a second tenant, and E11 identity.

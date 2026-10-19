@@ -1,1 +1,204 @@
-# wolverine-bc-example
+# Core Banking — Critter Stack walking skeleton
+
+A **synthetic-only** core banking example using .NET 10, Wolverine, Marten,
+RabbitMQ, Keycloak, CritterWatch and Aspire. No real customers, funds, vendor
+connections, or regulatory/compliance guarantees. This first slice supplies the
+end-to-end account-opening path: authorized Accounts HTTP, an actor-attributed
+Marten stream, durable RabbitMQ delivery and one balanced Finance journal.
+
+## Prerequisites and run
+
+- .NET SDK **10.0.401** (see `global.json`, `latestFeature` roll-forward).
+- Docker, or Podman with a running machine. On macOS ARM64 this was exercised
+  with the `aspire-rosetta` Podman machine and `/opt/podman/bin/podman`.
+- Internet access for NuGet and first container pulls. No Aspire workload needed:
+  the pinned `Aspire.AppHost.Sdk` supplies the Aspire CLI/DCP bundle.
+
+```sh
+# Podman only; omit these two exports for Docker.
+export PATH="/opt/podman/bin:$PATH"
+export ASPIRE_CONTAINER_RUNTIME=podman
+# If needed: podman machine start aspire-rosetta
+
+dotnet build CoreBanking.slnx
+dotnet run --project src/CoreBanking.AppHost
+# Alternatively, with Aspire CLI installed: aspire run
+```
+
+Aspire 13.6.1 reads **`ASPIRE_CONTAINER_RUNTIME`** (not
+`DOTNET_ASPIRE_CONTAINER_RUNTIME`). Keep it set in the shell running the AppHost.
+The launch profile uses deliberately unsecured **local-development HTTP**; do not
+expose this environment on a shared/public network. Aspire prints a dashboard
+login link; keep the access token private.
+
+| Resource | URL |
+| --- | --- |
+| Aspire dashboard | `http://localhost:15888` (use printed login link) |
+| Keycloak admin / realm | `http://localhost:18080` / `/realms/demobank` |
+| Accounts authenticated ping | `http://localhost:18081/ping` |
+| Accounts health | `http://localhost:18081/health` |
+| Finance health | `http://localhost:18082/health` |
+| CritterWatch | `http://localhost:18083` |
+| RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
+
+### Local-only identities
+
+All fixture passwords/secrets below are **public disposable demo values**, never
+production credentials. AppHost parameter defaults live in its `appsettings.json`;
+override them with `dotnet user-secrets set --project src/CoreBanking.AppHost
+'Parameters:keycloak-admin-password' '<your-local-value>'` (similarly for
+`postgres-password`, `rabbitmq-password`, `keycloak-admin-username`).
+
+| Identity | Local password/secret | Role/use |
+| --- | --- | --- |
+| Keycloak `admin` | `local-admin-only` | Local admin console |
+| `teller1` | `teller1-local-only` | `teller` |
+| `auditor1` | `auditor1-local-only` | `auditor` |
+| Public client `core-banking-api` | No secret | Local password-grant demo only |
+| Confidential client `finance-jobs` | `local-finance-only` | Service-account token fixture; no banking role assigned |
+
+Seeded realm roles: `teller`, `customer-service`, `ops`, `auditor`, `customer`.
+Both clients map audience `core-banking-api`, top-level `roles`, and hardcoded
+`tenant_id=demobank`. Accounts uses named scheme `demobank`, validates the exact
+issuer `http://localhost:18080/realms/demobank`, signature, lifetime and audience,
+and requires the demo tenant claim on `/ping`. HTTPS metadata is required outside
+Development. Banking endpoints additionally bind the exact validated issuer to the
+provisioned `demobank` tenant, require a subject/display actor, and enforce the
+`teller` role for account creation. `/ping` is not a banking operation. There is no
+browser UI/OIDC redirect flow in this slice.
+
+```sh
+TOKEN=$(curl --fail --silent --show-error \
+  http://localhost:18080/realms/demobank/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=core-banking-api \
+  -d username=teller1 -d password=teller1-local-only \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+curl -i http://localhost:18081/ping                 # 401
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:18081/ping # 200
+unset TOKEN
+
+# Service-client fixture (no operation permissions granted yet):
+curl --fail --silent --show-error \
+  http://localhost:18080/realms/demobank/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=finance-jobs \
+  -d client_secret=local-finance-only
+```
+
+Password grant is solely a disposable command-line demonstration, not a
+recommended production login flow. Never put bearer tokens in messages or logs.
+
+## Synthetic account-to-journal demo
+
+Accounts banking routes are **Development-only** in this walking skeleton. They
+are Wolverine HTTP endpoints, not a production account-opening/KYC workflow.
+All amounts are synthetic USD; no Party/Product checks or external funds exist yet.
+
+| Method and route | Authorization | Request / response |
+| --- | --- | --- |
+| `POST /api/accounts` | Known bank tenant + `teller` | `{"openingAmount":125.50,"currency":"USD"}` → **201** `{"id":"<uuid>"}` with `Location: /api/accounts/<uuid>` |
+| `GET /api/accounts/{id}` | Any authenticated known-bank actor | **200** `{"id":"<uuid>","openingAmount":125.5,"currency":"USD","status":"Open"}`; **404** when absent |
+| `GET http://localhost:18082/diagnostics/tenants/demobank/journals/{id}` | Local Development diagnostic only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
+
+The POST body may be `{}` (defaults to zero USD). Negative amounts, more than
+two decimal places and currencies other than `USD` return **400**. Missing/invalid
+credentials return **401**; an authenticated non-teller or an unprovisioned tenant
+returns **403**, before business writes. GET is scoped from the token, never from
+an arbitrary query/header tenant. Missing accounts return **404**.
+
+Acquire a fresh teller token with the password-grant command above (the ping
+example unsets its token), then:
+
+```sh
+curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  http://localhost:18081/api/accounts \
+  -d '{"openingAmount":125.50,"currency":"USD"}'
+# Substitute the returned UUID; Finance is eventually consistent.
+curl -H "Authorization: Bearer $TOKEN" http://localhost:18081/api/accounts/<uuid>
+curl http://localhost:18082/diagnostics/tenants/demobank/journals/<uuid>
+unset TOKEN
+```
+
+Finance posts signed lines `synthetic-cash: +125.50` and
+`deposit-liability: -125.50`, summing to zero. Zero-opening accounts still produce
+a two-line zero journal. Local event tables retain only allowlisted actor/subject,
+issuer, tenant and correlation/causation metadata, never access tokens.
+
+**Trust boundary:** the disposable broker and its application publishers are
+trusted. Source/actor/role headers are audit/consistency context, not cryptographic
+proof of a human's identity or independent broker-authenticated service identity.
+The demo uses shared Rabbit credentials; production per-service credentials,
+permissions and any stronger delegated-user proof are future hardening. The
+Finance diagnostic is intentionally unauthenticated and mapped only in Development;
+do not expose this local environment publicly.
+
+## Code conventions
+
+Use one HTTP endpoint or message handler per file (vertical slices). Keep its
+request/response DTOs, validation and related small endpoint-only types together
+with the handler, typically under `Features/`. `Program.cs` only composes services,
+middleware and endpoint mappings. Shared domain aggregates/events stay in domain
+files; cross-context integration DTOs stay in `CoreBanking.Contracts`.
+
+Accounts slices are `Features/OpenAccount.cs`, `Features/GetAccount.cs`, and
+`Features/Ping.cs`; Finance diagnostics live in `Features/GetJournalDiagnostics.cs`.
+The existing Finance `AccountOpenedHandler.cs` owns one integration handler.
+OpenAccount uses Wolverine's built-in `Before` convention (no FluentValidation
+package): invalid amounts/currency return **400 ValidationProblemDetails** with
+`application/problem+json` and field-keyed `errors`. Amounts must be non-negative
+with at most two decimal places; currency must have three uppercase ASCII letters
+and remains limited to `USD` in this synthetic slice.
+
+## Resource and implementation seams
+
+- PostgreSQL hosts **five distinct databases**: `accounts-demobank`,
+  `accounts-master`, `finance-demobank`, `finance-master`, `critterwatch`.
+- Each context explicitly registers `demobank` with Marten
+  `MultiTenantedDatabases(...AddSingleTenantDatabase(...))`; Aspire references
+  alone do not configure tenancy. No default business database is configured.
+  Domain code must open tenant-scoped sessions; unknown tenants must fail closed.
+- Both business services register their internal event type and use
+  `ApplyAllDatabaseChangesOnStartup()` to initialize event-store schema across
+  every mapped tenant database before startup/health readiness, not on first write.
+- Each service passes its **own master DB** through
+  `IntegrateWithWolverine(...MainDatabaseConnectionString...)` and registers
+  `AddResourceSetupOnStartup()` to initialize tenant and master message storage.
+- Wolverine uses Balanced durability, durable local queues, durable inbox/outbox,
+  automatic transactions and Wolverine error queues (Rabbit native DLX disabled).
+  Accounts explicitly publishes `CoreBanking.Contracts.AccountOpened` to the
+  `accounts.events` exchange, bound to the durable `finance.account-opened` inbox.
+  Existing `accounts`/`finance` queues remain CritterWatch control queues.
+- `CoreBanking.Contracts.AccountOpened` is a versioned integration DTO, separate
+  from the Accounts internal event. Finance validates contract/envelope/header
+  tenant equality, allowlisted issuer, publisher/source, actor/user-name, stable
+  subject and initiating role before writing. The journal stream id is the account
+  id, so even a duplicate fact with a different envelope id cannot post twice.
+- Both services monitor through `rabbitmq://queue/critterwatch` with unique
+  `accounts` / `finance` control queues, and enable event-store exploration.
+  CritterWatch has its own DB and starts before the context services.
+- ServiceDefaults provides OpenTelemetry logs/metrics/traces, service discovery,
+  HTTP resilience and Development-only `/health` and `/alive` endpoints.
+- CritterWatch read-only monitoring starts without a license. Set optional
+  `JASPERFX__LICENSEKEY` in your environment for licensed actions; do not commit it.
+
+Versions are centrally pinned in `Directory.Packages.props`: Aspire **13.6.1**,
+Keycloak hosting/authentication **13.6.1-preview.1.26506.6**, Wolverine **6.51.1**,
+Marten **9.50.3**, explicit `WolverineFx.RuntimeCompilation` **6.51.1**, CritterWatch/Wolverine.CritterWatch **1.0.1**, OpenTelemetry
+**1.20.0**. MessagePack **2.5.307** is transitively pinned to avoid the advisory
+in the monitoring stack's older transitive dependency.
+
+## Reset and cleanup
+
+Stop the AppHost with Ctrl+C. All containers are session-lifetime and no durable
+volumes are requested, so the next clean start recreates synthetic DBs and imports
+`realms/demobank-realm.json`. Keycloak startup import reads top-level JSON exports
+only and **skips an already-existing realm**; it is not reconciliation. This is
+why no Keycloak data volume is used. Do not add persistent volumes without an
+explicit reset/migration strategy; fixtures contain local-only credentials.
+
+If the AppHost was forcibly terminated, use `podman ps -a` (or Docker equivalent)
+to identify this AppHost's containers, then `podman rm -f <specific-container-id>`.
+Do not remove unrelated containers or prune a shared runtime.
+
+Manual evidence: [platform smoke](docs/validation/e0-platform-smoke.md) and
+[account-to-journal slice](docs/validation/e0-backend-slice.md).

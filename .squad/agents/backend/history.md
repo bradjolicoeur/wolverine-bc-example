@@ -27,3 +27,26 @@ Reference sample for CritterWatch/RabbitMQ/Marten/Aspire wiring: https://github.
 Core banking implementation plan at docs/plans/05-core-banking-implementation-plan.md — see your owned tasks.
 
 Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plans/05-core-banking-implementation-plan.md.
+
+## 2026-10-19 — E0 synthetic account-to-journal slice
+
+- Implemented authorized Wolverine HTTP POST /api/accounts and tenant-scoped GET; BankTenantRegistry binds exact issuer + tenant_id=demobank and requires authenticated subject/display actor; Teller policy gates creation.
+- Accounts domain AccountOpened is distinct from Contracts.AccountOpened v1. Wolverine MartenOps.StartStream and PublishAsync use automatic transactional Marten outbox. Explicit accounts.events -> finance.account-opened durable routing; existing monitoring queues unchanged.
+- Finance validates tenant/publisher/actor context and writes one GLJournalTransaction stream per account UUID with two balanced signed USD lines. Same-envelope and fresh-envelope replay both produced no duplicate journal; tenant inbox showed3 Handled messages for2 accounts.
+- Marten event metadata must explicitly enable UserNameEnabled as well as headers/correlation/causation; set LastModifiedBy and allowlisted actor/actor_id/issuer/tenant/publisher headers. HTTP request TraceIdentifier is Accounts causation; Finance uses source-envelope UUID. Never propagate bearer tokens.
+- Exact pinned APIs verified against full Wolverine/Marten LLM docs, installed XML docs, build and live AppHost. DeliveryOptions.Headers is read-only: initialize its collection instead of assigning a dictionary. HTTP TenantId.IsClaimTypeNamed("tenant_id") selects the generated tenant session after authorization.
+- Live Podman checks: POST201, GET200, anonymous401, auditor403, signed unknown-tenant403, invalid amount400, missing404. mt_events user_name=teller1 and matching Accounts/Finance correlations; Finance signed lines sum0. Full build0 warnings/errors, isolated registry4 tests pass; Tester owns full automated suite.
+- RabbitMQ4.3 forbids nonexclusive transient queues by default; validation capture queue must be durable and explicitly deleted. Management publish with same then new native message_id tested both transport and business dedupe.
+- AppHost untouched. All own runtime processes/containers stopped before Tester handoff. Evidence docs/validation/e0-backend-slice.md; decision inbox/backend-e0-slice.md. Demo shared Rabbit credentials and headers are a trusted-local audit boundary, not signed human delegation/per-service publisher ACL proof.
+
+- Final Tester confirmation: full Aspire suite passed18/18, skipped0, failed0 (~20s), build0warnings/errors. Final Accounts and Finance actor_id/username/causation/correlation metadata verified (cross-context correlation matches; no bearer token). Pure Finance imbalance and context-mismatch tests included. Aspire testing must set DcpPublisher:RandomizePorts=false for the fixed local Keycloak issuer/Authority topology; Tester owns runtime cleanup.
+
+### Cold-start schema regression fixed (2026-10-19)
+Coordinator fresh runs exposed Finance mt_events42P01 before the first write. AddResourceSetupOnStartup alone did not eagerly build the unregistered event schema. Both contexts now explicitly Events.AddEventType<internal event>() and chain ApplyAllDatabaseChangesOnStartup before IntegrateWithWolverine. Marten docs/installed XML verify migration of all mapped tenant DBs before application startup. Kept strict Finance poll (no42P01 swallowing), coordinated with Tester. Three consecutive cold full Aspire suites each18/18 passed, failed0/skipped0 (~19s each); build0warnings/errors. podman ps-a empty between/after runs, no lingering AppHost/service/DCP processes. Evidence appended docs/validation/e0-backend-slice.md; README updated. No AppHost/test edits or commit.
+
+### 2026-10-19 — Endpoint-per-file directive implemented
+- Accounts now uses Features/OpenAccount.cs (request/response/Before validator/handler), Features/GetAccount.cs (response/handler), Features/Ping.cs (response/existing Minimal API mapping). Finance diagnostics moved from Program to Features/GetJournalDiagnostics.cs; existing AccountOpenedHandler remains one-per-file. Domain aggregates/events and shared Contracts remain separate.
+- Program files compose only; routes, success JSON, auth, defaults and Development-only behavior preserved. Explicit response DTOs prevent exposing aggregates as API contracts.
+- Built-in Wolverine Before convention verified against official full guide. Invalid amount/currency now returns400 ValidationProblemDetails, field-keyed errors, application/problem+json. Null/invalid three-uppercase-letter code rejected; USD-only restriction retained, zero default still accepted. No FluentValidation/package changes.
+- Eight added strict authenticated validation cases assert problem status/content/errors and unchanged mt_events count. TestContext cancellation token avoids xUnit1051 warnings.
+- Full solution build0warnings/errors; full Podman Aspire suite26/26 passed, failed0/skipped0 (~20s). Tester coordinated; all containers/service/DCP processes stopped, scratch deleted. README/plan convention note + validation evidence + inbox/backend-endpoint-per-file.md recorded. No AppHost edits or commit.
