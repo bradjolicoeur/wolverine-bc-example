@@ -25,3 +25,5 @@ Agent Platform initialized as Aspire/Infra Engineer.
 Reference sample for CritterWatch/RabbitMQ/Marten/Aspire wiring: https://github.com/JasperFx/CritterStackSamples/tree/main/critterwatch/Fleet.RabbitMq; Wolverine LLM docs: https://wolverinefx.net/llms-full.txt
 
 Core banking implementation plan at docs/plans/05-core-banking-implementation-plan.md — see your owned tasks.
+
+Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plans/05-core-banking-implementation-plan.md.

@@ -8,6 +8,7 @@
 
 - Build a runnable, service-oriented core-banking system of record for fictional banks: Party & Onboarding, Product Catalog, Deposit Accounts, Interest & Fees, and General Ledger & Statements.
 - Demonstrate HTTP endpoints, cross-context RabbitMQ messaging, tenant isolation with database-per-bank, and Marten event sourcing.
+- Authenticate demo users with local Keycloak realms mapped one-to-one to bank tenants; enforce roles at HTTP and message-handler boundaries and retain actor provenance in event metadata.
 - Preserve auditable customer/account/product/period histories; support product version snapshots and balance-as-of queries.
 - Demonstrate end-of-day accrual and month-end capitalization/close as restartable, idempotent workflows.
 - Deliver an Aspire AppHost that starts the demo dependencies, services and dedicated CritterWatch console through one local entry command.
@@ -17,7 +18,7 @@
 
 **In scope:** fictional deposits and account lifecycle; synthetic KYC decision; effective-dated product terms; simulated transaction posting, holds, interest, fees and GL; read models/statements; demo tenants; retry/error queues; event replay and testable batch processing.
 
-**Out of scope:** actual banking/payment rails, real customer/PII, production KYC/AML or sanctions services, real interest/legal accounting advice, card data, production authorization/compliance, multi-region HA, operational tenant self-service, currency conversion, and claims of regulatory compliance. All fixtures and deterministic decisions must be visibly synthetic.
+**Out of scope:** actual banking/payment rails, real customer/PII, production KYC/AML or sanctions services, real interest/legal accounting advice, card data, production-grade identity lifecycle/compliance, multi-region HA, operational tenant self-service, currency conversion, and claims of regulatory compliance. Local demo authentication and authorization are in scope; all fixtures and deterministic decisions must be visibly synthetic.
 
 ## Assumptions and constraints
 
@@ -28,6 +29,9 @@
 - CritterWatch uses `Wolverine.CritterWatch` 1.0.1 in monitored services; a distinct `CoreBanking.CritterWatchConsole` uses `CritterWatch` and `WolverineFx.RabbitMQ`, its own PostgreSQL database, shared control queue and `app.UseCritterWatch()`. Set `EnableEventStoreExplorer` where appropriate. `JASPERFX__LICENSEKEY` is optional and only for licensed operator actions; never commit it.
 - Aspire uses verified `AddPostgres()`, `AddDatabase()`, `AddRabbitMQ()`, `WithReference()` and `WaitFor()` patterns for PostgreSQL, RabbitMQ, console and service projects. Aspire resources supply connections but do not create Marten tenant-to-database mappings. No dedicated CritterWatch resource API is assumed.
 - Tests use synthetic identities, accounts, and amounts only. A fail switch is Development/test-only.
+- Aspire hosts local Keycloak with imported, development-only bank realm JSON. A configured allowlist maps exact validated token issuer URLs to provisioned bank TenantIds; issuer, route/claim tenant, Wolverine envelope and Marten tenant must match. No arbitrary issuer discovery.
+- Use bank realm roles `customer`, `teller`, `customer-service`, `ops`, and `auditor`; sensitive authorization is enforced in HTTP endpoints and message handlers. A platform-admin realm is optional and never implicitly grants bank access.
+- Wolverine relays username and only explicitly allowlisted audit headers; these are context, not proof of human identity. Rabbit publisher credentials/permissions establish the trusted service boundary, and consumers authorize the publisher/service plus canonical tenant. Any stronger user-delegation proof remains a separate **⚠️ Verify** design. Service-originated EOD/scheduled work uses narrowly scoped tenant client credentials. Record actor/issuer/tenant/correlation/causation metadata on relevant events, never bearer tokens.
 
 ## Pinned-version checklist (resolve before E0 exits)
 
@@ -38,6 +42,7 @@
 | Wolverine.Http | Pin to the matching Wolverine family version; verify endpoint discovery and `MapWolverineEndpoints()` setup. |
 | Marten | Pin a compatible version; use `MultiTenantedDatabases(...).AddSingleTenantDatabase(connectionString, tenantId)` only after databases exist; verify `FetchStreamAsync(..., timestamp: ...)`, `AggregateStreamAsync<T>(..., timestamp: ...)`, async daemon and `ProjectionLifecycle.Async`. |
 | Aspire | Pin `Aspire.Hosting.AppHost`, `Aspire.Hosting.PostgreSQL`, `Aspire.Hosting.RabbitMQ`, and testing packages. Fleet.RabbitMq verifies `AddPostgres()`, `AddDatabase()`, `AddRabbitMQ()`, `WithReference()` and `WaitFor()`; verify package compatibility and connection wiring. |
+| Keycloak / Aspire integration | Pin `Aspire.Hosting.Keycloak` and `Aspire.Keycloak.Authentication` to `13.6.1-preview.1.26506.6` (both preview-only at research time; recheck [hosting](https://api.nuget.org/v3-flatcontainer/aspire.hosting.keycloak/index.json) and [client](https://api.nuget.org/v3-flatcontainer/aspire.keycloak.authentication/index.json) version indexes and compatibility). Verified APIs include `AddKeycloak(...)`, `.WithDataVolume()`, `.WithRealmImport(...)` and named-realm `AddKeycloakJwtBearer(...)`; see [Aspire hosting docs](https://learn.microsoft.com/dotnet/aspire/authentication/keycloak-integration), [hosting source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs), and [client source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs). Browser issuer/address alignment remains **⚠️ Verify**. |
 | CritterWatch service package | `Wolverine.CritterWatch` **1.0.1** in each monitored service. Confirm package dependency compatibility with pinned Wolverine. |
 | CritterWatch console | `CritterWatch` and `WolverineFx.RabbitMQ`; pin versions per JasperFx Fleet.RabbitMq sample/compatibility. **⚠️ Verify** exact console dependency version compatibility. |
 | Testing | Pin Alba and Wolverine test support packages compatible with Wolverine.Http; pin test host/Aspire or Testcontainers libraries if used. **⚠️ Verify** package IDs/API names for selected versions. |
@@ -48,7 +53,7 @@ Before pinning, verify against the authoritative [Wolverine LLM guide](https://w
 
 ### Walking skeleton first
 
-Ship a thin but end-to-end path before building all capabilities: AppHost starts PostgreSQL and RabbitMQ; launch one Accounts service and the CritterWatch console; receive a synthetic `OpenAccount` request over Wolverine HTTP; append `AccountOpened` in the account tenant database; publish `AccountOpened` through durable outbox; Finance consumes it once and appends a balanced initial GL journal; CritterWatch shows the service and event stream. The first slice uses one synthetic bank, one product fixture, and no real KYC or scheduled batch. The walking skeleton proves hosting, tenant routing, durable messaging, event store, monitoring and tests together.
+Ship a thin but end-to-end path before building all capabilities: AppHost starts PostgreSQL, RabbitMQ and Keycloak with one imported demo bank realm; launch one authenticated Accounts service and the CritterWatch console; receive a synthetic `OpenAccount` request over authorized Wolverine HTTP; append `AccountOpened` with actor audit metadata in the account tenant database; publish `AccountOpened` through durable outbox with validated tenant/actor context; Finance consumes it once and appends a balanced initial GL journal; CritterWatch shows the service and event stream without exposing tokens. The first slice uses one synthetic bank, one product fixture, and no real KYC or scheduled batch. The walking skeleton proves hosting, tenant routing, authorization, durable messaging, event store, monitoring and tests together.
 
 After it runs reliably, add the remaining Party and Product slices, then enrich Accounts and Finance, then batch processing and close/reporting. Keep each epic deployable/testable behind contracts; add second bank tenant only after the first tenant flow is automated.
 
@@ -56,9 +61,10 @@ After it runs reliably, add the remaining Party and Product slices, then enrich 
 
 ```mermaid
 flowchart TD
-  E0[E0: Solution, Aspire, ServiceDefaults, CritterWatchConsole]
+  E0[E0: Solution, Aspire, ServiceDefaults, CritterWatchConsole, Keycloak]
   E7[E7: Contracts, durability, error policy]
-  E1[E1: Tenant resolution and database provisioning]
+  E1[E1: Tenant DB provisioning and issuer-to-tenant resolution]
+  E11[E11: Identity, access policies, actor audit]
   WS[Walking skeleton: Accounts to Finance]
   E2[E2: Party and onboarding]
   E3[E3: Product Catalog]
@@ -70,10 +76,12 @@ flowchart TD
   E10[E10: Documentation and demo scripts]
   E0 --> E7
   E0 --> E1
-  E1 --> WS
+  E1 --> E11
+  E7 --> E11
+  E11 --> WS
+  E11 --> E2
+  E11 --> E3
   E7 --> WS
-  WS --> E2
-  WS --> E3
   E2 --> E4
   E3 --> E4
   E4 --> E5
@@ -86,7 +94,7 @@ flowchart TD
   E9 --> E10
 ```
 
-**Dependency notes:** E0 enables the host graph and console. E7 is minimal in the walking skeleton and expanded before multiple consumers. E1 is required for every business context. E2/E3 can run in parallel after E1; E4 requires the skeleton plus Party eligibility and Product terms (initial fixtures may unblock the first slice). E5 and E6 share account transaction facts and can be developed in parallel after E4, but period close depends on both accrual completion and GL validation. E9 spans all phases; its final gate follows E6. E8 starts with skeleton health, then completes after workflows exist. E10 can draft early but final scripts/docs depend on E8.
+**Dependency notes:** E0 enables the host graph, console and local Keycloak. E7 is minimal in the walking skeleton and expanded before multiple consumers. E1 provisions tenant DB mappings; E11 depends on E1 and E7 and provides the allowlisted realm-to-tenant identity contract plus consumer-verifiable message identity. The walking skeleton starts only after E11 supplies its demo client identity and endpoint/handler policy; E2/E3 can proceed in parallel after E11. E4 requires the skeleton plus Party eligibility and Product terms (initial fixtures may unblock the first slice). E5 and E6 share account transaction facts and can be developed in parallel after E4, but period close depends on both accrual completion and GL validation. E9 spans all phases; its final gate follows E6. E8 starts with skeleton health, then completes after workflows exist. E10 can draft early but final scripts/docs depend on E8.
 
 ## Epics, stories, and tasks
 
@@ -97,13 +105,16 @@ Owners below are suggested team roles: **Architect**, **Backend**, **Platform**,
 **E0-S1 — Walking-skeleton solution.** *As a developer, I want a runnable AppHost with Accounts and Finance so that I can verify the full request-to-journal path early.* **Owner:** Platform · **Size:** L
 
 Acceptance criteria:
-- Given Docker/Podman-compatible runtime and pinned SDK, when I run `dotnet run --project src/CoreBanking.AppHost`, PostgreSQL, RabbitMQ, Accounts, Finance and CritterWatchConsole start with readiness dependencies.
-- Given a synthetic `OpenAccount` request, when the happy path completes, Accounts persists an event and Finance records one balanced initial journal; service databases are distinct.
-- When I omit a license key, read-only monitoring and application startup still work.
+- Given Docker/Podman-compatible runtime and pinned SDK, when I run `dotnet run --project src/CoreBanking.AppHost`, PostgreSQL, RabbitMQ, Keycloak with imported demo realms, Accounts, Finance and CritterWatchConsole start with readiness dependencies. Keycloak APIs are source-verified; preview compatibility and issuer/browser address alignment remain test gates.
+- Given an authorized demo `teller` request with a valid bank-realm token, when the happy path completes, Accounts persists an actor-attributed event and Finance records one balanced initial journal; tenant and service databases are distinct. An invalid role or tenant is rejected before writes.
+- When I omit a CritterWatch license key, read-only monitoring and application startup still work. Seeded users/credentials are disposable local-only identities.
 
 Tasks:
 - [ ] Create `CoreBanking.sln`, `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost`, `src/CoreBanking.ServiceDefaults`, `src/CoreBanking.Accounts.Api`, and `src/CoreBanking.Finance.Service` with selected SDK/packages. **⚠️ Verify** current templates/package APIs.
 - [ ] Add `Aspire.Hosting.PostgreSQL` and `Aspire.Hosting.RabbitMQ`; define `AddPostgres()`, `AddRabbitMQ()`, service references and `WaitFor()` in `CoreBanking.AppHost/Program.cs`.
+- [ ] Pin `Aspire.Hosting.Keycloak` and `Aspire.Keycloak.Authentication` to `13.6.1-preview.1.26506.6` after checking compatibility; configure `builder.AddKeycloak("keycloak", port: 8080, adminUsername: ..., adminPassword: ...).WithDataVolume().WithRealmImport("../realms")` with secret Aspire parameters. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
+- [ ] Record `quay.io/keycloak/keycloak:26.6` as the currently verified Aspire source default ([image tag source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakContainerImageTags.cs)), then verify image resolved by pinned package; HTTPS is conditional on TLS setup.
+- [ ] Add client authentication package to consuming services and register uniquely named realm schemes. **⚠️ Verify** Aspire/package compatibility and issuer/discovery/browser callback address alignment, not the API names.
 - [ ] Add `AddDatabase()` resources for Accounts/Finance tenant DBs, each service's Wolverine master DB, and CritterWatchConsole's own DB; keep business, master and console references distinct. Aspire does not create Marten tenant mappings.
 - [ ] Implement one dev-only account-opening endpoint/handler and a Finance consumer; wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs`.
 - [ ] Configure initial services with `IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()`; verify message storage initializes in every mapped tenant database.
@@ -139,19 +150,75 @@ Tasks:
 - [ ] Define bank fixtures and provision each context/bank DB plus per-service master DB using `AddDatabase()` in `CoreBanking.AppHost/Program.cs`; use `WithReference()` and `WaitFor()` for service startup. Aspire resources do not create Marten tenant mappings.
 - [ ] Add idempotent database provisioning before tenant registration, then invoke Marten/Wolverine startup setup; add a `CoreBanking.TenantProvisioning` command or documented AppHost dev fixture.
 - [ ] Add tests for unknown tenant, wrong database mapping and repeatable schema setup.
+- [ ] Make tenant provisioning register the matching realm issuer and service-client configuration atomically with each tenant database mapping; reject partial provisioning.
 
 **E1-S2 — Trusted tenant flow over HTTP and RabbitMQ.** *As a bank API client, I want tenant identity validated at ingress and propagated through messages so that requests cannot cross bank boundaries.* **Owner:** Backend · **Size:** M
 
 Acceptance criteria:
-- Given an authenticated synthetic bank client, route tenant and credentials must match before endpoint handlers acquire a tenant Marten session.
+- Given a validated Keycloak access token, the exact issuer maps through an allowlist to a bank tenant; route tenant, trusted `tenant` claim and registry entry must match before endpoint handlers acquire a tenant Marten session.
 - Given an outgoing message, its explicit contract `TenantId` and Wolverine envelope tenant come from the validated tenant; consumers validate `IMessageContext.TenantId` before opening tenant data.
 - Mismatched or missing tenant values are rejected/poisoned through configured Wolverine error handling without writing to another tenant.
 
 Tasks:
-- [ ] Add development-only bank-client auth/tenant resolver in `CoreBanking.ServiceDefaults` or each API boundary; keep the trust policy explicit.
-- [ ] Add shared tenant envelope middleware/policy only after verifying the supported Wolverine extension point; otherwise set `IMessageBus.TenantId` in application handlers and test its behavior.
+- [ ] Replace development-only bank-client auth with the E11 allowlisted issuer-to-tenant resolver in `CoreBanking.ServiceDefaults`; reject unknown issuer and route/claim tenant mismatch before Marten session creation. For trusted validated `tenant` claims, configure Wolverine HTTP with `opts.TenantId.IsClaimTypeNamed("tenant")`; validate its canonical value against issuer registry, route, envelope and Marten mapping before any session access. See the [Wolverine HTTP tenancy guide](https://wolverinefx.net/guide/http/tenancy).
+- [ ] Set the canonical verified tenant on outgoing messages and validate consumer `IMessageContext.TenantId` against contract and provisioned tenant registry; reject unknown or mismatched context before opening the tenant database.
 - [ ] Add `TenantId` to all integration contracts in `CoreBanking.Contracts` and validate contract/envelope equality in consumers.
-- [ ] Test HTTP tenant mismatch and Rabbit message tenant mismatch using real Wolverine envelopes/tracked sessions.
+- [ ] Test HTTP issuer/route/claim tenant mismatch and Rabbit envelope/contract tenant mismatch using validated identities, real Wolverine envelopes and tracked sessions.
+- [ ] Cover realm-to-canonical-tenant authorization explicitly: tenant A realm/token on tenant B route, tenant claim inconsistent with registered issuer, unknown/retired realm mapping, wrong database registry entry; assert denial before any Marten session/write.
+
+### E11 — Identity, access policies, and actor audit
+
+**E11-S1 — Bootstrap bank realms and resolve issuer to tenant.** *As a bank user, I want a seeded local identity in my bank's realm so that a fresh clone supports sign-in without manual identity setup.* **Owner:** Platform · **Size:** L
+
+Acceptance criteria:
+- AppHost starts Keycloak with imported development-only realm JSON for each synthetic bank and seeded demo clients/users/roles; no admin-console bootstrap is required.
+- Only allowlisted exact issuer URLs map to provisioned `TenantId` values. Unknown issuer, invalid signature/audience/expiry, or route/claim tenant mismatch is rejected before Marten access.
+- Aspire Keycloak builder and client API names/import behavior are source-verified; preview package compatibility, resolved image and browser-facing issuer/hostname alignment are checked against the selected release and live topology.
+
+Tasks:
+- [ ] Pin preview Keycloak packages to `13.6.1-preview.1.26506.6` (recheck NuGet index/compatibility); use `builder.AddKeycloak("keycloak", port: 8080, adminUsername: ..., adminPassword: ...).WithDataVolume().WithRealmImport("../realms")` with secret Aspire parameters. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
+- [ ] Record resolved image `quay.io/keycloak/keycloak:26.6` and verify manifest for this package; HTTPS is conditional on TLS configuration.
+- [ ] Add `Aspire.Keycloak.Authentication` to services and use separate named-realm registrations, e.g. `AddKeycloakJwtBearer("keycloak", "northbank", "NorthBankBearer")`; see [client extension source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs). **⚠️ Verify** package/Aspire compatibility and actual issuer URL behavior in deployed topology.
+- [ ] Add top-level complete Keycloak realm-export JSON files under `src/CoreBanking.Keycloak/realms/`, with local-only clients, redirect URIs, roles and deterministic users; exclude production secrets. `WithRealmImport` consumes top-level `.json` files only; subdirectories are ignored and an already-existing realm is skipped (see [Keycloak import/export documentation](https://www.keycloak.org/server/importExport)).
+- [ ] Document initial-import-only behavior and add a safe disposable Keycloak volume reset or deliberate import/update workflow; persistent data volumes do not reconcile changed JSON.
+- [ ] Implement `IssuerTenantRegistry` in `CoreBanking.ServiceDefaults` mapping exact validated issuer URLs to stable canonical `TenantId` and tenant DB registry; realm names are not assumed to equal business tenant IDs. Accept only configured realms/JWKS and validate issuer, audience, signature and lifetime.
+- [ ] Register a named `JwtBearer` scheme per allowlisted realm with separate Authority, expected issuer and audience; optionally use a policy scheme to route on parsed-but-unvalidated `iss` only among those fixed names. The chosen scheme must validate signature, expiry, exact issuer and audience. See [JWT bearer](https://learn.microsoft.com/aspnet/core/security/authentication/configure-jwt-bearer-authentication) and [policy schemes](https://learn.microsoft.com/aspnet/core/security/authentication/policyschemes).
+- [ ] Configure each realm using a unique named scheme through `AddKeycloakJwtBearer(serviceName, realm, schemeName)`; do not repeatedly register the default `Bearer` scheme. Source-verified API; **⚠️ Verify** authority, discovery issuer, token `iss` and browser URL/callback alignment in real Aspire browser/API flows.
+- [ ] Add startup/health validation that each mapped realm tenant has provisioned context databases; fail closed on missing or conflicting mappings.
+- [ ] Add issuer allowlist, unknown issuer, wrong audience, expired token and mismatched route/claim tenant tests for every realm, including realm A token against realm B URL/tenant.
+- [ ] Exercise an actual browser login and API validation per realm; assert Keycloak discovery issuer, token `iss`, configured Authority, callback/redirect URLs and browser-reachable hostname match exactly. Test internal-container versus browser-facing address differences.
+
+**E11-S2 — Enforce banking roles and audit actors.** *As a bank supervisor, I want role-specific permissions and attributed account events so that access and changes are reviewable.* **Owner:** Backend · **Size:** L
+
+Acceptance criteria:
+- Policies distinguish `customer`, `teller`, `customer-service`, `ops` and `auditor`; no role grants cross-tenant access or platform administration by default.
+- Sensitive Wolverine.Http endpoints require the declared role/policy and account/party ownership scope; handlers enforce equivalent authorization for messages and scheduled commands.
+- Relevant Marten events carry actor kind/subject, validated issuer/realm, tenant, correlation and causation; no token or credential is stored in event payload/metadata.
+
+Tasks:
+- [ ] Define role-to-policy mapping and tenant/account ownership checks in `CoreBanking.ServiceDefaults` or API-specific authorization modules; document least privilege and the optional isolated `platform-admin` realm.
+- [ ] Register one named JWT bearer scheme per allowed realm with expected audience and issuer; use a policy scheme only to dispatch among fixed schemes based on parsed `iss`, never to permit arbitrary discovery. Test realm-to-tenant authorization and ensure realm string is not treated directly as canonical `TenantId`.
+- [ ] Configure Wolverine HTTP authorization with `app.MapWolverineEndpoints(opts => opts.RequireAuthorizeOnAll())` plus `[AllowAnonymous]` exceptions, or per-endpoint `RequireAuthorization()` conventions and `[Authorize]`; explicitly bind the intended named JWT scheme/policy. See [Wolverine HTTP authorization](https://wolverinefx.net/guide/http/authorization).
+- [ ] Add handler-level authorization for sensitive commands, including Rabbit consumers; do not rely on HTTP middleware alone.
+- [ ] Add a request/message audit context abstraction carrying subject/client id, issuer, canonical tenant, correlation and causation without coupling domain events to ASP.NET types; keep roles/scopes inside the authorization boundary rather than propagating them as message headers.
+- [ ] Treat username/selected identity headers as audit context only, not standalone authorization; Rabbit publisher credentials/permissions establish service provenance. Do not forward whole JWTs/claims or assume a signed actor assertion/token-exchange exists. **⚠️ Verify** any stronger delegated-user proof strategy separately before requiring it.
+- [ ] Explicitly enable `opts.Events.MetadataConfig.UserNameEnabled`, `CorrelationIdEnabled`, `CausationIdEnabled`, and `HeadersEnabled`; these are opt-in. Before append/save set session `LastModifiedBy`, `CorrelationId`, `CausationId`, and `SetHeader(...)` for the stable Keycloak subject and canonical tenant. See [Marten event metadata](https://martendb.io/events/metadata.html). Keep `UserName`/`LastModifiedBy` as display actor only; never store tokens or unnecessary PII.
+- [ ] Add access-matrix tests for customer ownership, teller operations, customer-service read limits, ops EOD, auditor read-only and cross-bank denial.
+- [ ] Test same bank tenant under a mismatched realm, same realm with wrong tenant claim/route, unknown issuer, browser-visible issuer mismatch, wrong audience and token from bank A presented to bank B; assert denial before Marten access.
+
+**E11-S3 — Authorize service-originated messages and jobs.** *As a service owner, I want consumers to authenticate the publishing service and constrain its permissions so that broker messages cannot cross bank or operation boundaries.* **Owner:** Backend · **Size:** L
+
+Acceptance criteria:
+- Envelope metadata carries only username and explicitly allowlisted audit attributes needed downstream; those headers are context, not proof of human authority. Consumers validate canonical tenant and authorize using trusted service/client permissions; no bearer tokens/full claims are forwarded.
+- If stronger delegated-user authorization across services is required, a separate verified signed-proof/token-exchange mechanism is designed; basic Wolverine username/header relay alone is not human authentication and never grants roles. Until decided, sensitive message handlers authorize the authenticated service client and validate tenant scope.
+- Scheduled/EOD messages use narrow service client-credentials identities; initiating human provenance, if any, is audit-only and distinct from the authenticated service actor.
+
+Tasks:
+- [ ] Use verified `EnableRelayOfUserName`, `PropagateIncomingHeaderToOutgoing(...)`/`PropagateIncomingHeadersToOutgoing(...)` or `IEnvelopeRule` for minimal audit metadata; attach allowlisted values at authenticated ingress. Source: [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt).
+- [ ] Document RabbitMQ trust: broker and authenticated publisher service accounts are trusted transport principals; actor username/subject/issuer/tenant headers are audit context only. Authorize each message handler as the service client; validate any tenant-specific permission before a store operation. **⚠️ Verify** stronger delegated-user authorization/token-exchange approach if needed.
+- [ ] Add per-service/per-tenant Keycloak service clients and client-credentials acquisition for EOD/month-end/scheduled messages; constrain scopes/permissions and secret storage.
+- [ ] Validate service principal, canonical tenant/envelope/contract match and operation permission in consuming handlers; separate authenticated service actor from initiating-user audit provenance. Do not treat relay headers as verified roles.
+- [ ] Add Rabbit integration tests for forged/overridden audit headers, actor/tenant mismatch, untrusted publisher, unauthorized service client and valid service identity; assert no state/outbox writes on rejection. **⚠️ Verify** any end-user delegation proof tests only after selecting a supported design.
 
 ### E2 — Party & synthetic onboarding
 
@@ -339,6 +406,10 @@ Tasks:
 - [ ] Follow Fleet.RabbitMq's deliberate policy: disable native Rabbit DLX and configure Wolverine retry/error queues; validate every endpoint durability mode. This is this application's choice, not a claim that native DLX is universally unsupported.
 - [ ] Implement idempotency keys for HTTP commands and stable source-event keys for downstream consumers.
 - [ ] Add Wolverine tracked-session integration test for outbox publish, duplicate delivery, transient retry and error-queue replay.
+- [ ] Enable verified `opts.EnableRelayOfUserName = true` where HTTP-to-message username audit relay is needed; it relays `HttpContext.User.Identity.Name` into `IMessageContext.UserName` / `Envelope.UserName` (not the full principal). See [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Tracking User Name”.
+- [ ] At authenticated HTTP ingress attach a minimal allowlist of audit headers, then propagate using `opts.Policies.PropagateIncomingHeaderToOutgoing(...)` / `PropagateIncomingHeadersToOutgoing(...)` or a verified `IEnvelopeRule`/metadata rule; see [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Propagating Headers”. Do not propagate bearer tokens, all claims or roles as trusted authority; consumers validate tenant and authorize against publisher/service permissions.
+- [ ] Test verified username/header propagation as audit context and separately authorize message handlers as the trusted service/client; do not use relay headers as human proof. **⚠️ Verify** any stronger user-delegation/token-exchange design only if required.
+- [ ] Ensure correlation/causation and actor provenance propagate without putting bearer tokens into logs, persisted envelopes beyond required lifetime, or domain-event payloads.
 
 ### E8 — Observability and CritterWatch walkthrough
 
@@ -379,6 +450,8 @@ Acceptance criteria:
 Tasks:
 - [ ] Create test projects for Party, Products, Accounts, Accruals, Finance and shared contract tests.
 - [ ] Add Alba tests for Wolverine.Http registration, status/error responses, authorization and tenant path handling; **⚠️ Verify** Alba package/test-host setup for pinned Wolverine.Http version.
+- [ ] Add deterministic test JWTs for each bank issuer/role and test valid, expired, wrong-audience, unknown-issuer and cross-tenant endpoint requests; never use production signing keys.
+- [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
 - [ ] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs.
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
 
@@ -409,7 +482,8 @@ Tasks:
 - [ ] Add repo `README.md` quick start with `dotnet run --project src/CoreBanking.AppHost` and expected URLs/resources.
 - [ ] Add `docs/architecture/core-banking-context-map.md` and `docs/architecture/messaging.md` matching implemented queues/contracts.
 - [ ] Document `global.json`/package pins, tenant provisioning, migrations and reset/cleanup workflow.
-- [ ] Add explicit synthetic-only/no-regulatory-compliance disclaimer and optional `JASPERFX__LICENSEKEY` guidance.
+- [ ] Add explicit synthetic-only/no-regulatory-compliance disclaimer, optional `JASPERFX__LICENSEKEY` guidance, and a demo-only credential/role matrix with instructions to rotate/remove local realm data.
+- [ ] Explain Keycloak initial import semantics (top-level exports only, existing realm skipped, no reconciliation) and disposable volume reset/update procedure.
 
 **E10-S2 — Deterministic walkthrough scripts.** *As a presenter, I want scripts for onboarding, EOD close and temporal queries so that demos are reproducible.* **Owner:** Docs · **Size:** M
 
@@ -423,13 +497,15 @@ Tasks:
 - [ ] Add `scripts/demo/02-end-of-day` and `03-as-of-and-recovery` with deterministic clock/batch keys.
 - [ ] Add `scripts/demo/reset` guidance for synthetic databases; avoid destructive commands outside named dev resources.
 - [ ] Validate every walkthrough from a clean AppHost start and capture CritterWatch navigation steps.
+- [ ] Include sign-in with seeded bank users, teller/customer/ops/auditor policy demonstrations, forbidden cross-tenant request, and service-identity EOD workflow; document credentials as disposable local-only values.
 
 ## Definition of Done
 
 - [ ] Version pins are compatible and recorded; all remaining `⚠️ Verify` items have decisions/evidence before implementation uses the API.
 - [ ] `dotnet run --project src/CoreBanking.AppHost` starts dependencies, five context services and CritterWatchConsole with explicit readiness dependencies.
 - [ ] Walking skeleton and all vertical slices run with synthetic tenants/data; service boundaries have distinct tenant-aware databases and no cross-context DB access.
-- [ ] HTTP tenant authorization and Rabbit envelope/contract tenant consistency are validated; unknown/mismatched tenants fail closed.
+- [ ] Keycloak issuer-to-tenant mapping, JWT issuer/audience/lifetime validation, role policies, HTTP authorization and Rabbit envelope/contract tenant consistency are validated; unknown/mismatched/forged identities fail closed.
+- [ ] Event audit metadata records actor, issuer, tenant and correlation/causation without storing access tokens or secrets.
 - [ ] Core streams are append-only, product terms are versioned/snapshotted, as-of balances are reproducible, EOD reruns are idempotent, and every GL journal balances by tenant/currency.
 - [ ] Durable inbox/outbox and `AutoApplyTransactions()` are active in services; retry/error queue/replay are demonstrated without Rabbit-native DLX configuration.
 - [ ] CritterWatch uses verified sample wiring and separate store; read-only works without license key; secret is never committed.
@@ -440,7 +516,12 @@ Tasks:
 
 | Risk | Impact | Mitigation / owner |
 |---|---|---|
-| Tenant routing or message metadata crosses bank boundary | Critical data-isolation failure | Resolve tenant from authenticated identity, check contract/envelope equality, fail closed; automated HTTP and Rabbit isolation tests. **Backend / Tester** |
+| Tenant routing or message metadata crosses bank boundary | Critical data-isolation failure | Resolve tenant from validated allowlisted issuer, require issuer/route/claim/envelope equality, fail closed; automated HTTP and Rabbit isolation tests. **Backend / Tester** |
+| Forged actor headers, bad JWT issuer/audience, or overbroad roles permit unauthorized banking action | Unauthorized cross-tenant or financial operation | Validate named-scheme JWTs, map exact validated issuers to canonical tenants, treat relayed identity headers as audit-only, apply least-privilege endpoint/service-handler policies, and test forged/expired/wrong-audience/cross-tenant cases. **Architect / Backend / Tester** |
+| Keycloak issuer URL does not align between Aspire containers and browser/client | Login callback failure or incorrect issuer validation | Pin deliberate host port/hostname and configure proxy/TLS/redirects; test browser reachability, discovery issuer, token `iss`, API Authority and callbacks per realm. Test this for each realm and require realm→canonical-tenant mapping plus route/claim checks before Marten access. **Platform / Tester** |
+| Keycloak startup import is mistaken for realm reconciliation | Edited realm fixtures silently fail to update persistent dev data | Use top-level JSON exports; document first-import semantics, skipped existing realms, ignored subfolders, and explicit disposable volume reset/import-update workflow. **Platform / Docs** |
+| Keycloak Aspire preview integration/version compatibility | Local clone-and-run identity bootstrap breaks | Pin `13.6.1-preview.1.26506.6` only after checking compatibility; test builder/import behavior against clean AppHost and record resolved Keycloak image. APIs are source-verified but package versions remain preview; recheck [hosting](https://api.nuget.org/v3-flatcontainer/aspire.hosting.keycloak/index.json) and [client](https://api.nuget.org/v3-flatcontainer/aspire.keycloak.authentication/index.json) indexes. **Platform** |
+| Identity token/actor metadata leaks through Rabbit logs, event data, or CritterWatch | Sensitive credentials/claims exposed | Relay only username and an explicit allowlist of audit headers; do not forward tokens or full claims, treat headers as non-authoritative context, redact logs, persist only privacy-reviewed actor identifiers, and restrict CritterWatch explorer access. **Backend / Platform** |
 | Duplicate EOD run credits interest or duplicates GL | Incorrect account/financial state | Stable run/source-event keys, unique constraints, durable inbox, replay tests and explicit calculation version. **Backend / Tester** |
 | Concurrent account debits overdraw funds | Broken ledger invariant | Decide serialization/version strategy before account posting; test parallel withdrawals and bounded optimistic conflict retry. **Architect / Backend** |
 | Product rate/effective date or business-date semantics ambiguous | Unreproducible accrual/as-of state | Define effective-time vs recorded timestamp, bank timezone/cutoff/holidays, immutable terms, rounding and late-correction rules; golden tests. **Architect / Backend** |
@@ -460,10 +541,15 @@ Tasks:
 5. **Async projection operations:** Confirm test/runtime configuration for `ProjectionLifecycle.Async` and `AddAsyncDaemon()` across every tenant database; assert lag visibility, recovery/rebuild and readiness behavior rather than assuming synchronous updates.
 6. **CritterWatch console versions:** Confirm `CritterWatch` / `WolverineFx.RabbitMQ` pins compatible with service `Wolverine.CritterWatch` 1.0.1 and selected Wolverine version using official sample/package metadata.
 7. **Testing stack:** Choose Alba and tracked-session package versions plus Aspire testing or Testcontainers based on compatibility and CI runtime; document exact packages after restore validation.
+8. **Keycloak/Aspire preview compatibility:** APIs/package names are verified, and both NuGet packages were `13.6.1-preview.1.26506.6` at research time; reconfirm indexes and compatibility with pinned Aspire. Preserve preview status and verify the resolved image mapping. Links: [hosting integration](https://learn.microsoft.com/dotnet/aspire/authentication/keycloak-integration), [hosting source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs), [client source](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Keycloak.Authentication/AspireKeycloakExtensions.cs).
+9. **Issuer and browser address alignment:** test actual browser login and API JWT validation for each realm. Align Keycloak discovery issuer, token `iss`, named scheme `Authority`, external hostname/proxy/TLS, redirect and callback paths despite container-internal service URLs; fail closed on realm→canonical-tenant mapping errors. This remains an implementation verification gate.
+10. **Rabbit identity header trust and delegation:** verified Wolverine username/header propagation is audit metadata, not full-principal relay or proof of end-user authority. Decide the small attribute allowlist, retention/access rules, and trust in authenticated Rabbit publisher/service accounts. If business authorization must preserve a human principal across services, separately verify a signed delegation/token-exchange design; do not invent one or forward the original bearer token.
+11. **Identity audit metadata:** Marten metadata APIs are verified: enable `UserNameEnabled`, `CorrelationIdEnabled`, `CausationIdEnabled`, `HeadersEnabled`; set `LastModifiedBy`, `CorrelationId`, `CausationId`, and stable subject/tenant headers before append. Define fields/retention/access and never persist tokens or unnecessary identity evidence. See [Marten event metadata](https://martendb.io/events/metadata.html).
 
 ## Demo-readiness checklist
 
 - [ ] Fresh clone has documented .NET SDK and container-runtime prerequisites; no secret file or external vendor account is required.
+- [ ] Keycloak starts with imported demo realms and documented disposable users/roles; no manual realm setup is required.
 - [ ] Single AppHost command starts PostgreSQL, RabbitMQ, five business services and CritterWatchConsole; readiness is green before demo requests.
 - [ ] `northbank` synthetic tenant is provisioned with one published savings product and an eligible synthetic party; no real identity data is seeded.
 - [ ] Open/fund account shows immutable product version and balanced initial GL journal; repeated idempotency key produces no duplicate.
@@ -472,5 +558,7 @@ Tasks:
 - [ ] Async daemon projections are caught up or visibly lagging; trial balance balances per currency and statements show period/watermark.
 - [ ] Finance outage or injected accrual failure is visible in CritterWatch/Wolverine error queue, then recovers without duplicate posting.
 - [ ] Same account number under a second tenant is isolated in a different tenant database.
+- [ ] Valid users can perform only their role/tenant-allowed actions; unknown issuer, wrong audience, forged Rabbit actor metadata and cross-tenant attempts are rejected without writes.
+- [ ] EOD/scheduled run authenticates as a bank-scoped service client and preserves initiating-actor provenance separately where applicable.
 - [ ] Demo explains that this is a synthetic teaching system, not a bank, KYC service, ledger for real funds, or compliance implementation.
 - [ ] Read-only CritterWatch works without `JASPERFX__LICENSEKEY`; if a licensed key is used locally, it is injected securely and never shown or committed.

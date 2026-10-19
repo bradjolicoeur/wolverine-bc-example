@@ -23,3 +23,5 @@ Agent Tester initialized as QA Engineer.
 
 
 Core banking implementation plan at docs/plans/05-core-banking-implementation-plan.md — see your owned tasks.
+
+Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plans/05-core-banking-implementation-plan.md.
