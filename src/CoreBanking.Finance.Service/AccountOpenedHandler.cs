@@ -20,7 +20,7 @@ public static class AccountOpenedHandler
             !headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor) ||
             actor != envelope.UserName ||
             !headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject) ||
-            !headers.TryGetValue("actor_role", out var role) || role != "teller" ||
+            headers.TryGetValue("source_event_id", out var sourceEventId) && sourceEventId != message.AccountId.ToString("D") ||
             !headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api" ||
             envelope.Source != publisher)
             throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
@@ -49,8 +49,10 @@ public static class AccountOpenedHandler
         session.LastModifiedBy = envelope.UserName;
         session.CorrelationId = envelope.CorrelationId;
         session.CausationId = envelope.Id.ToString();
-        foreach (var key in new[] { "actor", "actor_id", "issuer", "tenant_id", "publisher", "actor_role" })
+        foreach (var key in new[] { "actor", "actor_id", "issuer", "tenant_id", "publisher" })
             session.SetHeader(key, envelope.Headers[key]!);
+        if (envelope.Headers.TryGetValue("source_event_id", out var sourceEventId))
+            session.SetHeader("source_event_id", sourceEventId!);
 
         logger.LogInformation("Recording initial balanced journal for account {AccountId}, tenant {TenantId}",
             message.AccountId, message.TenantId);

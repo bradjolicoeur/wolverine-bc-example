@@ -393,10 +393,10 @@ Acceptance criteria:
 - Contract compatibility tests validate additive evolution and tenant/correlation metadata.
 
 Tasks:
-- [ ] Create `src/CoreBanking.Contracts` and define messages from proposal 05: party/product/account/accrual/period/statement events and commands.
-- [ ] Add contract version policy, required tenant/account/product/business-date fields and serialization tests.
-- [ ] Add `CoreBanking.Contracts.Tests` for JSON compatibility; prohibit references to Marten domain classes.
-- [ ] Document queue ownership, producer/consumer matrix and topology in `docs/architecture/messaging.md`.
+- [x] Create `src/CoreBanking.Contracts` and define messages from proposal 05: party/product/account/accrual/period/statement events and commands.
+- [x] Add contract version policy, required tenant/account/product/business-date fields and serialization tests.
+- [x] Add `CoreBanking.Contracts.Tests` for JSON compatibility; prohibit references to Marten domain classes.
+- [x] Document queue ownership, producer/consumer matrix and topology in `docs/architecture/messaging.md`.
 
 **E7-S2 — Durable transactions, error queues, retries and idempotency.** *As an operator, I want messages to survive outages and failed work to be inspectable/replayable so that bank facts are neither silently lost nor duplicated.* **Owner:** Backend · **Size:** L
 
@@ -406,15 +406,15 @@ Acceptance criteria:
 - This sample deliberately disables native Rabbit DLX and uses Wolverine error queues, following Fleet.RabbitMq; verify against pinned transport/endpoint durability. Dedupe guards protect replay. This is a project policy, not a universal DLX limitation.
 
 Tasks:
-- [ ] Add common host setup to each service `Program.cs`: `Durability.Mode = DurabilityMode.Balanced`, `AutoApplyTransactions()`, `.IntegrateWithWolverine(x => x.MainDatabaseConnectionString = ...)`, and `AddResourceSetupOnStartup()`.
-- [ ] Configure producer/consumer topology and durable inbox/outbox; **⚠️ Verify** queue ownership, retry/error policy, and native-DLX disablement for selected durable endpoints.
-- [ ] Follow Fleet.RabbitMq's deliberate policy: disable native Rabbit DLX and configure Wolverine retry/error queues; validate every endpoint durability mode. This is this application's choice, not a claim that native DLX is universally unsupported.
-- [ ] Implement idempotency keys for HTTP commands and stable source-event keys for downstream consumers.
-- [ ] Add Wolverine tracked-session integration test for outbox publish, duplicate delivery, transient retry and error-queue replay.
-- [ ] Enable verified `opts.EnableRelayOfUserName = true` where HTTP-to-message username audit relay is needed; it relays `HttpContext.User.Identity.Name` into `IMessageContext.UserName` / `Envelope.UserName` (not the full principal). See [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Tracking User Name”.
-- [ ] At authenticated HTTP ingress attach a minimal allowlist of audit headers, then propagate using `opts.Policies.PropagateIncomingHeaderToOutgoing(...)` / `PropagateIncomingHeadersToOutgoing(...)` or a verified `IEnvelopeRule`/metadata rule; see [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Propagating Headers”. Do not propagate bearer tokens, all claims or roles as trusted authority; consumers validate tenant and authorize against publisher/service permissions.
-- [ ] Test verified username/header propagation as audit context and separately authorize message handlers as the trusted service/client; do not use relay headers as human proof. **⚠️ Verify** any stronger user-delegation/token-exchange design only if required.
-- [ ] Ensure correlation/causation and actor provenance propagate without putting bearer tokens into logs, persisted envelopes beyond required lifetime, or domain-event payloads.
+- [x] Add common host setup to each service `Program.cs`: `Durability.Mode = DurabilityMode.Balanced`, `AutoApplyTransactions()`, `.IntegrateWithWolverine(x => x.MainDatabaseConnectionString = ...)`, and `AddResourceSetupOnStartup()`.
+- [x] Configure producer/consumer topology and durable inbox/outbox; **⚠️ Verify** queue ownership, retry/error policy, and native-DLX disablement for selected durable endpoints.
+- [x] Follow Fleet.RabbitMq's deliberate policy: disable native Rabbit DLX and configure Wolverine retry/error queues; validate every endpoint durability mode. This is this application's choice, not a claim that native DLX is universally unsupported.
+- [x] Implement idempotency keys for HTTP commands and stable source-event keys for downstream consumers.
+- [x] Add Wolverine integration tests for outbox publish, duplicate delivery, transient retry and error-queue replay (real Rabbit broker plus exact-envelope durable inbox/error-store inspection; validated twice on cold Podman Aspire startup).
+- [x] Enable verified `opts.EnableRelayOfUserName = true` where HTTP-to-message username audit relay is needed; it relays `HttpContext.User.Identity.Name` into `IMessageContext.UserName` / `Envelope.UserName` (not the full principal). See [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Tracking User Name”.
+- [x] At authenticated HTTP ingress attach a minimal allowlist of audit headers, then propagate using `opts.Policies.PropagateIncomingHeaderToOutgoing(...)` / `PropagateIncomingHeadersToOutgoing(...)` or a verified `IEnvelopeRule`/metadata rule; see [Wolverine LLM guide](https://wolverinefx.net/llms-full.txt), “Propagating Headers”. Do not propagate bearer tokens, all claims or roles as trusted authority; consumers validate tenant and authorize against publisher/service permissions.
+- [x] Test verified username/header propagation as audit context and separately authorize message handlers as the trusted service/client; do not use relay headers as human proof. Existing strict Finance publisher/tenant validation tests remain unchanged; E7 username/header propagation and token/role leakage tests passed in both cold suites. **⚠️ Verify** any stronger user-delegation/token-exchange design only if required.
+- [x] Ensure correlation/causation and actor provenance propagate without putting bearer tokens into logs, persisted envelopes beyond required lifetime, or domain-event payloads.
 
 ### E8 — Observability and CritterWatch walkthrough
 

@@ -30,3 +30,11 @@ Agent Architect initialized as Lead / Solution Architect.
 Convention: one Wolverine endpoint/handler per file with its request/response contracts and validators (Features/ folder); shared integration events stay in CoreBanking.Contracts.
 
 📌 Team update (2026-10-19T20:58:07Z): E1 complete: HarborCU database-per-tenant isolation, validated issuer→tenant resolution, and pre-inbox ingress quarantine; two cold runs passed 48/48 with clean shutdown.
+
+
+## 2026-10-19 — E7-S1 versioned inter-context contracts
+
+- Added V1 command/event DTOs for party, product, account, accrual, period, and statement workflows, plus shared serialization options. New contracts carry tenant and correlation IDs and use UUID entity/source identifiers and `DateOnly` business dates where applicable.
+- Kept existing `CoreBanking.Contracts.AccountOpened` identity, constructor and wire properties unchanged; established namespace/type-name versioning for new messages and recorded the migration policy in `.squad/decisions/inbox/architect-e7-contracts.md`.
+- Added pure xUnit v3 compatibility tests for legacy AccountOpened wire shape, round-trip metadata, additive unknown-field evolution, and forbidden persistence/domain references. Documented current versus planned RabbitMQ topology, error queues, and idempotency keys; ticked only E7-S1.
+- Validation: contracts tests passed (5/5); `dotnet build CoreBanking.slnx` passed with 0 warnings and 0 errors. No service source changes were needed.

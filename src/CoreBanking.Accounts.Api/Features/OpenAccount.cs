@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
@@ -8,6 +11,10 @@ namespace CoreBanking.Accounts.Api.Features;
 
 public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD");
 public record OpenAccountResponse(Guid Id);
+
+internal sealed record AccountOpenIdempotencyRecord(string Id, string RequestDigest, Guid AccountId);
+
+internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false);
 
 public static class OpenAccountEndpoint
 {
@@ -27,10 +34,41 @@ public static class OpenAccountEndpoint
 
     [WolverinePost("/api/accounts")]
     [Authorize(Policy = "Teller")]
-    public static async Task<(IResult, IStartStream)> Post(
+    public static async Task<(IResult, IStartStream?)> Post(
         OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
-        var id = Guid.NewGuid();
+        var outcome = await OpenAccountCommand.Execute(request, http, session, messages);
+        if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
+        if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
+        return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenAccountResponse(outcome.AccountId)), outcome.Stream);
+    }
+}
+
+internal static class OpenAccountCommand
+{
+    public static async Task<AccountOpenOutcome> Execute(
+        OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
+    {
+        var keys = http.Request.Headers["Idempotency-Key"];
+        if (keys.Count > 1) return new AccountOpenOutcome(Guid.Empty, null, InvalidKey: true);
+        var key = keys.Count == 0 ? null : keys[0];
+        if (key is not null && (key.Length is < 1 or > 128 || key.Any(character => character is < '!' or > '~')))
+            return new AccountOpenOutcome(Guid.Empty, null, InvalidKey: true);
+
+        var requestDigest = Digest(string.Concat(
+            request.OpeningAmount.ToString("G29", CultureInfo.InvariantCulture), "\n", request.Currency));
+        if (key is not null)
+        {
+            var idempotencyId = Digest(key);
+            var prior = await session.LoadAsync<AccountOpenIdempotencyRecord>(idempotencyId);
+            if (prior is not null)
+                return prior.RequestDigest == requestDigest
+                    ? new AccountOpenOutcome(prior.AccountId, null)
+                    : new AccountOpenOutcome(Guid.Empty, null, Conflict: true);
+        }
+
+        var tenantId = messages.TenantId!;
+        var id = key is null ? Guid.NewGuid() : StableAccountId(tenantId, key);
         var openedAt = DateTimeOffset.UtcNow;
         var actor = http.User.Identity!.Name!;
         var issuer = http.User.FindFirst("iss")!.Value;
@@ -40,29 +78,39 @@ public static class OpenAccountEndpoint
         session.CausationId = http.TraceIdentifier;
         session.SetHeader("actor", actor);
         session.SetHeader("actor_id", subject);
-        session.SetHeader("actor_role", "teller");
         session.SetHeader("issuer", issuer);
-        session.SetHeader("tenant_id", messages.TenantId!);
+        session.SetHeader("tenant_id", tenantId);
         session.SetHeader("publisher", "CoreBanking.Accounts.Api");
+        if (key is not null)
+            session.Store(new AccountOpenIdempotencyRecord(Digest(key), requestDigest, id));
 
         await messages.PublishAsync(new Contracts.AccountOpened(
-            id, messages.TenantId!, request.OpeningAmount, request.Currency, openedAt),
+            id, tenantId, request.OpeningAmount, request.Currency, openedAt),
             new DeliveryOptions
             {
-                TenantId = messages.TenantId,
+                TenantId = tenantId,
                 Headers =
                 {
                     ["actor"] = actor,
                     ["actor_id"] = subject,
                     ["issuer"] = issuer,
-                    ["tenant_id"] = messages.TenantId!,
-                    ["actor_role"] = "teller",
-                    ["publisher"] = "CoreBanking.Accounts.Api"
+                    ["tenant_id"] = tenantId,
+                    ["publisher"] = "CoreBanking.Accounts.Api",
+                    ["source_event_id"] = id.ToString("D")
                 }
             });
 
-        return (Results.Created($"/api/accounts/{id}", new OpenAccountResponse(id)),
-            MartenOps.StartStream<DepositAccount>(id,
-                new AccountOpened(request.OpeningAmount, request.Currency, openedAt)));
+        return new AccountOpenOutcome(id, MartenOps.StartStream<DepositAccount>(id,
+            new AccountOpened(request.OpeningAmount, request.Currency, openedAt)));
     }
+
+    private static Guid StableAccountId(string tenantId, string key)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(tenantId, "\n", key)))[..16];
+        bytes[7] = (byte)((bytes[7] & 0x0f) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
+        return new Guid(bytes);
+    }
+
+    private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }

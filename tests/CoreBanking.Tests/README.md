@@ -10,7 +10,7 @@ PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman dotnet test tests/C
 
 Use Docker by omitting those two environment settings. Run the suite without another AppHost instance: the local issuer and service ports are fixed. xUnit v3 3.2.2 runs on .NET 10 through the Visual Studio adapter. All tests share one serialized application fixture; readiness waits and the Finance poll have bounded deadlines. The fixture honors the inherited `ASPIRE_CONTAINER_RUNTIME` setting instead of forcing Docker or Podman.
 
-Coverage includes Accounts health, discovery issuer, anonymous/authenticated ping, tampered signature rejection, CritterWatch HTTP response, teller account creation/readback, auditor/anonymous denial, Accounts event actor/issuer/tenant metadata, and one balanced Finance journal. Database assertions use Aspire-resolved connection strings without logging credentials. The current suite observes one journal after one request; it does not yet prove duplicate-delivery/replay idempotency.
+Coverage includes Accounts health, discovery issuer, anonymous/authenticated ping, tampered signature rejection, CritterWatch HTTP response, teller account creation/readback, auditor/anonymous denial, Accounts event actor/issuer/tenant metadata, and one balanced Finance journal. Database assertions use Aspire-resolved connection strings without logging credentials. E7 additions below cover HTTP idempotency, duplicate broker delivery, transient retry and error-queue replay; their live validation remains Backend-owned.
 
 Fast identity registry checks can run without containers:
 
@@ -20,7 +20,7 @@ dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --filter FullyQuali
 
 An Alba project is deferred: the Accounts startup currently requires live database/broker connections before host construction, then initializes Marten resources and Wolverine transport on startup. A supported test-host override seam should replace those registrations and authentication before adding an isolated Alba host. No service source is changed by these tests.
 
-Browser OIDC flows, expired/wrong-audience tokens, tracked-session retries/replay, and full access-matrix coverage remain future E9/E11 work. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
+Browser OIDC flows, expired/wrong-audience tokens and full access-matrix coverage remain future E9/E11 work. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
 
 ## Verified E0 result (2026-10-19)
@@ -89,3 +89,44 @@ before handler dispatch instead of reaching poison storage. They were kept stric
 The source fix validates context at Rabbit ingress and quarantines rejected messages
 through the service master durable inbox and a dedicated poison handler, never a
 default business tenant session. Both final full runs included these regression cases.
+
+
+## E7-S2 durability and audit regressions
+
+Seven new tests share the existing serialized Aspire fixture; they do not start an
+additional service host:
+
+- `HttpIdempotencyTests` repeats the same `Idempotency-Key` and body, requires the
+  original `201` response/account ID and one account stream/journal, rejects a
+  changed body with `409` and no business writes, and proves the same key is
+  independent in both authenticated banks (including per-bank replay).
+- `BrokerDurabilityTests` captures the typed AccountOpened message emitted by the
+  committed Accounts outbox on a unique Rabbit queue. It republishes the same
+  source event with fresh envelope IDs and waits for each exact ID's durable inbox
+  `Handled` acknowledgement before asserting the complete journal event row is
+  unchanged. A routed Rabbit publish alone is not treated as processing success.
+- Transient tests install a test-owned PostgreSQL trigger scoped to one fresh
+  Finance stream ID. It raises SQLSTATE `40001`; a sequence counts attempts even
+  when handler transactions roll back. Two failures must retry and commit on the
+  third attempt. Persistent failure must exhaust bounded retries into an exact-ID
+  `wolverine_dead_letters` row with no partial stream/event. After removing the
+  fault, the test marks only that error row `replayable = true` using Wolverine's
+  documented SQL recovery operation. The same envelope must become handled and
+  commit one journal; another duplicate after replay must remain a no-op.
+- `AuditPropagationTests` verifies authenticated username relay, actor/subject,
+  issuer, tenant, publisher and stable `source_event_id`, plus matching correlation
+  and original-envelope causation in Finance. Spoofed HTTP audit headers and an
+  arbitrary nonallowlisted header must not persist. The captured wire envelope,
+  both domain events and inbox/outbox/error rows in all six databases are checked
+  for Authorization/bearer-token leakage, including decoding bytea envelope bodies.
+  Credential assertions deliberately do not print the token on failure.
+
+Capture queues and fault-injection SQL objects are removed in `finally`/async
+disposal, including failed tests. All polling has a 90-second deadline and honors
+test cancellation. See `docs/validation/e7-durability.md` for Backend's contract.
+No existing assertions were weakened.
+
+Compilation verified with `dotnet build tests/CoreBanking.Tests --nologo -v minimal`:
+**0 warnings, 0 errors**. Tester did **not** run AppHost or this suite, to avoid
+container/port clashes with Backend. These seven tests are written/compiled, not
+yet claimed to have passed live; Backend owns coordinated execution.

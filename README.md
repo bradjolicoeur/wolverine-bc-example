@@ -125,6 +125,14 @@ credentials return **401**; an authenticated non-teller or an unprovisioned tena
 returns **403**, before business writes. GET is scoped from the token, never from
 an arbitrary query/header tenant. Missing accounts return **404**.
 
+Both account-opening POST routes accept an optional `Idempotency-Key` header
+(1–128 printable ASCII characters). Keys are scoped to the validated tenant. A
+repeat with the same semantic body returns the original **201** response and
+`Location`; a different body with the same key returns **409**. Invalid keys return
+**400**. Requests without a key preserve the prior behavior. The key itself is not
+stored or logged; its digest and the original account ID are committed atomically
+with the account stream and outgoing event.
+
 Acquire a fresh teller token with the password-grant command above (the ping
 example unsets its token), then:
 
@@ -141,11 +149,13 @@ unset TOKEN
 Finance posts signed lines `synthetic-cash: +125.50` and
 `deposit-liability: -125.50`, summing to zero. Zero-opening accounts still produce
 a two-line zero journal. Local event tables retain only allowlisted actor/subject,
-issuer, tenant and correlation/causation metadata, never access tokens.
+issuer, tenant, stable source-event and correlation/causation metadata, never
+access tokens or roles.
 
 **Trust boundary:** the disposable broker and its application publishers are
-trusted. Source/actor/role headers are audit/consistency context, not cryptographic
-proof of a human's identity or independent broker-authenticated service identity.
+trusted. Source/actor headers are audit/consistency context, not cryptographic proof
+of a human's identity or independent broker-authenticated service identity.
+Authorization roles are not propagated in message headers.
 The demo uses shared Rabbit credentials; production per-service credentials,
 permissions and any stronger delegated-user proof are future hardening. The
 Finance diagnostic is intentionally unauthenticated and mapped only in Development;

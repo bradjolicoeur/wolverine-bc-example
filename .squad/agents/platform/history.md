@@ -42,3 +42,6 @@ Keycloak realm-per-tenant identity added to core banking (E11) — see docs/plan
 Convention: one Wolverine endpoint/handler per file with its request/response contracts and validators (Features/ folder); shared integration events stay in CoreBanking.Contracts.
 
 📌 Team update (2026-10-19T20:58:07Z): E1 complete: HarborCU database-per-tenant isolation, validated issuer→tenant resolution, and pre-inbox ingress quarantine; two cold runs passed 48/48 with clean shutdown.
+
+
+📌 Team update (2026-10-19T18:05:00-04:00): E7 is complete. Durable tenant-scoped request idempotency, explicit inbox/outbox policy, bounded Marten serialization retries with PostgreSQL dead-letter replay, stable source_event_id, and allowlisted audit/username propagation are finalized; the coordinator verified two cold runs at 55/55 and no containers left.

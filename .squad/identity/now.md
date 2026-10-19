@@ -1,3 +1,3 @@
 # Now
 
-Focus: E1 done (database-per-tenant, issuer→tenant, ingress quarantine); next E7 (contracts/durability/error policy) then E11.
+Focus: E7 done; next E11 (identity: banking roles/policies, service-originated message authorization, issuer alignment), then E2/E3.

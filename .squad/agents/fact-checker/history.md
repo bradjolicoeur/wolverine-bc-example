@@ -25,3 +25,6 @@ Initial setup complete.
 - Wolverine RabbitMQ defaults to a native DLX, while the JasperFx Fleet sample disables native dead-lettering and uses `.MoveToErrorQueue()`; distinguish the default from that sample policy.
 - Check the sample's package central props and NuGet listings rather than trusting its stale top-level sample README paragraph about local prerelease feeds: current sample props and NuGet show CritterWatch 1.0.1.
 - Leave scheduled-delivery durability/cancellation and financial account-level concurrency version-specific until pinned implementation code/tests exist.
+
+
+📌 Team update (2026-10-19T18:05:00-04:00): E7 added versioned CoreBanking.Contracts.V1 contracts while preserving the root AccountOpened wire shape; architecture messaging docs and five contract tests are in place. Coordinator verification: zero-warning build, contract tests 5/5, and two cold runs 55/55.

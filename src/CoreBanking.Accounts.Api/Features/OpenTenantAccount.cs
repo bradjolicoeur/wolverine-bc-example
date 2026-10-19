@@ -16,11 +16,13 @@ public static class OpenTenantAccountEndpoint
 
     [WolverinePost("/api/tenants/{tenantId}/accounts")]
     [Authorize(Policy = "Teller")]
-    public static async Task<(IResult, IStartStream)> Post(
+    public static async Task<(IResult, IStartStream?)> Post(
         OpenTenantAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
-        var (_, stream) = await OpenAccountEndpoint.Post(
+        var outcome = await OpenAccountCommand.Execute(
             new OpenAccountRequest(request.OpeningAmount, request.Currency), http, session, messages);
-        return (Results.Created($"/api/accounts/{stream.StreamId}", new OpenTenantAccountResponse(stream.StreamId)), stream);
+        if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
+        if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
+        return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenTenantAccountResponse(outcome.AccountId)), outcome.Stream);
     }
 }

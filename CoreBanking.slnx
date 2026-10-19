@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/tests/">
+    <Project Path="tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj" />
     <Project Path="tests/CoreBanking.Tests/CoreBanking.Tests.csproj" />
   </Folder>
   <Folder Name="/src/">
