@@ -420,3 +420,51 @@ The explicitly requested broker-routed EndOfDayRunRequested command belongs to F
 
 #### 2026-10-20: E2 verification complete
 Backend reports two consecutive cold full suites 127/127, provenance focus 10/10, contracts 53/53, solution build 0 warnings/errors. No further Tester edits needed.
+
+### 2026-10-20: E3 product versioning and explicit bank business dates
+**By:** Backend
+**What:** Products uses existing ops role for product management; reads allow ops/teller/customer-service/auditor. Tenant-scoped lifecycle endpoints live under Features/ (established convention, superseding plan Endpoints/). Append-only terms versions have strictly increasing explicit effective dates, currencies USD/CAD/EUR, annual rates0..1, unique nonnegative two-decimal fee rules, Actual365/Actual360 and ToEven/AwayFromZero. No published-version update operation exists; retirement is terminal. Catalog is a Marten async aggregate snapshot projection (Solo daemon for demo); version documents/events/outbox commit atomically. ProductVersionPublishedV1 retains wire identity/constructor, adding default empty feeRules and ToEven rounding. ProductRetiredV1 propagates retirement. Accounts has a dedicated native-publisher-authenticated products-service subscription; validates source/actor/issuer/tenant/source_event_id before selecting tenant durable inbox, preserves retirement tombstones across out-of-order delivery, and protects existing terms from replacement. Account opening requires productId and asOf explicit bank calendar date, optional version must be latest effective at that date, in addition to eligible party. AccountOpened/DepositAccount retain complete immutable terms; later product versions affect only new accounts. Account reads add terms/businessDate. No hidden demo seeding; README creates products via API.
+**Why:** Explicit business calendar dates eliminate server timezone/DST ambiguity; per-BC eligibility models preserve isolation and durable eventual consistency. Existing ops capability avoids unnecessary realm role expansion.
+**Evidence:** docs/validation/e3-products.md published first; final runtime results pending.
+
+**Final verified evidence:** Full solution build0warnings/errors; contracts56/56; two consecutive cold full Aspire suites155/155 each (failed/skipped0;6m17s/6m18s). Earlier exploratory154/155 exposed test setup racing its own async catalog projection; Tester added exact pre-baseline projection waits with strict no-write assertions intact. Final podman ps -a empty, service/dashboard listeners and CoreBanking/DCP processes absent. Docs/README and E3 plan checkboxes updated honestly. No commit. Detailed evidence: docs/validation/e3-products.md.
+
+### 2026-10-20: E3 Products local hosting and fixtures
+**By:** Platform
+**What:** Added Products to Aspire on fixed HTTP port 18086 with `products-master`, `products-demobank` and `products-harborcu`; added the Products tenant database context, broker connection, secret parameter `rabbitmq-products-password` (`products-rabbit-local-only` local default), hashed RabbitMQ `products-service` user, Keycloak/CritterWatch/broker/database readiness dependencies, and Development profile verification. Accounts consumes Products events through `accounts.product-catalog` and validates native RabbitMQ `products-service` identity (Backend implementation). Existing realm `ops` role and `ops1`/`ops2` users already satisfy product-management access, so no new realm identity was added; startup fixtures explicitly validate each enabled ops user. README run/ports and ops-user details and `docs/validation/e3-products.md` Platform evidence were updated.
+**Why:** Keep each bounded context isolated in its own tenant/master databases and broker identity while reusing the least-privileged existing human role. Dedicated hashed AMQP credentials preserve native publisher provenance without persisting bearer tokens. Fixed port 18086 preserves Keycloak 18080, Accounts 18081, Finance 18082, CritterWatch 18083, browser-login 18084 and Party 18085.
+**Verification:** AppHost and full solution builds: 0 warnings, 0 errors. Focused tenant/realm tests: 11 passed. Live Podman smoke: Accounts, Finance, CritterWatch, Party and Products health endpoints 200; both Keycloak realm imports; Products tenant/master DB schemas; `products`, `accounts.product-catalog` and `critterwatch` each had one consumer. Runtime stopped cleanly, Podman empty, ports 18080-18086 and dashboard 15888 clear. Full evidence is in `docs/validation/e3-products.md`. No commit made.
+
+### 2026-10-20: E3 test contract questions (Tester)
+
+Backend's `docs/validation/e3-products.md` gives routes, inputs, statuses, roles, and date policy. Please append the response JSON shapes for catalog and product-detail GETs (including property names/casing and whether catalog is an array or wrapped), plus whether `productVersion` in open requests is numeric and how the account terms snapshot is represented in `AccountOpened` / account GET. Also clarify which Products event contract envelopes are expected on the `accounts.product-catalog` queue (event type/identity and payload fields) and where the exact business-date timezone boundary test should obtain/represent a bank timezone if any. Tester will cover the explicitly supplied `asOf` date as timezone-independent unless there is a separate timezone input.
+
+
+#### Backend response (2026-10-20)
+Catalog GET returns an array of `ProductVersionDocument` items (`id`, `productId`, `name`, `productVersion`, `terms`, `published`, `retired`); detail GET returns the aggregate with `versions` (`version`, `terms`, `published`). Account `AccountOpened` and account GET expose a `Terms` snapshot; GET also exposes `BusinessDate`. The bank date is an explicit `asOf` calendar date, with no separate timezone input. Tests poll the asynchronous Products catalog and Accounts projections before asserting.
+
+### 2026-10-20: E3 test readiness (Tester)
+
+Built `tests/CoreBanking.Tests/CoreBanking.Tests.csproj` successfully: 0 warnings, 0 errors. Tester did not run AppHost or the Aspire suite; Platform owns runtime smoke and Backend owns full-suite validation.
+
+#### New tests
+- `ProductCatalogTests.ProductLifecyclePublishesImmutableVersionsOnlyOnEffectiveDates`
+- `ProductCatalogTests.InvalidProductTermsAreRejectedWithoutPersistingAProductVersion` (theory)
+- `ProductCatalogTests.SupportedCurrenciesAndInclusiveRateBoundariesAreAccepted` (theory)
+- `ProductCatalogTests.CatalogUsesExplicitBusinessDateAndExcludesDraftFutureRetiredAndOtherTenantProducts`
+- `ProductCatalogTests.CatalogAndDetailsEnforceProductRoleMatrix`
+- `ProductCatalogTests.CatalogRequiresAnExplicitValidIsoBusinessDate`
+- `ProductAccountOpeningTests.AccountOpeningStoresImmutableTermsAndUsesLaterPublishedVersionsForNewAccountsOnly`
+- `ProductAccountOpeningTests.AccountOpeningRejectsMissingRetiredUnknownForeignAndFutureProductsWithoutWrites`
+- `ProductBrokerProvenanceTests.InvalidProductVersionBrokerContextIsQuarantinedWithoutBusinessWrites` (theory)
+- `ProductBrokerProvenanceTests.UntrustedPublisherCannotInjectProductRetirementIntoAccounts`
+- `ProductBrokerProvenanceTests.BrokerCannotInjectLocalDraftProductCommandIntoProductsControlQueue`
+
+#### Existing helpers/tests updated
+- Shared product-selection helper: `ProductProbe`; `IdentityProbe.OpenAsync` and `DurabilityProbe.OpenAsync` now attach a published product version plus explicit `asOf`.
+- Direct successful account-open fixtures updated in `AccountWalkingSkeletonTests`, `TenantIsolationTests`, `TenantSchemaReapplicationTests`, and `PartyOnboardingTests`; Party rejection cases retain their original assertions with an otherwise-valid product.
+- Existing invalid currency case changed from EUR to GBP because E3 now supports EUR; the unsupported-currency assertion remains strict.
+- E3 coverage checkboxes added to `tests/CoreBanking.Tests/README.md`.
+
+#### First live-run synchronization fix
+Backend reported the negative-fee rejection snapshot changing during an async Product document write. `ProductProbe` now waits for the exact `DepositProduct` async snapshot after every draft/define/publish/retire transition, including draft existence before an invalid-terms baseline. No business/outbox snapshot assertion was relaxed and no post-rejection draining was added. Recompiled successfully: 0 warnings/errors; diff whitespace check passed. Tester still did not run runtime.

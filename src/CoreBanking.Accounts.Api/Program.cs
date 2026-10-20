@@ -33,6 +33,7 @@ builder.Host.UseWolverine(options =>
     options.Durability.Mode = DurabilityMode.Balanced;
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedPartyEnvelopeException>().MoveToErrorQueue();
+    options.Policies.OnException<RejectedProductEnvelopeException>().MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
@@ -53,6 +54,10 @@ builder.Host.UseWolverine(options =>
     options.ListenToRabbitQueue("accounts.party-eligibility")
         .UseInterop((runtime, endpoint) =>
             new PartyEligibilityEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("accounts.product-catalog")
+        .UseInterop((runtime, endpoint) =>
+            new ProductCatalogEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
         .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<AccountOpened>()
         .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-opened"))

@@ -3,7 +3,7 @@
 A **synthetic-only** core banking example using .NET 10, Wolverine, Marten,
 RabbitMQ, Keycloak, CritterWatch and Aspire. No real customers, funds, vendor
 connections, or regulatory/compliance guarantees. The implemented slices cover
-synthetic Party registration/KYC, tenant-local account eligibility, authorized
+synthetic Party registration/KYC, effective-dated immutable Products, tenant-local account eligibility, authorized
 Accounts HTTP, actor-attributed Marten streams, durable RabbitMQ delivery and one
 balanced Finance journal.
 
@@ -40,6 +40,7 @@ login link; keep the access token private.
 | Accounts health | `http://localhost:18081/health` |
 | Finance health | `http://localhost:18082/health` |
 | Party health | `http://localhost:18085/health` |
+| Products health | `http://localhost:18086/health` |
 | CritterWatch | `http://localhost:18083` |
 | RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
 
@@ -47,7 +48,9 @@ Party uses its own `party-master` Wolverine coordination database and isolated
 `party-demobank` / `party-harborcu` tenant databases. Aspire creates these before
 starting Party, waits for Keycloak/RabbitMQ/CritterWatch, and supplies the same
 explicit two-bank registry as Accounts and Finance. Port `18084` remains reserved
-for the browser-login helper; Party uses `18085`.
+for the browser-login helper; Party uses `18085` and Products uses `18086`. Products
+has its own `products-master` coordination database and isolated `products-demobank` /
+`products-harborcu` tenant databases.
 
 ### Local-only identities
 
@@ -64,6 +67,8 @@ override them with `dotnet user-secrets set --project src/CoreBanking.AppHost
 | Demo Bank `auditor1` | `auditor1-local-only` | `auditor` in realm `demobank` |
 | Harbor Credit Union `teller2` | `teller2-local-only` | `teller` in realm `harborcu` |
 | Harbor Credit Union `auditor2` | `auditor2-local-only` | `auditor` in realm `harborcu` |
+| Demo Bank `ops1` | `ops1-local-only` | `ops` in realm `demobank`; product catalog management |
+| Harbor Credit Union `ops2` | `ops2-local-only` | `ops` in realm `harborcu`; product catalog management |
 | Public client `core-banking-api` | No secret | Local password-grant demo only |
 | Confidential client `finance-jobs` | `local-finance-only` | `finance-jobs` service role; no human banking role |
 
@@ -99,10 +104,11 @@ modules, stops after successful validation, and never logs tokens or callback co
 The issuer stays `http://localhost:18080/realms/<realm>` for browser and host-run APIs;
 container-internal resource names are not public issuers.
 
-RabbitMQ uses distinct `accounts-service`, `finance-service`, `party-service`, and
-`critterwatch` connections, with secrets supplied by Aspire parameters
-(`rabbitmq-accounts-password`, `rabbitmq-finance-password`,
-`rabbitmq-party-password`, `rabbitmq-critterwatch-password`). RabbitMQ validates
+RabbitMQ uses distinct `accounts-service`, `finance-service`, `party-service`,
+`products-service`, and `critterwatch` connections, with secrets supplied by Aspire
+parameters (`rabbitmq-accounts-password`, `rabbitmq-finance-password`,
+`rabbitmq-party-password`, `rabbitmq-products-password`,
+`rabbitmq-critterwatch-password`). RabbitMQ validates
 the native AMQP `user_id` against the connection user; consumers require the trusted
 producer before tenant inbox persistence. This is not an unsigned actor header and
 no expiring bearer credential is added to durable messages. Local service users have
@@ -137,6 +143,58 @@ curl --fail --silent --show-error \
 Password grant is solely a disposable command-line demonstration, not a
 recommended production login flow. Never put bearer tokens in messages or logs.
 
+## Synthetic product catalog demo (non-production)
+
+Products (`http://localhost:18086`) uses `ops` as the product-manager capability.
+Reads allow ops/teller/customer-service/auditor, never customers. Products are
+created explicitly by API, **not silently seeded**. Before opening an account,
+create and publish a version (Python 3 extracts its returned identifier):
+
+```sh
+OPS_TOKEN=$(curl --fail --silent --show-error \
+  http://localhost:18080/realms/demobank/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=core-banking-api \
+  -d username=ops1 -d password=ops1-local-only \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+PRODUCT_ID=$(curl --fail --silent --show-error -X POST \
+  http://localhost:18086/api/tenants/demobank/products \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-savings-product' -d '{"name":"SYNTHETIC Savings"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["productId"])')
+curl --fail --silent --show-error -X POST \
+  "http://localhost:18086/api/tenants/demobank/products/$PRODUCT_ID/versions" \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"effectiveFrom":"2026-01-01","currency":"USD","annualInterestRate":0.025,"feeRules":[{"code":"MONTHLY","amount":0}],"dayCountConvention":"Actual365","roundingPolicy":"ToEven"}'
+curl --fail --silent --show-error -X POST \
+  "http://localhost:18086/api/tenants/demobank/products/$PRODUCT_ID/versions/1/publish" \
+  -H "Authorization: Bearer $OPS_TOKEN"
+curl --fail --silent --show-error \
+  'http://localhost:18086/api/tenants/demobank/products?asOf=2026-10-20' \
+  -H "Authorization: Bearer $OPS_TOKEN"
+unset OPS_TOKEN
+```
+
+Keep `PRODUCT_ID` for the opening example below. Repeating draft with the same
+key/name reuses the product; defining the same effective date again returns 409.
+Publishing is idempotent. Define/publish a **strictly later effective date** for
+changed rates/fees; no update operation exists for published terms. Catalog
+returns the latest published effective version per product. `asOf` is an explicit
+ISO **bank business calendar date**, not an instant or server-local “today”; it
+is required, so UTC/local timezone and DST never silently change selection.
+Retirement (`POST .../products/{productId}/retire`) is terminal; once the projection/event catches up it removes the
+product from all catalog queries and new openings.
+This API is not a historical retirement ledger.
+
+Accounts consumes `ProductVersionPublishedV1` / `ProductRetiredV1` through its
+publisher-authenticated durable inbox into its own tenant-local model. Opening
+requires both Party eligibility and product availability; delivery is eventual,
+so briefly retry a 400 while either fact propagates. Request `productId` plus
+`asOf`; omit `productVersion` to select the latest effective version, or specify
+that same version explicitly. Stale/future/retired/foreign product selections
+return 400. The account stores complete immutable terms (rate, fees, currency,
+day-count, rounding and effective date); later versions affect **new accounts
+only**. See [E3 API and validation](docs/validation/e3-products.md).
+
 ## Synthetic Party onboarding demo (non-production)
 
 Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
@@ -166,7 +224,7 @@ curl --fail --silent --show-error -X POST \
   http://localhost:18081/api/tenants/demobank/accounts \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: demo-customer1-deposit' \
-  -d '{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111"}'
+  -d "{\"openingAmount\":125.50,\"currency\":\"USD\",\"partyId\":\"11111111-1111-1111-1111-111111111111\",\"productId\":\"$PRODUCT_ID\",\"asOf\":\"2026-10-20\"}"
 # PartyEligible propagation is asynchronous; retry a 400 after eligibility arrives.
 ```
 
@@ -183,8 +241,8 @@ screening uses Wolverine aggregate workflow and durable local messaging. The
 `OnboardingStatus` projection runs asynchronously through Marten's daemon for
 both tenant databases. `PartyEligibleV1` / `PartyIneligibleV1` go through Party's
 transactional outbox and Accounts' authenticated durable inbox, with no synthetic
-name, document, or evidence in the integration payload. Only the eligibility
-read model authorizes account opening, never request fields or customer claims.
+name, document, or evidence in the integration payload. Only the tenant-local Party and Products
+read models authorize account opening, never request fields or customer claims.
 Customer fixture claims align with explicit GUIDs above (`customer1`) and
 `22222222-2222-2222-2222-222222222222` (`customer2`); registration is explicit,
 not a production seed process. See [E2 API surface](docs/validation/e2-party.md).
@@ -194,7 +252,7 @@ not a production seed process. See [E2 API surface](docs/validation/e2-party.md)
 Accounts and Finance HTTP routes require a named-bank JWT and the least-privilege
 role shown below. Every role is tenant-bound by the exact validated issuer and
 canonical `tenant_id`; the realm name is never used as the business tenant id.
-Accounts are synthetic USD records only, not a production KYC or funds workflow.
+Accounts are synthetic USD/CAD/EUR records only, not a production KYC or funds workflow.
 
 | Role | Account reads | Open account | Finance diagnostics / EOD |
 | --- | --- | --- | --- |
@@ -210,8 +268,8 @@ policy; none of the bank roles grants platform-level access by default.
 
 | Method and route | Authorization | Request / response |
 | --- | --- | --- |
-| `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is required, must have a Party-approved eligibility fact in this tenant, and is stored on the account |
-| `GET /api/accounts/{id}` or `GET /api/tenants/{tenantId}/accounts/{id}` | `customer` owning the account, or `teller`, `customer-service`, `auditor`, `ops` in that bank | **200** account summary; customer non-owner and absent account return **404**; explicit route-tenant mismatch is **403** |
+| `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111","productId":"<published-product-uuid>","asOf":"2026-10-20"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is required, must have a Party-approved eligibility fact in this tenant, and is stored on the account |
+| `GET /api/accounts/{id}` or `GET /api/tenants/{tenantId}/accounts/{id}` | `customer` owning the account, or `teller`, `customer-service`, `auditor`, `ops` in that bank | **200** account summary including `terms` snapshot and `businessDate`; customer non-owner and absent account return **404**; explicit route-tenant mismatch is **403** |
 | `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | `ops`, Development only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
 | `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
 | `GET http://localhost:18082/api/ops/eod/{jobId}` | `ops` in that bank | **200** persisted EOD audit; **404** if absent or owned by another bank |
@@ -224,7 +282,8 @@ header grants ownership. Unscoped account lookup never searches another bank.
 canonical tenant.
 
 Account opening defaults the amount to zero USD, but always requires an eligible
-`partyId`. Negative amounts, more than two decimal places, unsupported currency,
+`partyId`, published `productId` and explicit `asOf` business date. The optional
+`productVersion` must be the latest effective version at that date. Negative amounts, more than two decimal places, unsupported currency,
 and missing, unknown, rejected or foreign-tenant `partyId` return **400** with no account. Both POST routes accept an optional `Idempotency-Key` header
 (1–128 printable ASCII characters). Keys are scoped to the validated tenant. A
 repeat with the same semantic body returns the original **201** response and
@@ -383,3 +442,9 @@ Do not remove unrelated containers or prune a shared runtime.
 
 Manual evidence: [platform smoke](docs/validation/e0-platform-smoke.md) and
 [account-to-journal slice](docs/validation/e0-backend-slice.md).
+
+E3 validation: effective-dated Products and account terms snapshots are complete.
+The full solution builds with zero warnings/errors, contract tests pass **56/56**,
+and two consecutive cold Aspire suites pass **155/155** each. See
+[E3 Products evidence](docs/validation/e3-products.md) for roles, explicit business-date
+semantics, eventual-consistency boundaries and cleanup evidence.

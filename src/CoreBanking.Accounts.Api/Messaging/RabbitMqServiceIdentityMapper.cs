@@ -17,14 +17,14 @@ public sealed class RabbitMqServiceIdentityMapper(IRabbitMqEnvelopeMapper native
     public void MapIncomingToEnvelope(Envelope envelope, IReadOnlyBasicProperties incoming)
     {
         native.MapIncomingToEnvelope(envelope, incoming);
-        // Only the dedicated eligibility listener may assign this trusted marker.
+        // Only dedicated integration listeners may assign this trusted marker.
         envelope.Headers.Remove("authenticated_service_id");
-        if (envelope.MessageType is "CoreBanking.Contracts.V1.PartyEligibleV1" or "CoreBanking.Contracts.V1.PartyIneligibleV1")
+        if (envelope.MessageType is "CoreBanking.Contracts.V1.PartyEligibleV1" or "CoreBanking.Contracts.V1.PartyIneligibleV1" or "CoreBanking.Contracts.V1.ProductVersionPublishedV1" or "CoreBanking.Contracts.V1.ProductRetiredV1")
         {
             envelope.Headers.Remove("service_token");
             envelope.Headers["rejected-tenant-id"] = envelope.TenantId;
             envelope.Headers["rejected-message-type"] = envelope.MessageType;
-            envelope.Headers["tenant-rejection-reason"] = "Party eligibility must use its authenticated subscription queue.";
+            envelope.Headers["tenant-rejection-reason"] = "Integration events must use their authenticated subscription queue.";
             envelope.TenantId = null;
             envelope.SetMessageType<RejectedPartyEnvelope>();
         }

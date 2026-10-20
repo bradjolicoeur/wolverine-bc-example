@@ -3,6 +3,7 @@
     <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
     <ProjectReference Include="../CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
     <ProjectReference Include="../CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
+    <ProjectReference Include="../CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
     <PackageReference Include="WolverineFx" />
     <PackageReference Include="WolverineFx.Marten" />
     <PackageReference Include="WolverineFx.RabbitMQ" />

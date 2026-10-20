@@ -14,5 +14,7 @@ public sealed record ProductVersionPublishedV1(
     decimal AnnualInterestRate,
     string DayCountConvention) : IIntegrationMessageV1
 {
+    public ProductFeeRuleV1[] FeeRules { get; init; } = [];
+    public string RoundingPolicy { get; init; } = "ToEven";
     public int ContractVersion { get; init; } = 1;
 }

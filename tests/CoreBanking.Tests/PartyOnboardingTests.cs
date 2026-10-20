@@ -195,22 +195,26 @@ public sealed class PartyOnboardingTests(AspireFixture fixture)
         await parties.WaitForAccountEligibilityAsync("demobank", foreignEligibleId, eligible: true);
 
         var unknownId = Guid.NewGuid();
-        object Body(Guid? partyId) => partyId is null
-            ? new { openingAmount = 5m, currency = "USD" }
-            : new { openingAmount = 5m, currency = "USD", partyId = partyId.Value.ToString("D") };
+        var products = new ProductProbe(fixture);
+        var demoProduct = await products.EnsurePublishedAsync("demobank");
+        var harborProduct = await products.EnsurePublishedAsync("harborcu");
+        object Body(Guid? partyId, ProductSelection product) => ProductProbe.AddSelection(
+            partyId is null
+                ? new { openingAmount = 5m, currency = "USD" }
+                : new { openingAmount = 5m, currency = "USD", partyId = partyId.Value.ToString("D") }, product);
         await identity.AssertDeniedWithoutWritesAsync(async () =>
         {
             using var missing = await identity.SendAsync(HttpMethod.Post,
-                "/api/tenants/demobank/accounts", demoTeller, Body(null));
+                "/api/tenants/demobank/accounts", demoTeller, Body(null, demoProduct));
             Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
             using var unknown = await identity.SendAsync(HttpMethod.Post,
-                "/api/tenants/demobank/accounts", demoTeller, Body(unknownId));
+                "/api/tenants/demobank/accounts", demoTeller, Body(unknownId, demoProduct));
             Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
             using var rejected = await identity.SendAsync(HttpMethod.Post,
-                "/api/tenants/demobank/accounts", demoTeller, Body(ineligibleId));
+                "/api/tenants/demobank/accounts", demoTeller, Body(ineligibleId, demoProduct));
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
             using var foreign = await identity.SendAsync(HttpMethod.Post,
-                "/api/tenants/harborcu/accounts", harborTeller, Body(foreignEligibleId));
+                "/api/tenants/harborcu/accounts", harborTeller, Body(foreignEligibleId, harborProduct));
             Assert.Equal(HttpStatusCode.BadRequest, foreign.StatusCode);
         });
 

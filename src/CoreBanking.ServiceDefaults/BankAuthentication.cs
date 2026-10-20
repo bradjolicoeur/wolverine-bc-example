@@ -24,6 +24,7 @@ public static class BankAuthentication
         public const string AccountRead = "AccountRead";
         public const string PartyWrite = "PartyWrite";
         public const string PartyRead = "PartyRead";
+        public const string ProductRead = "ProductRead";
     }
 
     public static void AddBankAuthentication(this WebApplicationBuilder builder, BankTenantRegistry tenants)
@@ -100,6 +101,9 @@ public static class BankAuthentication
             options.AddPolicy(Policies.Auditor, CreateRolePolicy("auditor", tenants));
             options.AddPolicy(Policies.PartyWrite, policy => policy.AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser().RequireRole("teller", "customer-service")
+                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+            options.AddPolicy(Policies.ProductRead, policy => policy.AddAuthenticationSchemes(Scheme)
+                .RequireAuthenticatedUser().RequireRole("ops", "teller", "customer-service", "auditor")
                 .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
             options.AddPolicy(Policies.PartyRead, policy => policy.AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor")

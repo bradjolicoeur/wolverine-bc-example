@@ -264,11 +264,11 @@ Acceptance criteria:
 - Account opening references an eligible version and stores a terms snapshot.
 
 Tasks:
-- [ ] Create `src/CoreBanking.Products.Service` and tenant-scoped Marten configuration.
-- [ ] Implement `DepositProduct` aggregate events (`ProductDrafted`, `ProductTermsDefined`, `ProductVersionPublished`, `ProductRetired`) and version document.
-- [ ] Add product command handlers and validation for effective-date ordering and supported currency/rate values.
-- [ ] Publish `ProductVersionPublished` DTO from `CoreBanking.Products.Contracts` after local commit.
-- [ ] Add tests proving published version immutability and new-account-only effect of later versions.
+- [x] Create `src/CoreBanking.Products.Service` and tenant-scoped Marten configuration.
+- [x] Implement `DepositProduct` aggregate events (`ProductDrafted`, `ProductTermsDefined`, `ProductVersionPublished`, `ProductRetired`) and version document.
+- [x] Add product command handlers and validation for effective-date ordering and supported currency/rate values.
+- [x] Publish `ProductVersionPublished` DTO from `CoreBanking.Products.Contracts` after local commit.
+- [x] Add tests proving published version immutability and new-account-only effect of later versions.
 
 **E3-S2 — Product read API and catalog projection.** *As bank staff, I want to query available product versions so that I can select the correct terms when opening an account.* **Owner:** Backend · **Size:** S
 
@@ -277,8 +277,10 @@ Acceptance criteria:
 - Retired and future-dated products are not offered as currently available.
 
 Tasks:
-- [ ] Add query/read model and HTTP GET endpoint in `Products.Service/Endpoints/` using `MapWolverineEndpoints()`.
-- [ ] Add temporal/effective-date boundary tests, including timezone/business-date behavior.
+- [x] Add query/read model and HTTP GET endpoint in `Products.Service/Features/` (established vertical-slice convention, superseding the original `Endpoints/` path) using `MapWolverineEndpoints()`.
+- [x] Add temporal/effective-date boundary tests, including timezone/business-date behavior.
+
+**Validation:** [E3 API and evidence](../validation/e3-products.md). Build: 0 warnings/errors; contracts: 56/56; two consecutive cold full Aspire suites: 155/155 each, no failures/skips, runtime empty afterwards.
 
 ### E4 — Deposit Accounts lifecycle and sub-ledger
 

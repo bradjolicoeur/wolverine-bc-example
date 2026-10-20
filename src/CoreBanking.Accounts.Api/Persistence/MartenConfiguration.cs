@@ -26,6 +26,7 @@ public static class MartenConfiguration
                 mapping.AddSingleTenantDatabase(database.ConnectionString, database.TenantId);
         });
         options.Schema.For<EligibleParty>();
+        options.Schema.For<AvailableProduct>().UseOptimisticConcurrency(true);
         options.Events.AddEventType<AccountOpened>();
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;

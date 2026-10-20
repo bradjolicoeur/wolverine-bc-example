@@ -10,12 +10,12 @@ using Wolverine.Marten;
 
 namespace CoreBanking.Accounts.Api.Features;
 
-public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD", string? PartyId = null);
+public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD", string? PartyId = null, Guid? ProductId = null, int? ProductVersion = null, DateOnly? AsOf = null);
 public record OpenAccountResponse(Guid Id);
 
 internal sealed record AccountOpenIdempotencyRecord(string Id, string RequestDigest, Guid AccountId);
 
-internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false, bool IneligibleParty = false);
+internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false, bool IneligibleParty = false, bool IneligibleProduct = false);
 
 public static class OpenAccountEndpoint
 {
@@ -27,10 +27,12 @@ public static class OpenAccountEndpoint
         if (request.Currency is null || request.Currency.Length != 3 ||
             request.Currency.Any(character => character is < 'A' or > 'Z'))
             errors[nameof(request.Currency)] = ["Currency must be a three-letter uppercase code."];
-        else if (request.Currency != "USD")
-            errors[nameof(request.Currency)] = ["The synthetic walking skeleton supports USD only."];
+        else if (request.Currency is not ("USD" or "CAD" or "EUR"))
+            errors[nameof(request.Currency)] = ["Supported currencies are USD, CAD and EUR."];
         if (!Guid.TryParse(request.PartyId, out var partyId) || partyId == Guid.Empty)
             errors[nameof(request.PartyId)] = ["PartyId must be a non-empty GUID for an eligible onboarded party."];
+        if (request.ProductId is null || request.ProductId == Guid.Empty || request.ProductVersion is <= 0 || request.AsOf is null || request.AsOf == default(DateOnly))
+            errors["Product"] = ["A productId, positive optional productVersion and explicit asOf business date are required."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         return WolverineContinue.Result();
     }
@@ -41,6 +43,7 @@ public static class OpenAccountEndpoint
         OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
         var outcome = await OpenAccountCommand.Execute(request, http, session, messages);
+        if (outcome.IneligibleProduct) return (Results.BadRequest(new { error = "An eligible published product version matching the requested currency and business date is required." }), null);
         if (outcome.IneligibleParty) return (Results.BadRequest(new { error = "An eligible onboarded party is required to open an account." }), null);
         if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
         if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
@@ -60,7 +63,7 @@ internal static class OpenAccountCommand
             return new AccountOpenOutcome(Guid.Empty, null, InvalidKey: true);
 
         var requestDigest = Digest(string.Concat(
-            request.OpeningAmount.ToString("G29", CultureInfo.InvariantCulture), "\n", request.Currency, "\n", request.PartyId ?? string.Empty));
+            request.OpeningAmount.ToString("G29", CultureInfo.InvariantCulture), "\n", request.Currency, "\n", request.PartyId ?? string.Empty, "\n", request.ProductId?.ToString("D"), "\n", request.ProductVersion?.ToString(CultureInfo.InvariantCulture), "\n", request.AsOf?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         if (key is not null)
         {
             var idempotencyId = Digest(key);
@@ -74,6 +77,14 @@ internal static class OpenAccountCommand
         if (!Guid.TryParse(request.PartyId, out var partyId) || partyId == Guid.Empty ||
             await session.LoadAsync<EligibleParty>(partyId) is not { IsEligible: true })
             return new AccountOpenOutcome(Guid.Empty, null, IneligibleParty: true);
+
+        var product = request.ProductId is { } productId ? await session.LoadAsync<AvailableProduct>(productId) : null;
+        var selected = product?.Versions.Where(v => v.Terms.EffectiveFrom <= request.AsOf)
+            .OrderByDescending(v => v.ProductVersion).FirstOrDefault();
+        if (product is null || product.Retired || selected is null || selected.Terms.Currency != request.Currency ||
+            request.ProductVersion is { } requestedVersion && requestedVersion != selected.ProductVersion)
+            return new AccountOpenOutcome(Guid.Empty, null, IneligibleProduct: true);
+        var terms = selected.Terms with { FeeRules = selected.Terms.FeeRules.ToArray() };
 
         var tenantId = messages.TenantId!;
         var id = key is null ? Guid.NewGuid() : StableAccountId(tenantId, key);
@@ -113,7 +124,7 @@ internal static class OpenAccountCommand
             });
 
         return new AccountOpenOutcome(id, MartenOps.StartStream<DepositAccount>(id,
-            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, partyId.ToString("D"))));
+            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, partyId.ToString("D"), terms, request.AsOf)));
     }
 
     private static Guid StableAccountId(string tenantId, string key)

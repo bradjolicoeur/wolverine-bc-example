@@ -6,7 +6,7 @@ using Wolverine.Http;
 
 namespace CoreBanking.Accounts.Api.Features;
 
-public record GetAccountResponse(Guid Id, decimal OpeningAmount, string Currency, string Status);
+public record GetAccountResponse(Guid Id, decimal OpeningAmount, string Currency, string Status, AccountProductTerms? Terms = null, DateOnly? BusinessDate = null);
 
 public static class GetAccountEndpoint
 {
@@ -16,7 +16,7 @@ public static class GetAccountEndpoint
     {
         var account = await session.Events.AggregateStreamAsync<DepositAccount>(id, token: cancellationToken);
         return account is null || !AccountReadAccess.OwnedWhenCustomer(http.User, account) ? Results.NotFound() : Results.Ok(
-            new GetAccountResponse(account.Id, account.OpeningAmount, account.Currency, account.Status));
+            new GetAccountResponse(account.Id, account.OpeningAmount, account.Currency, account.Status, account.Terms, account.BusinessDate));
     }
 }
 

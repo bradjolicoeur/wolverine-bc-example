@@ -252,3 +252,47 @@ runs in the same project without starting Aspire.
 bounded, cancellation-aware waits; it does not use sleeps as pass/fail assertions.
 The shared account-open helpers now register and await an approved synthetic
 party first, preserving existing account, idempotency, audit, and journal checks.
+
+## E3 product catalog and immutable account terms
+
+The E3 additions are written and compile, but Tester did not start AppHost or run the
+Aspire suite; Platform owns the first runtime smoke and Backend owns live integration
+validation. Product test setup creates its own tenant-scoped products through the ops
+API (the service intentionally has no hidden demo product). The shared `ProductProbe`
+selects a published version and explicit business date in existing account-opening
+helpers. Existing party eligibility, idempotency, audit, event, and journal assertions
+remain intact.
+
+- [x] `ProductCatalogTests.ProductLifecyclePublishesImmutableVersionsOnlyOnEffectiveDates`:
+  draft/defined/published transitions, repeat publish, immutable edit rejection,
+  strictly later versions, and exact effective-date selection.
+- [x] `ProductCatalogTests.InvalidProductTermsAreRejectedWithoutPersistingAProductVersion`
+  and `SupportedCurrenciesAndInclusiveRateBoundariesAreAccepted`: supported currency,
+  inclusive 0/1 rate bounds, and rejection of invalid currency, rate, fee, day-count,
+  and rounding terms without business writes.
+- [x] `ProductCatalogTests.CatalogUsesExplicitBusinessDateAndExcludesDraftFutureRetiredAndOtherTenantProducts`
+  and `CatalogRequiresAnExplicitValidIsoBusinessDate`: day-before/exact/day-after
+  boundaries, future/draft/retired filtering, tenant isolation, and explicit ISO dates.
+- [x] `ProductCatalogTests.CatalogAndDetailsEnforceProductRoleMatrix`: ops/teller/
+  customer-service/auditor reads; ops-only writes; customer and anonymous denial.
+- [x] `ProductAccountOpeningTests.AccountOpeningStoresImmutableTermsAndUsesLaterPublishedVersionsForNewAccountsOnly`:
+  complete terms and business-date snapshot readback, old-account immutability after a
+  new publication, latest-version selection when `productVersion` is omitted, and
+  rejection of an explicitly stale version.
+- [x] `ProductAccountOpeningTests.AccountOpeningRejectsMissingRetiredUnknownForeignAndFutureProductsWithoutWrites`:
+  product/date eligibility plus strict all-database business/outbox state equality for
+  rejected account openings.
+- [x] `ProductBrokerProvenanceTests.InvalidProductVersionBrokerContextIsQuarantinedWithoutBusinessWrites`,
+  `UntrustedPublisherCannotInjectProductRetirementIntoAccounts`, and
+  `BrokerCannotInjectLocalDraftProductCommandIntoProductsControlQueue`: untrusted native
+  publisher, forged/mismatched audit context, poisoned ProductPublished/Retired envelopes,
+  and local command injection with exact-ID quarantine and no business writes.
+
+`IdentityProbe.OpenAsync` and `DurabilityProbe.OpenAsync`, plus direct account-opening
+seeds in `AccountWalkingSkeletonTests`, `TenantIsolationTests`,
+`TenantSchemaReapplicationTests`, and `PartyOnboardingTests`, now attach a published
+product selection and explicit `asOf` date. The invalid currency case uses `GBP` rather
+than `EUR`, because E3 now supports EUR products and account currency.
+
+`dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --nologo -v minimal`:
+**0 warnings, 0 errors**. Tester did not run AppHost or the Aspire suite.

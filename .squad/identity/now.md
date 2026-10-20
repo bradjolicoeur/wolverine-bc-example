@@ -1,3 +1,3 @@
 # Now
 
-E2 done; next E3 (Product Catalog and immutable versions).
+E3 done (Product Catalog). Next: E4 — Deposit Accounts lifecycle and sub-ledger.

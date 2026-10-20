@@ -14,6 +14,7 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
 {
     private HttpClient? _management;
     private readonly Dictionary<string, Guid> _partyIds = new(StringComparer.Ordinal);
+    private readonly ProductProbe _products = new(fixture);
     private readonly string _queue = $"test-e7-capture-{Guid.NewGuid():N}";
     private string QueueUrl => $"/api/queues/%2F/{_queue}";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -65,10 +66,11 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
         var parties = new PartyProbe(fixture);
         await parties.EnsureEligibleAsync(tenant, token, partyId);
         await parties.WaitForAccountEligibilityAsync(tenant, partyId, eligible: true);
+        var product = await _products.EnsurePublishedAsync(tenant);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(PartyProbe.AddPartyId(
-                new { openingAmount = amount, currency = "USD" }, partyId))
+            Content = JsonContent.Create(ProductProbe.AddSelection(PartyProbe.AddPartyId(
+                new { openingAmount = amount, currency = "USD" }, partyId), product))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
@@ -176,6 +178,7 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await _products.DisposeAsync();
         if (_management is null) return;
         try
         {

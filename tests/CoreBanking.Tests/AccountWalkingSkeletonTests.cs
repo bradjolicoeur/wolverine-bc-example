@@ -19,10 +19,11 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
         var parties = new PartyProbe(fixture);
         await parties.EnsureEligibleAsync("demobank", token, partyId);
         await parties.WaitForAccountEligibilityAsync("demobank", partyId, eligible: true);
+        var product = await new ProductProbe(fixture).EnsurePublishedAsync("demobank");
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(PartyProbe.AddPartyId(
-                new { openingAmount = 100.00m, currency = "USD" }, partyId))
+            Content = JsonContent.Create(ProductProbe.AddSelection(PartyProbe.AddPartyId(
+                new { openingAmount = 100.00m, currency = "USD" }, partyId), product))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -115,7 +116,7 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
     [InlineData(1, "USDD", "Currency")]
     [InlineData(1, "123", "Currency")]
     [InlineData(1, "usd", "Currency")]
-    [InlineData(1, "EUR", "Currency")]
+    [InlineData(1, "GBP", "Currency")]
     [InlineData(1, null, "Currency")]
     public async Task InvalidOpeningInputReturnsValidationProblemWithoutWrites(
         double amount, string? currency, string errorField)
@@ -133,10 +134,11 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
         await using var count = new NpgsqlCommand("select count(*) from mt_events", connection);
         var before = await count.ExecuteScalarAsync(TestContext.Current.CancellationToken);
 
+        var product = await new ProductProbe(fixture).EnsurePublishedAsync("demobank");
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(PartyProbe.AddPartyId(
-                new { openingAmount = (decimal)amount, currency }, partyId))
+            Content = JsonContent.Create(ProductProbe.AddSelection(PartyProbe.AddPartyId(
+                new { openingAmount = (decimal)amount, currency }, partyId), product))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await fixture.Accounts.SendAsync(request, TestContext.Current.CancellationToken);

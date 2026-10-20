@@ -16,6 +16,7 @@
     <Project Path="src/CoreBanking.Finance.Contracts/CoreBanking.Finance.Contracts.csproj" />
     <Project Path="src/CoreBanking.CritterWatchConsole/CoreBanking.CritterWatchConsole.csproj" />
     <Project Path="src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
+    <Project Path="src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
     <Project Path="src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
   </Folder>
 </Solution>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using CoreBanking.Accounts.Contracts;
 using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.Party.Contracts.V1;
+using CoreBanking.Products.Contracts.V1;
 using CoreBanking.Contracts.Abstractions;
 using Xunit;
 
@@ -80,10 +81,10 @@ public class ContractCompatibilityTests
         var message = constructor.Invoke(constructor.GetParameters().Select(parameter => Sample(parameter.ParameterType)).ToArray());
         var json = JsonSerializer.Serialize(message, type, JsonOptions);
         var copy = JsonSerializer.Deserialize(json, type, JsonOptions);
-        Assert.Equal(message, copy);
+        Assert.Equivalent(message, copy, strict: true);
 
         var additiveJson = json[..^1] + ",\"futureOptionalField\":{\"enabled\":true}}";
-        Assert.Equal(message, JsonSerializer.Deserialize(additiveJson, type, JsonOptions));
+        Assert.Equivalent(message, JsonSerializer.Deserialize(additiveJson, type, JsonOptions), strict: true);
         using var document = JsonDocument.Parse(json);
         Assert.False(string.IsNullOrWhiteSpace(document.RootElement.GetProperty("tenantId").GetString()));
 
@@ -117,6 +118,20 @@ public class ContractCompatibilityTests
             approval.RootElement.EnumerateObject().Select(property => property.Name));
         Assert.Equal(new[] { "tenantId", "correlationId", "partyId", "ineligibleAt", "reasonCode", "contractVersion" },
             rejection.RootElement.EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    public void Product_published_v1_preserves_original_payload_and_defaults_additive_terms()
+    {
+        const string original = """{"tenantId":"demobank","correlationId":"1df2c1cb-df00-4057-9ab4-39e3bf33c406","productId":"3f345fb9-e46e-4ed6-a401-939255d89a82","productVersion":1,"effectiveFrom":"2026-01-02","currency":"USD","annualInterestRate":0.025,"dayCountConvention":"Actual365","contractVersion":1}""";
+        var legacy = JsonSerializer.Deserialize<ProductVersionPublishedV1>(original, JsonOptions)!;
+        Assert.Empty(legacy.FeeRules);
+        Assert.Equal("ToEven", legacy.RoundingPolicy);
+        Assert.Equal(0.025m, legacy.AnnualInterestRate);
+        Assert.Equal(new DateOnly(2026, 1, 2), legacy.EffectiveFrom);
+        var complete = legacy with { FeeRules = [new("MONTHLY", 1.25m)], RoundingPolicy = "AwayFromZero" };
+        Assert.Equivalent(complete, JsonSerializer.Deserialize<ProductVersionPublishedV1>(JsonSerializer.Serialize(complete, JsonOptions), JsonOptions), strict: true);
+        Assert.Equal("CoreBanking.Contracts.V1.ProductVersionPublishedV1", new Wolverine.Envelope(complete).MessageType);
     }
 
     private static object Sample(Type type) => type == typeof(string) ? "northbank"

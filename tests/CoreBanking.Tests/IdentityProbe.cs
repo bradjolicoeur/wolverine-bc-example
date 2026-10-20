@@ -10,12 +10,14 @@ namespace CoreBanking.Tests;
 
 internal sealed class IdentityProbe(AspireFixture fixture)
 {
+    private readonly ProductProbe _products = new(fixture);
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
     private static readonly string[] Resources =
     [
         "accounts-master", "accounts-demobank", "accounts-harborcu",
         "finance-master", "finance-demobank", "finance-harborcu",
-        "party-master", "party-demobank", "party-harborcu"
+        "party-master", "party-demobank", "party-harborcu",
+        "products-master", "products-demobank", "products-harborcu"
     ];
 
     public static string User(string tenant, string role) => $"{role}{(tenant == "demobank" ? "1" : "2")}";
@@ -75,8 +77,10 @@ internal sealed class IdentityProbe(AspireFixture fixture)
         var parties = new PartyProbe(fixture);
         await parties.EnsureEligibleAsync(tenant, registrarToken, partyId);
         await parties.WaitForAccountEligibilityAsync(tenant, partyId, eligible: true);
-        using var response = await SendAsync(HttpMethod.Post, $"/api/tenants/{tenant}/accounts", token,
-            PartyProbe.AddPartyId(body ?? new { openingAmount = 19m, currency = "USD" }, partyId));
+        var product = await _products.EnsurePublishedAsync(tenant);
+        var requestBody = ProductProbe.AddSelection(
+            PartyProbe.AddPartyId(body ?? new { openingAmount = 19m, currency = "USD" }, partyId), product);
+        using var response = await SendAsync(HttpMethod.Post, $"/api/tenants/{tenant}/accounts", token, requestBody);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
         var id = json!.RootElement.GetProperty("id").GetGuid();

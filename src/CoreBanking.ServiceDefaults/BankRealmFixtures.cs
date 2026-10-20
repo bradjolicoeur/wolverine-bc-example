@@ -39,6 +39,18 @@ public static class BankRealmFixtures
                     throw new InvalidOperationException($"Realm role {role} has no usable fixture for {bank.TenantId}.");
             }
 
+            var opsUsername = bank.TenantId switch
+            {
+                BankTenantRegistry.DemoBank => "ops1",
+                BankTenantRegistry.HarborCreditUnion => "ops2",
+                _ => throw new InvalidOperationException($"No product manager fixture for {bank.TenantId}.")
+            };
+            var opsUser = realm.GetProperty("users").EnumerateArray()
+                .Single(x => x.GetProperty("username").GetString() == opsUsername);
+            if (!opsUser.GetProperty("enabled").GetBoolean() ||
+                !opsUser.GetProperty("realmRoles").EnumerateArray().Any(value => value.GetString() == "ops"))
+                throw new InvalidOperationException($"No enabled product-manager role fixture for {bank.TenantId}.");
+
             var (customerName, partyId) = bank.TenantId switch
             {
                 BankTenantRegistry.DemoBank => ("customer1", "11111111-1111-1111-1111-111111111111"),

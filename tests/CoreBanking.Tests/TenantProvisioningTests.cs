@@ -60,6 +60,22 @@ public sealed class TenantProvisioningTests
     }
 
     [Fact]
+    public void ProductsDatabaseRegistryUsesDedicatedTenantDatabases()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:products-demobank"] = "Host=localhost;Database=products-demobank",
+            ["ConnectionStrings:products-harborcu"] = "Host=localhost;Database=products-harborcu"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var registry = new TenantDatabaseRegistry(configuration,
+            new BankTenantRegistry(BankTenantRegistry.DevelopmentBanks), BankContext.Products);
+
+        Assert.Equal(new[] { "products-demobank", "products-harborcu" },
+            registry.All.Select(database => database.ConnectionName));
+    }
+
+    [Fact]
     public void DuplicateOrPartiallyProvisionedBankEntriesFailClosed()
     {
         var bank = BankTenantRegistry.DevelopmentBanks[0];

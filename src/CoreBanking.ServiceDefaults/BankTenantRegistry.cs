@@ -8,6 +8,7 @@ public sealed record BankTenant(
     string AccountsConnectionName, string FinanceConnectionName, string ServiceClientId = "finance-jobs")
 {
     public string PartyConnectionName => $"party-{TenantId}";
+    public string ProductsConnectionName => $"products-{TenantId}";
 }
 
 /// <summary>Provisioned bank allowlist; issuer resolution never derives a tenant from untrusted input.</summary>

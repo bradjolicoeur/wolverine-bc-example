@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace CoreBanking.ServiceDefaults;
 
-public enum BankContext { Accounts, Finance, Party }
+public enum BankContext { Accounts, Finance, Party, Products }
 public sealed record TenantDatabase(string TenantId, string ConnectionName, string ConnectionString);
 
 public sealed class TenantDatabaseRegistry
@@ -14,7 +14,14 @@ public sealed class TenantDatabaseRegistry
     {
         All = Array.AsReadOnly(tenants.All.Select(bank =>
         {
-            var name = context switch { BankContext.Accounts => bank.AccountsConnectionName, BankContext.Finance => bank.FinanceConnectionName, BankContext.Party => bank.PartyConnectionName, _ => throw new ArgumentOutOfRangeException(nameof(context)) };
+            var name = context switch
+            {
+                BankContext.Accounts => bank.AccountsConnectionName,
+                BankContext.Finance => bank.FinanceConnectionName,
+                BankContext.Party => bank.PartyConnectionName,
+                BankContext.Products => bank.ProductsConnectionName,
+                _ => throw new ArgumentOutOfRangeException(nameof(context))
+            };
             return new TenantDatabase(bank.TenantId, name, RequireConnection(configuration, name));
         }).ToArray());
     }
