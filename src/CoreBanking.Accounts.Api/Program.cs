@@ -4,7 +4,7 @@ using CoreBanking.Accounts.Api.Identity;
 using CoreBanking.Accounts.Api.Messaging;
 using CoreBanking.Accounts.Api.Persistence;
 using CoreBanking.ServiceDefaults;
-using CoreBanking.Contracts;
+using CoreBanking.Accounts.Contracts;
 using Wolverine;
 using Wolverine.CritterWatch;
 using Wolverine.Marten;

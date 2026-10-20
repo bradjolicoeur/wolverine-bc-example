@@ -247,7 +247,13 @@ Use one HTTP endpoint or message handler per file (vertical slices). Keep its
 request/response DTOs, validation and related small endpoint-only types together
 with the handler, typically under `Features/`. `Program.cs` only composes services,
 middleware and endpoint mappings. Shared domain aggregates/events stay in domain
-files; cross-context integration DTOs stay in `CoreBanking.Contracts`.
+files; cross-context messages live in `CoreBanking.<BC>.Contracts`: **events belong
+to their publisher; commands belong to their consuming/handling context**. The
+five contexts are Party, Products, Accounts, Accruals and Finance (including
+statements). `CoreBanking.Contracts.Abstractions` is a message-free kernel for
+serialization and metadata only; internal messages remain in their service.
+This supersedes the shared `CoreBanking.Contracts` convention. See the
+[ownership table and producer/consumer matrix](docs/architecture/messaging.md).
 
 Accounts slices include `Features/OpenAccount.cs`, `GetAccount.cs`, `Ping.cs`
 and separate `OpenTenantAccount.cs` / `GetTenantAccount.cs` scoped endpoints.
@@ -278,10 +284,11 @@ and remains limited to `USD` in this synthetic slice.
   `AddResourceSetupOnStartup()` to initialize tenant and master message storage.
 - Wolverine uses Balanced durability, durable local queues, durable inbox/outbox,
   automatic transactions and Wolverine error queues (Rabbit native DLX disabled).
-  Accounts explicitly publishes `CoreBanking.Contracts.AccountOpened` to the
+  Accounts explicitly publishes `CoreBanking.Accounts.Contracts.AccountOpened`
+  (pinned wire identity `CoreBanking.Contracts.AccountOpened`) to the
   `accounts.events` exchange, bound to the durable `finance.account-opened` inbox.
   Existing `accounts`/`finance` queues remain CritterWatch control queues.
-- `CoreBanking.Contracts.AccountOpened` is a versioned integration DTO, separate
+- `CoreBanking.Accounts.Contracts.AccountOpened` is an Accounts-owned integration DTO, separate
   from the Accounts internal event. Finance validates contract/envelope/header
   tenant equality, allowlisted issuer, publisher/source, actor/user-name, stable
   subject and initiating role before writing. The journal stream id is the account

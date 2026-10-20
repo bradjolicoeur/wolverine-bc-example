@@ -83,3 +83,6 @@ Backend reports final cold full suites 102/102 twice, zero failed/skipped, contr
 ### E7 exact observed exception correction
 
 **Condensed history summary:** Timeout evidence identified the pinned exception as Marten.Exceptions.ConcurrentUpdateException with its exact upstream message. Updated only the expected type/message; compile passed and Backend retained live-run ownership.
+
+
+📌 Team update (2026-10-20T11:20:00-04:00): Per-BC message contracts now live in CoreBanking.Party.Contracts, CoreBanking.Products.Contracts, CoreBanking.Accounts.Contracts, CoreBanking.Accruals.Contracts, and CoreBanking.Finance.Contracts; the message-free shared kernel is CoreBanking.Contracts.Abstractions. Events are owned by publishers, commands by consumers; wire aliases are preserved. — decided by Brad Jolicoeur, implemented by Architect.

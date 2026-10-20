@@ -353,8 +353,27 @@ Correction from actual safe timeout diagnostics: pinned runtime stores `Marten.E
 
 **Runtime-free verification:** Final Podman container listing was empty and no listeners remained on ports 18080 or 18084.
 
-### 2026-10-20T09:49:00-04:00: User directive — contract ownership per bounded context
+### 2026-10-20T11:20:00-04:00: Per-BC contract ownership and implementation (consolidated)
+**By:** Brad Jolicoeur, Architect
+**What:** Consolidate Brad's directive that bounded contexts own their message contracts—events in the publishing BC, commands in the consuming/handling BC—and Architect's completed migration. The implementation uses CoreBanking.Party.Contracts, CoreBanking.Products.Contracts, CoreBanking.Accounts.Contracts, CoreBanking.Accruals.Contracts, and CoreBanking.Finance.Contracts, plus the message-free CoreBanking.Contracts.Abstractions kernel. The full 22-message ownership table is in docs/architecture/messaging.md.
+**Why:** The user-directed SOA ownership semantics supersede the earlier shared-contract convention; the implementation preserves wire identities and validates compatibility independently.
+
+#### 2026-10-20T09:49:00-04:00: User directive — contract ownership per bounded context
 **By:** Brad Jolicoeur (via Copilot)
 **What:** Message contracts must be defined in a contracts assembly in the namespace of the bounded context that owns them (e.g. `CoreBanking.Accounts.Contracts`, `CoreBanking.Finance.Contracts`), not in a single shared `CoreBanking.Contracts` project. Events are owned by the BC that publishes them; commands are owned by the BC that consumes (handles) them. Supersedes the earlier "shared integration events stay in CoreBanking.Contracts" convention.
 **Why:** User request — SOA ownership semantics; captured for team memory.
 **When:** Apply after E11 completes (refactor of existing V1 contracts, contract tests, messaging docs, plan/README conventions).
+
+#### 2026-10-20: Publisher/consumer-owned contract assemblies with stable wire aliases
+**By:** Architect
+**What:** Implement Brad Jolicoeur's accepted directive: events live in their publishing BC's contracts assembly; commands live in their consuming/handling BC's contracts assembly. The proposal's actual five contexts map to CoreBanking.Party.Contracts (Party & Onboarding), CoreBanking.Products.Contracts (Product Catalog), CoreBanking.Accounts.Contracts (Deposit Accounts), CoreBanking.Accruals.Contracts (Interest & Fees), and CoreBanking.Finance.Contracts (General Ledger & Statements). There is no separate Statements BC. The complete 22-message ownership table and producer/consumer matrix are in docs/architecture/messaging.md.
+
+Replace the old CoreBanking.Contracts project with the message-free CoreBanking.Contracts.Abstractions kernel: ContractSerialization plus IIntegrationMessageV1, a metadata interface rather than a base message. V1 DTOs implement the interface and own their version field. Contracts reference only that kernel and WolverineFx for its public MessageIdentity attribute; no Marten, services, other BC contracts or Wolverine runtime internals are used. Existing shared-contract ownership/conventions are superseded; earlier decisions remain historical records.
+
+Preserve all migrated Wolverine wire identities with explicit Wolverine.Attributes.MessageIdentity aliases verified in https://wolverinefx.net/llms-full.txt and installed WolverineFx 6.51.1 documentation. AccountOpened keeps CoreBanking.Contracts.AccountOpened; V1 DTOs keep CoreBanking.Contracts.V1.<Type>; EndOfDayRunRequested keeps CoreBanking.Finance.Service.EndOfDayRunRequested. Constructors, JSON bodies and routes remain stable. Finance ingress and service-local RejectedBankEnvelope remain unchanged apart from owner-contract imports. There were no CLR-full-name allowlists to rename.
+
+The explicitly requested broker-routed EndOfDayRunRequested command belongs to Finance.Contracts even though Finance's operations endpoint currently sends it itself. EndOfDayRunStarted, RejectedBankEnvelope, account/GL persistence events and local HTTP request/response DTOs remain in their service projects. Legacy AccountOpened and EOD correlation remains envelope metadata; do not add body fields merely to force the new V1 shape.
+
+**Why:** Ownership follows autonomous service boundaries while a minimal metadata/serialization kernel prevents policy drift without sharing messages or domain models. Stable aliases decouple wire compatibility from CLR namespace cleanup. The independent contract test ledger makes changes in message ownership deliberate rather than inferred from current namespaces.
+
+**Validation:** dotnet build CoreBanking.slnx --no-incremental: 0 warnings, 0 errors. Contract compatibility/architecture tests: 50/50. Final two consecutive cold Podman Aspire runs: 102/102 then 102/102, no skipped tests or weakened runtime assertions; podman ps -a empty before and after. A prior validation attempt was invalidated by rebuilding while the runtime suite was using generated/copied output files (realm fixture FileNotFoundException); both required consecutive runs were then repeated sequentially successfully. No processes not owned by this task were stopped. No commit made.

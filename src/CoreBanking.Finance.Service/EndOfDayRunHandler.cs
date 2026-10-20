@@ -1,3 +1,4 @@
+using CoreBanking.Finance.Contracts;
 using CoreBanking.ServiceDefaults;
 using Marten;
 using Wolverine;

@@ -1,3 +1,3 @@
 # Now
 
-Focus: E11 done; next: per-BC contract ownership refactor (directive), then E2/E3.
+Contract ownership refactor done; next E2 (Party & onboarding) / E3.

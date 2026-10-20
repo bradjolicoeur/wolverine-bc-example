@@ -23,7 +23,7 @@
 ## Assumptions and constraints
 
 - Proposal 05 remains the architecture source of truth: five bounded contexts, with one database per context per bank tenant. Provision every business database before Marten's static tenant mappings are registered. Use one PostgreSQL server locally and start with one fictional bank.
-- `CoreBanking.Contracts` contains versioned integration DTOs only. No service references another service's persistence/domain project.
+- **Contract ownership (supersedes the original shared `CoreBanking.Contracts` convention):** events live in the publishing BC's `CoreBanking.<BC>.Contracts` assembly; commands live in the consuming/handling BC's assembly. Use Party, Products, Accounts, Accruals and Finance from proposal 05 (Finance includes statements). `CoreBanking.Contracts.Abstractions` contains only serialization policy and a metadata interface, never messages. No service references another service's persistence/domain project; no contracts assembly references another BC's contracts.
 - Every Wolverine service uses `Durability.Mode = DurabilityMode.Balanced`, `Policies.AutoApplyTransactions()`, Marten `.IntegrateWithWolverine(x => x.MainDatabaseConnectionString = ...)`, `AddResourceSetupOnStartup()`, and durable inbox/outbox. The master connection is a per-service coordination database shared by replicas of that service; startup setup initializes Wolverine storage across its configured tenant databases. `AutoProvision()` is Development-only. Set unique `ServiceName`, shared CritterWatch control queue URI, and service-specific queue URI.
 - For this project, follow Fleet.RabbitMq by disabling Rabbit-native DLX and using Wolverine error queues; validate the policy against the selected endpoint durability modes and pinned transport configuration. This is a deliberate application choice, not a universal DLX limitation.
 - CritterWatch uses `Wolverine.CritterWatch` 1.0.1 in monitored services; a distinct `CoreBanking.CritterWatchConsole` uses `CritterWatch` and `WolverineFx.RabbitMQ`, its own PostgreSQL database, shared control queue and `app.UseCritterWatch()`. Set `EnableEventStoreExplorer` where appropriate. `JASPERFX__LICENSEKEY` is optional and only for licensed operator actions; never commit it.
@@ -32,7 +32,7 @@
 - Aspire hosts local Keycloak with imported, development-only bank realm JSON. A configured allowlist maps exact validated token issuer URLs to provisioned bank TenantIds; issuer, route/claim tenant, Wolverine envelope and Marten tenant must match. No arbitrary issuer discovery.
 - Use bank realm roles `customer`, `teller`, `customer-service`, `ops`, and `auditor`; sensitive authorization is enforced in HTTP endpoints and message handlers. A platform-admin realm is optional and never implicitly grants bank access.
 - Wolverine relays username and only explicitly allowlisted audit headers; these are context, not proof of human identity. Rabbit publisher credentials/permissions establish the trusted service boundary, and consumers authorize the publisher/service plus canonical tenant. Any stronger user-delegation proof remains a separate **⚠️ Verify** design. Service-originated EOD/scheduled work uses narrowly scoped tenant client credentials. Record actor/issuer/tenant/correlation/causation metadata on relevant events, never bearer tokens.
-- **Code convention:** one HTTP endpoint/message handler per file; colocate its request/response contracts, validators and small endpoint-specific types with the handler (vertical slices). Keep shared domain aggregates/events in domain files, cross-context integration DTOs in `CoreBanking.Contracts`, and `Program.cs` composition-only. Prefer Wolverine's built-in `Before`/`Validate` convention for endpoint input validation.
+- **Code convention:** one HTTP endpoint/message handler per file; colocate its request/response contracts, validators and small endpoint-specific types with the handler (vertical slices). Keep shared domain aggregates/events in domain files, cross-context integration DTOs in their owning `CoreBanking.<BC>.Contracts` assembly (publisher owns events; handler owns commands), and `Program.cs` composition-only. Prefer Wolverine's built-in `Before`/`Validate` convention for endpoint input validation.
 
 ## Pinned-version checklist (resolve before E0 exits)
 
@@ -117,7 +117,7 @@ Tasks:
 - [x] Record `quay.io/keycloak/keycloak:26.6` as the verified Aspire package default (runtime reports 26.6.4; explicitly pinned to `26.6.4` in AppHost) ([image tag source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakContainerImageTags.cs)), then verify image resolved by pinned package; HTTPS is conditional on TLS setup.
 - [x] Add client authentication package to consuming services and register the uniquely named demo-realm scheme. Aspire/package compatibility and discovery/token/API issuer alignment verified live; browser callbacks are outside this slice.
 - [x] Add `AddDatabase()` resources for Accounts/Finance tenant DBs, each service's Wolverine master DB, and CritterWatchConsole's own DB; keep business, master and console references distinct. Aspire does not create Marten tenant mappings.
-- [x] Wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs` and authenticated `/ping`; Backend subsequently added the versioned `CoreBanking.Contracts.AccountOpened` integration DTO and authorized banking endpoints.
+- [x] Wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs` and authenticated `/ping`; Backend subsequently added the versioned `CoreBanking.Accounts.Contracts.AccountOpened` (wire alias `CoreBanking.Contracts.AccountOpened`) integration DTO and authorized banking endpoints.
 - [x] Implement one dev-only account-opening endpoint/handler and a Finance consumer. **Backend:** authorized `POST /api/accounts`, tenant-scoped GET, actor-attributed `DepositAccount` stream, durable `accounts.events` → `finance.account-opened` integration and one balanced `GLJournalTransaction` per account verified live; see `docs/validation/e0-backend-slice.md`.
 - [x] Configure initial services with `IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()`; verify message storage initializes in every mapped tenant database.
 - [x] Run AppHost manually and capture startup/readiness evidence before adding remaining services. See `docs/validation/e0-platform-smoke.md` (Podman, imported realm, password grant, ping 401/200, CritterWatch 200, all resources healthy).
@@ -164,7 +164,7 @@ Acceptance criteria:
 Tasks:
 - [x] Replace development-only bank-client auth with the E11 allowlisted issuer-to-tenant resolver in `CoreBanking.ServiceDefaults`; reject unknown issuer and route/claim tenant mismatch before Marten session creation. The resolver writes trusted internal `core_banking_tenant` from validated issuer after checking `tenant_id`; configure Wolverine HTTP with `opts.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim)`; validate its canonical value against issuer registry, route, envelope and Marten mapping before any session access. See the [Wolverine HTTP tenancy guide](https://wolverinefx.net/guide/http/tenancy).
 - [x] Set the canonical verified tenant on outgoing messages and validate consumer `IMessageContext.TenantId` against contract and provisioned tenant registry; Finance native-mapper ingress validates tenant/body/headers before inbox DB selection. Invalid envelopes go to a master-inbox rejection handler and durable poison storage, never a default business DB.
-- [x] Add `TenantId` to all integration contracts in `CoreBanking.Contracts` and validate contract/envelope equality in consumers.
+- [x] Add `TenantId` to all integration contracts in their owning BC contracts assemblies and validate contract/envelope equality in consumers.
 - [x] Test HTTP issuer/route/claim tenant mismatch and Rabbit envelope/contract tenant mismatch using validated identities and real broker-delivered Wolverine envelopes; assert durable poison and no cross-bank writes. Standalone tracked-session replay remains an E9 follow-up, not required in place of this stronger live-broker boundary check.
 - [x] Cover realm-to-canonical-tenant authorization explicitly: tenant A realm/token on tenant B route, tenant claim inconsistent with registered issuer, unknown/retired realm mapping, wrong database registry entry; assert denial before any Marten session/write.
 
@@ -265,7 +265,7 @@ Tasks:
 - [ ] Create `src/CoreBanking.Products.Service` and tenant-scoped Marten configuration.
 - [ ] Implement `DepositProduct` aggregate events (`ProductDrafted`, `ProductTermsDefined`, `ProductVersionPublished`, `ProductRetired`) and version document.
 - [ ] Add product command handlers and validation for effective-date ordering and supported currency/rate values.
-- [ ] Publish `ProductVersionPublished` DTO from `CoreBanking.Contracts` after local commit.
+- [ ] Publish `ProductVersionPublished` DTO from `CoreBanking.Products.Contracts` after local commit.
 - [ ] Add tests proving published version immutability and new-account-only effect of later versions.
 
 **E3-S2 — Product read API and catalog projection.** *As bank staff, I want to query available product versions so that I can select the correct terms when opening an account.* **Owner:** Backend · **Size:** S
@@ -388,14 +388,14 @@ Tasks:
 **E7-S1 — Versioned inter-context contracts.** *As a service owner, I want stable versioned DTOs so that contexts can evolve without sharing their internal models.* **Owner:** Architect · **Size:** M
 
 Acceptance criteria:
-- Contract project contains only integration messages, identifiers and serialization policy.
+- Per-BC contracts projects contain only their owned integration messages; the shared `CoreBanking.Contracts.Abstractions` kernel contains no messages. Publisher owns events; consumer/handler owns commands. This supersedes the original shared-contracts project convention.
 - Commands are directed requests; past-tense events describe committed facts.
 - Contract compatibility tests validate additive evolution and tenant/correlation metadata.
 
 Tasks:
-- [x] Create `src/CoreBanking.Contracts` and define messages from proposal 05: party/product/account/accrual/period/statement events and commands.
+- [x] Define all proposal 05 messages in `src/CoreBanking.{Party,Products,Accounts,Accruals,Finance}.Contracts`; migrate the original shared project to per-BC ownership and the message-free `CoreBanking.Contracts.Abstractions` kernel. Preserve existing wire identities with verified Wolverine `[MessageIdentity]` aliases, including `AccountOpened` and Finance EOD jobs.
 - [x] Add contract version policy, required tenant/account/product/business-date fields and serialization tests.
-- [x] Add `CoreBanking.Contracts.Tests` for JSON compatibility; prohibit references to Marten domain classes.
+- [x] Cover all five assemblies in `CoreBanking.Contracts.Tests`: JSON round-trip/additive evolution, tenant/correlation metadata, pinned wire aliases, ownership/namespace alignment, message-free kernel and no Marten/service/other-BC contract references.
 - [x] Document queue ownership, producer/consumer matrix and topology in `docs/architecture/messaging.md`.
 
 **E7-S2 — Durable transactions, error queues, retries and idempotency.** *As an operator, I want messages to survive outages and failed work to be inspectable/replayable so that bank facts are neither silently lost nor duplicated.* **Owner:** Backend · **Size:** L

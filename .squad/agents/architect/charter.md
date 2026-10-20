@@ -17,6 +17,7 @@
 
 ## How I Work
 
+- Enforce per-BC contract assemblies: events belong to their publisher; commands to their consumer/handler. Keep the shared kernel message-free and internal messages in their service.
 - Favor idiomatic Critter Stack (Wolverine + Marten) patterns and current official docs.
 - Keep the example runnable locally via Aspire with zero manual setup.
 - Flag unverified API claims (especially CritterWatch) for the Fact Checker.

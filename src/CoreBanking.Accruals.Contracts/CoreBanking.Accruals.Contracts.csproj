@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../CoreBanking.Contracts.Abstractions/CoreBanking.Contracts.Abstractions.csproj" />
+    <PackageReference Include="WolverineFx" />
+  </ItemGroup>
+</Project>

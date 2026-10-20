@@ -12,6 +12,10 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/CoreBanking.Contracts/CoreBanking.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Accruals.Contracts/CoreBanking.Accruals.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Finance.Contracts/CoreBanking.Finance.Contracts.csproj" />
   </ItemGroup>
 </Project>

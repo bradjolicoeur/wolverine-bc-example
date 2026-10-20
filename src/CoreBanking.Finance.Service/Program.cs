@@ -1,3 +1,4 @@
+using CoreBanking.Finance.Contracts;
 using Marten.Exceptions;
 using CoreBanking.Finance.Service;
 using CoreBanking.Finance.Service.Persistence;

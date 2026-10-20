@@ -1,3 +1,4 @@
+using CoreBanking.Finance.Contracts;
 using System.Security.Claims;
 using CoreBanking.ServiceDefaults;
 using Microsoft.AspNetCore.Authorization;

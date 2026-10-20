@@ -75,3 +75,6 @@ Coordinator fresh runs exposed Finance mt_events42P01 before the first write. Ad
 - Added ops-only Finance EOD trigger/status. The API acquires and validates the bank-specific `finance-jobs` client-credentials JWT (exact issuer, API audience, exp with zero skew, tenant, `azp`, role), then publishes a durable message without token forwarding. Finance handler validates trusted broker service, canonical tenant and operation before Marten writes; EOD event is tenant-scoped and queryable by job id.
 - README access matrix, `docs/validation/e11-identity.md`, E11-S2/S3 checklist and `decisions/inbox/backend-e11-authz.md` updated.
 - Validation: full build 0 warnings/errors; contract tests 5/5; two consecutive cold Podman Aspire full suites 102/102 each, failures/skips 0 (54s,55s). After each run Podman `ps -a` empty; ports 18080/18084 free. No commit.
+
+
+📌 Team update (2026-10-20T11:20:00-04:00): Per-BC message contracts now live in CoreBanking.Party.Contracts, CoreBanking.Products.Contracts, CoreBanking.Accounts.Contracts, CoreBanking.Accruals.Contracts, and CoreBanking.Finance.Contracts; the message-free shared kernel is CoreBanking.Contracts.Abstractions. Events are owned by publishers, commands by consumers; wire aliases are preserved. — decided by Brad Jolicoeur, implemented by Architect.

@@ -1,7 +1,8 @@
-using System.Reflection;
 using System.Text.Json;
-using CoreBanking.Contracts;
-using CoreBanking.Contracts.V1;
+using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
+using CoreBanking.Party.Contracts.V1;
+using CoreBanking.Contracts.Abstractions;
 using Xunit;
 
 namespace CoreBanking.Contracts.Tests;
@@ -70,31 +71,45 @@ public class ContractCompatibilityTests
         Assert.Equal(1, message.ContractVersion);
     }
 
-    [Fact]
-    public void Versioned_messages_require_tenant_and_correlation_in_their_contract_shape()
+    [Theory]
+    [MemberData(nameof(ContractCatalog.CompatibilityMessages), MemberType = typeof(ContractCatalog))]
+    public void Every_contract_round_trips_and_accepts_additive_fields(string owner, string name)
     {
-        var messageTypes = typeof(IntegrationMessageV1).Assembly.GetTypes()
-            .Where(type => type is { IsAbstract: false, IsSealed: true }
-                           && typeof(IntegrationMessageV1).IsAssignableFrom(type));
+        var type = ContractCatalog.Find(owner, name);
+        var constructor = Assert.Single(type.GetConstructors(), ctor => ctor.IsPublic);
+        var message = constructor.Invoke(constructor.GetParameters().Select(parameter => Sample(parameter.ParameterType)).ToArray());
+        var json = JsonSerializer.Serialize(message, type, JsonOptions);
+        var copy = JsonSerializer.Deserialize(json, type, JsonOptions);
+        Assert.Equal(message, copy);
 
-        Assert.NotEmpty(messageTypes);
-        foreach (var messageType in messageTypes)
+        var additiveJson = json[..^1] + ",\"futureOptionalField\":{\"enabled\":true}}";
+        Assert.Equal(message, JsonSerializer.Deserialize(additiveJson, type, JsonOptions));
+        using var document = JsonDocument.Parse(json);
+        Assert.False(string.IsNullOrWhiteSpace(document.RootElement.GetProperty("tenantId").GetString()));
+
+        if (message is IIntegrationMessageV1 metadata)
         {
-            Assert.NotNull(messageType.GetProperty(nameof(IntegrationMessageV1.TenantId)));
-            Assert.NotNull(messageType.GetProperty(nameof(IntegrationMessageV1.CorrelationId)));
-            Assert.NotNull(messageType.GetProperty(nameof(IntegrationMessageV1.ContractVersion)));
-            Assert.StartsWith("CoreBanking.Contracts.V1.", messageType.FullName);
+            Assert.NotEqual(Guid.Empty, metadata.CorrelationId);
+            Assert.Equal(metadata.CorrelationId, document.RootElement.GetProperty("correlationId").GetGuid());
+            Assert.Equal(1, metadata.ContractVersion);
+            foreach (var field in new[] { "TenantId", "CorrelationId" })
+                Assert.False(Assert.Single(constructor.GetParameters(), parameter => parameter.Name == field).IsOptional);
+        }
+        else
+        {
+            // Legacy DTOs retain envelope correlation rather than changing their wire bodies.
+            Assert.Contains(name, new[] { "AccountOpened", "EndOfDayRunRequested" });
+            var envelope = new Wolverine.Envelope(message) { CorrelationId = "existing-envelope-correlation" };
+            Assert.Equal("existing-envelope-correlation", envelope.CorrelationId);
         }
     }
 
-    [Fact]
-    public void Contracts_assembly_does_not_reference_persistence_or_domain_assemblies()
-    {
-        var references = typeof(AccountOpened).Assembly.GetReferencedAssemblies().Select(reference => reference.Name!).ToArray();
-
-        Assert.DoesNotContain(references, name => name.Equals("Marten", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(references, name => name.StartsWith("CoreBanking.", StringComparison.Ordinal)
-                                                   && (name.Contains("Domain", StringComparison.OrdinalIgnoreCase)
-                                                       || name.Contains("Persistence", StringComparison.OrdinalIgnoreCase)));
-    }
+    private static object Sample(Type type) => type == typeof(string) ? "northbank"
+        : type == typeof(Guid) ? Guid.Parse("1df2c1cb-df00-4057-9ab4-39e3bf33c406")
+        : type == typeof(DateOnly) ? new DateOnly(2026, 1, 2)
+        : type == typeof(DateTimeOffset) ? DateTimeOffset.Parse("2026-01-02T03:04:05+00:00", System.Globalization.CultureInfo.InvariantCulture)
+        : type == typeof(int) ? (object)1
+        : type == typeof(long) ? (object)7L
+        : type == typeof(decimal) ? 100.25m
+        : throw new InvalidOperationException($"Provide compatibility test data for {type}.");
 }

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using CoreBanking.Contracts;
+using CoreBanking.Accounts.Contracts;
 using CoreBanking.Finance.Service.Features;
 using CoreBanking.ServiceDefaults;
 using RabbitMQ.Client;

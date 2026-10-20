@@ -1,16 +1,5 @@
 namespace CoreBanking.Finance.Service;
 
-public sealed record EndOfDayRunRequested(
-    Guid JobId,
-    string TenantId,
-    DateTimeOffset RequestedAt,
-    string ServiceActorId,
-    string ServiceSubjectId,
-    string ServiceIssuer,
-    string InitiatorActor,
-    string InitiatorSubjectId,
-    string InitiatorIssuer);
-
 public sealed record EndOfDayRunStarted(
     Guid JobId,
     string TenantId,

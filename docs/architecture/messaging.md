@@ -2,7 +2,29 @@
 
 ## Ownership and current implementation
 
-Each bounded context owns its endpoints and data; messages describe integration facts or direct commands, not shared domain objects. Producers publish only after their local work succeeds. Tenant identity in a body is a routing/consistency field, not an authorization claim: consumers validate the tenant against trusted transport/identity context.
+Each bounded context owns its endpoints, data, and public message contracts. **Events belong to the publishing BC; commands belong to the consuming/handling BC.** Producers publish only after their local work succeeds. Tenant identity in a body is a routing/consistency field, not an authorization claim: consumers validate it against trusted transport/identity context.
+
+The five contexts are those in proposal 05: Party & Onboarding, Product Catalog, Deposit Accounts, Interest & Fees, and General Ledger & Statements. Statements are part of Finance, not a sixth context.
+
+### Contract ownership and project layout
+
+All projects below live under `src/`; their root namespace equals their assembly/project name. Versioned DTOs use the `.V1` namespace and `V1` suffix. Each message has its own file.
+
+| Bounded context | Contracts assembly | Published events (owned facts) | Consumed commands (owned requests) |
+|---|---|---|---|
+| Party & Onboarding | `CoreBanking.Party.Contracts` | `PartyEligibleV1` | `StartOnboardingV1` |
+| Product Catalog | `CoreBanking.Products.Contracts` | `ProductVersionPublishedV1` | `PublishProductVersionV1` |
+| Deposit Accounts | `CoreBanking.Accounts.Contracts` | `AccountOpened`, `AccountFrozenV1`, `AccountTransactionPostedV1`, `AccrualRequestedV1`, `AccrualBasisChangedV1` | `OpenDepositAccountV1`, `PostAccountTransactionV1`, `CapitalizeInterestV1` |
+| Interest & Fees | `CoreBanking.Accruals.Contracts` | `InterestAccruedV1`, `FeeAssessedV1`, `DailyAccrualCompletedV1`, `PeriodCapitalizationCompletedV1` | `RunDailyAccrualV1` |
+| General Ledger & Statements | `CoreBanking.Finance.Contracts` | `AccountingPeriodClosedV1`, `StatementAvailableV1` | `CloseAccountingPeriodV1`, `IssueStatementV1`, `EndOfDayRunRequested` |
+
+`CoreBanking.Contracts.Abstractions` is a tiny **message-free shared kernel**: only `ContractSerialization` and the `IIntegrationMessageV1` metadata interface. It shares serialization/version/metadata shape rather than domain models or an inheritable message base. This avoids five divergent compatibility policies without coupling one BC's messages to another. UUIDs and tenant strings remain BCL primitives; authentication, tenant registries and audit propagation remain runtime concerns in ServiceDefaults. There is no `CoreBanking.Contracts` project anymore.
+
+Contract assemblies reference only this kernel and WolverineFx for the public `[MessageIdentity]` attribute (the package containing it); they do not use Wolverine runtime internals, Marten, service models, or other BC contracts. Event producers and consumers reference the **publisher's** assembly; command senders and handlers reference the **consumer's** assembly. Currently Accounts API references Accounts.Contracts; Finance Service references Accounts.Contracts for ingress and Finance.Contracts for its EOD command. CritterWatch Console needs no contract reference. Party/Products/Accruals assemblies define planned boundaries; their services are not implemented yet.
+
+`EndOfDayRunRequested` is the existing broker-routed Finance job command (`finance.eod`) and is explicitly owned by Finance.Contracts, even though its current sender is Finance's operations endpoint. Its `EndOfDayRunStarted` persistence event stays in Finance.Service. `RejectedBankEnvelope`, account/GL persistence events, and local HTTP request/response types also stay in their services: they are not public integration contracts.
+
+### Producer/consumer matrix
 
 | Producer | Message | Exchange / queue | Consumer | Status |
 |---|---|---|---|---|
@@ -12,6 +34,7 @@ Each bounded context owns its endpoints and data; messages describe integration 
 | Accruals Service | `CapitalizeInterestV1` | planned `accruals.commands` → planned `accounts.capitalization` | Accounts API | Planned |
 | Scheduler / operations | `RunDailyAccrualV1` | planned `accruals.commands` | Accruals Service | Planned |
 | Finance operator / close process | `CloseAccountingPeriodV1`, `IssueStatementV1` | planned `finance.commands` | Finance Service | Planned |
+| Finance operations endpoint / jobs | `EndOfDayRunRequested` | `finance.eod` | Finance Service | Implemented; durable service-identity job command |
 | Accounts API | `AccountOpened` | `accounts.events` → `finance.account-opened` | Finance Service | Implemented; current only published integration message |
 | Accounts API | `AccountTransactionPostedV1` | `accounts.events` → planned `finance.account-transactions` | Finance Service | Planned |
 | Party API | `PartyEligibleV1` | planned `party.events` → planned `accounts.party-eligible` | Accounts API | Planned |
@@ -25,13 +48,23 @@ Each bounded context owns its endpoints and data; messages describe integration 
 
 ## Exchange and queue topology
 
-The Accounts API currently listens on queue `accounts`. It publishes `AccountOpened` to exchange `accounts.events` and declares/binds queue `finance.account-opened` to that exchange. Finance listens on both `finance` and `finance.account-opened`; the latter has a tenant-envelope mapper. Both services currently call RabbitMQ `AutoProvision()` for development provisioning and `.DisableDeadLetterQueueing()` to disable native Rabbit dead-letter queueing. The AppHost provisions the shared RabbitMQ broker.
+The Accounts API currently listens on queue `accounts`. It publishes `AccountOpened` to exchange `accounts.events` and declares/binds queue `finance.account-opened` to that exchange. Finance listens on `finance`, `finance.account-opened`, and `finance.eod`; the latter two have distinct tenant/service-identity envelope mappers. Both services currently call RabbitMQ `AutoProvision()` for development provisioning and `.DisableDeadLetterQueueing()` to disable native Rabbit dead-letter queueing. The AppHost provisions the shared RabbitMQ broker.
 
-Current queue ownership is `accounts` → Accounts API, `finance` → Finance Service, and `finance.account-opened` → Finance Service as the Accounts event subscription. The `finance` and `accounts` queues currently have no additional contract-specific producer binding in the checked-in service registrations. Planned topology assigns `party` / `party.events` to Party API, `products` / `products.events` to Products Service, `accruals` / `accruals.events` to Accruals Service, and `finance.events` to Finance Service. Planned command queues and further event subscriptions appear in the matrix; none is provisioned by current code. Treat all planned routes as design, not running flows. Provision exchanges and bindings deliberately outside local development.
+Current queue ownership is `accounts` → Accounts API, `finance` → Finance Service, `finance.account-opened` → Finance Service as the Accounts event subscription, and `finance.eod` → Finance Service as the EOD job inbox. The `finance` and `accounts` queues currently have no additional contract-specific producer binding in the checked-in service registrations. Planned topology assigns `party` / `party.events` to Party API, `products` / `products.events` to Products Service, `accruals` / `accruals.events` to Accruals Service, and `finance.events` to Finance Service. Planned command queues and further event subscriptions appear in the matrix; none is provisioned by current code. Treat all planned routes as design, not running flows. Provision exchanges and bindings deliberately outside local development.
 
 ## Contract and metadata policy
 
-New integration messages use the `CoreBanking.Contracts.V1` namespace and the `V1` type suffix. A breaking schema or semantic change creates a V2 type in `CoreBanking.Contracts.V2`; additive optional fields remain compatible with V1. `AccountOpened` is the legacy V1 identity: its CLR type, namespace, constructor and existing JSON properties are preserved to keep current publisher/consumer routing and wire shape stable. Do not apply Wolverine `[MessageIdentity]` or rename the type without an explicit migration plan. Contracts use UUIDs for entity/source identifiers, canonical tenant strings, ISO currency codes, and `DateOnly` for business dates. V1 messages carry `TenantId`, `CorrelationId` and `ContractVersion=1`; legacy `AccountOpened` correlation is carried by Wolverine envelope metadata.
+New integration messages use `CoreBanking.<Owner>.Contracts.V1` and the `V1` type suffix. Breaking schema/semantic changes introduce V2 in the owner's `.V2` namespace; additive optional fields remain compatible with V1. This **supersedes** the former shared `CoreBanking.Contracts[.V1]` ownership convention.
+
+The namespace migration is **not a wire rename**. Wolverine defaults message identity to the full CLR name, and its public `Wolverine.Attributes.MessageIdentityAttribute` overrides that alias (verified against [the official documentation](https://wolverinefx.net/llms-full.txt), message identity/versioning sections, and installed WolverineFx 6.51.1 XML documentation). Every migrated contract explicitly pins its original identity:
+
+- `CoreBanking.Accounts.Contracts.AccountOpened` → `CoreBanking.Contracts.AccountOpened`.
+- Each `CoreBanking.<Owner>.Contracts.V1.<Message>V1` → `CoreBanking.Contracts.V1.<Message>V1` (including currently unrouted DTOs).
+- `CoreBanking.Finance.Contracts.EndOfDayRunRequested` → `CoreBanking.Finance.Service.EndOfDayRunRequested`.
+
+Existing constructors, JSON fields, queue/exchange routing and content-version semantics are unchanged. Finance's ingress mappers still deserialize the owner DTO, validate trusted transport/tenant metadata, and quarantine failures as service-local `RejectedBankEnvelope` before tenant inbox selection. There are no CLR-full-name allowlists to rename in these mappers; any future wire-type allowlist must use the pinned alias, not `typeof(...).FullName`. Compatibility tests construct actual Wolverine envelopes to verify **every** old wire alias, not only attribute text.
+
+Contracts use UUIDs for entity/source identifiers, canonical tenant strings, ISO currencies, and `DateOnly` business dates. New V1 messages implement `IIntegrationMessageV1`, require tenant/correlation constructor parameters, and carry `ContractVersion=1`. Legacy `AccountOpened` and the E11 job command retain Wolverine envelope correlation rather than introducing wire-body fields. The 22-message ownership ledger and all five assemblies are covered by round-trip/additive-evolution tests; architecture tests enforce complete ownership, namespace alignment, dependency isolation and a message-free kernel.
 
 Wolverine envelope metadata is authoritative for tenant, correlation, and actor context. New commands are directed requests to the owning service; past-tense events are emitted only for committed outcomes. Never publish Marten event classes or sensitive identity/KYC data.
 
