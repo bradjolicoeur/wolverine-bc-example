@@ -1,7 +1,14 @@
 namespace CoreBanking.Finance.Service;
 
 public record GLJournalLine(string Account, decimal Amount);
-public record GLJournalPosted(Guid AccountId, string Currency, GLJournalLine[] Lines, DateTimeOffset PostedAt);
+public record GLJournalPosted(
+    Guid AccountId,
+    string Currency,
+    GLJournalLine[] Lines,
+    DateTimeOffset PostedAt,
+    Guid? ProductId = null,
+    int? ProductVersion = null,
+    DateOnly? BusinessDate = null);
 
 public class GLJournalTransaction
 {
@@ -10,6 +17,9 @@ public class GLJournalTransaction
     public string Currency { get; set; } = "USD";
     public GLJournalLine[] Lines { get; set; } = [];
     public DateTimeOffset PostedAt { get; set; }
+    public Guid? ProductId { get; set; }
+    public int? ProductVersion { get; set; }
+    public DateOnly? BusinessDate { get; set; }
 
     public void Apply(GLJournalPosted posted)
     {
@@ -19,5 +29,8 @@ public class GLJournalTransaction
         Currency = posted.Currency;
         Lines = posted.Lines;
         PostedAt = posted.PostedAt;
+        ProductId = posted.ProductId;
+        ProductVersion = posted.ProductVersion;
+        BusinessDate = posted.BusinessDate;
     }
 }

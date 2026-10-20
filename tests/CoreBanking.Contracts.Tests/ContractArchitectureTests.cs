@@ -44,7 +44,12 @@ public class ContractArchitectureTests
         foreach (var (owner, assembly) in ContractCatalog.Assemblies)
         {
             var expected = ContractCatalog.Messages.Where(row => (string)row[0] == owner).Select(row => (string)row[1]).Order();
-            var valueObjects = owner == "Products" ? new[] { "ProductFeeRuleV1" } : Array.Empty<string>();
+            var valueObjects = owner switch
+            {
+                "Products" => new[] { "ProductFeeRuleV1" },
+                "Accounts" => new[] { "AccountProductTermsSnapshotV1", "AccountProductFeeRuleV1" },
+                _ => Array.Empty<string>()
+            };
             Assert.Equal(expected.Concat(valueObjects).Order(), assembly.GetExportedTypes().Select(type => type.Name).Order());
         }
     }

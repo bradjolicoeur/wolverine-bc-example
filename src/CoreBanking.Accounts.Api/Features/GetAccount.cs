@@ -23,7 +23,10 @@ public static class GetAccountEndpoint
 public static class AccountReadAccess
 {
     public static bool OwnedWhenCustomer(ClaimsPrincipal user, DepositAccount account) =>
+        OwnedWhenCustomer(user, account.PartyId);
+
+    public static bool OwnedWhenCustomer(ClaimsPrincipal user, string? partyId) =>
         !user.IsInRole("customer") ||
-        (user.FindFirst("party_id")?.Value is { Length: > 0 } partyId &&
-         string.Equals(account.PartyId, partyId, StringComparison.Ordinal));
+        (user.FindFirst("party_id")?.Value is { Length: > 0 } ownerPartyId &&
+         string.Equals(partyId, ownerPartyId, StringComparison.Ordinal));
 }

@@ -98,13 +98,28 @@ internal sealed class IdentityProbe(AspireFixture fixture)
 
     public async Task<string[]> SnapshotAsync(bool settleOutboxes = true)
     {
-        if (settleOutboxes) await DurabilityProbe.UntilAsync(async () =>
+        if (settleOutboxes)
         {
-            foreach (var resource in Resources)
-                if ((long)(await ScalarAsync(resource, "select count(*) from wolverine_outgoing_envelopes"))! != 0)
-                    return false;
-            return true;
-        }, "Drain committed outboxes before comparing rejected operations");
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                foreach (var resource in Resources)
+                    if ((long)(await ScalarAsync(resource, "select count(*) from wolverine_outgoing_envelopes"))! != 0)
+                        return false;
+                return true;
+            }, "Drain committed outboxes before comparing rejected operations");
+            // Outbox delivery can finish before the independent Accounts projection daemon.
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                foreach (var resource in new[] { "accounts-demobank", "accounts-harborcu" })
+                    if ((long)(await ScalarAsync(resource, """
+                        select count(*) from mt_streams s
+                        left join mt_doc_accountbalancereadmodel b on b.id = s.id
+                        where coalesce((b.data->>'StreamVersion')::bigint, 0) < s.version
+                        """))! != 0)
+                        return false;
+                return true;
+            }, "Accounts balance projections caught up to committed streams before rejected-operation snapshot");
+        }
         var snapshot = new List<string>();
         foreach (var resource in Resources)
         {

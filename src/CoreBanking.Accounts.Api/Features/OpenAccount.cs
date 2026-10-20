@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
@@ -106,8 +107,22 @@ internal static class OpenAccountCommand
         if (key is not null)
             session.Store(new AccountOpenIdempotencyRecord(Digest(key), requestDigest, id));
 
+        var termsSnapshot = new AccountProductTermsSnapshotV1(
+            terms.ProductId,
+            terms.ProductVersion,
+            terms.EffectiveFrom,
+            terms.Currency,
+            terms.AnnualInterestRate,
+            terms.FeeRules.Select(fee => new AccountProductFeeRuleV1(fee.Code, fee.Amount)).ToArray(),
+            terms.DayCountConvention,
+            terms.RoundingPolicy);
         await messages.PublishAsync(new Contracts.AccountOpened(
-            id, tenantId, request.OpeningAmount, request.Currency, openedAt),
+            id, tenantId, request.OpeningAmount, request.Currency, openedAt)
+        {
+            PartyId = partyId.ToString("D"),
+            BusinessDate = request.AsOf,
+            Terms = termsSnapshot
+        },
             new DeliveryOptions
             {
                 TenantId = tenantId,

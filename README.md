@@ -4,8 +4,9 @@ A **synthetic-only** core banking example using .NET 10, Wolverine, Marten,
 RabbitMQ, Keycloak, CritterWatch and Aspire. No real customers, funds, vendor
 connections, or regulatory/compliance guarantees. The implemented slices cover
 synthetic Party registration/KYC, effective-dated immutable Products, tenant-local account eligibility, authorized
-Accounts HTTP, actor-attributed Marten streams, durable RabbitMQ delivery and one
-balanced Finance journal.
+Accounts HTTP, event-sourced account opening and servicing (deposits, withdrawals,
+holds and lifecycle controls), asynchronous balance projections, recorded-time
+replay, durable RabbitMQ delivery and a balanced Finance opening journal.
 
 ## Prerequisites and run
 
@@ -252,7 +253,8 @@ not a production seed process. See [E2 API surface](docs/validation/e2-party.md)
 Accounts and Finance HTTP routes require a named-bank JWT and the least-privilege
 role shown below. Every role is tenant-bound by the exact validated issuer and
 canonical `tenant_id`; the realm name is never used as the business tenant id.
-Accounts are synthetic USD/CAD/EUR records only, not a production KYC or funds workflow.
+Accounts use synthetic USD/CAD/EUR amounts only; this is a teaching example, not
+a production KYC, accounting or funds workflow.
 
 | Role | Account reads | Open account | Finance diagnostics / EOD |
 | --- | --- | --- | --- |
@@ -270,6 +272,13 @@ policy; none of the bank roles grants platform-level access by default.
 | --- | --- | --- |
 | `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111","productId":"<published-product-uuid>","asOf":"2026-10-20"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is required, must have a Party-approved eligibility fact in this tenant, and is stored on the account |
 | `GET /api/accounts/{id}` or `GET /api/tenants/{tenantId}/accounts/{id}` | `customer` owning the account, or `teller`, `customer-service`, `auditor`, `ops` in that bank | **200** account summary including `terms` snapshot and `businessDate`; customer non-owner and absent account return **404**; explicit route-tenant mismatch is **403** |
+| `POST /api/accounts/{id}/deposits` or `/withdrawals` | `teller` in that bank | Positive two-decimal `amount`, account `currency`, and explicit `businessDate`; requires `Idempotency-Key`; appends a transaction event and publishes its stable source-event id |
+| `POST /api/accounts/{id}/holds` | `teller` in that bank | `holdId`, `amount`, `currency`, and `businessDate`; requires `Idempotency-Key`; a hold cannot exceed available funds |
+| `POST /api/accounts/{id}/holds/{holdId}/release` | `teller` in that bank | `currency` and `businessDate`; requires `Idempotency-Key`; releases the active hold |
+| `GET /api/accounts/{id}/balance` | Account-read roles in that bank | Current/available balances, lifecycle state, stream version and asynchronous projection position |
+| `GET /api/accounts/{id}/balance?asOfTimestamp=<ISO-8601>` | Account-read roles in that bank | Replays through the inclusive Marten recorded-event timestamp and returns the last included timestamp and event watermark; this is not a business-date query |
+| `GET /api/accounts/{id}/transactions` | Account-read roles in that bank | Asynchronously projected transactions with stream versions and projection positions |
+| `POST /api/accounts/{id}/freeze`, `/unfreeze`, `/dormancy`, `/reactivate`, or `/close` | `teller` in that bank | `reasonCode` and `businessDate`; requires `Idempotency-Key`; close requires zero balance and no active holds |
 | `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | `ops`, Development only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
 | `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
 | `GET http://localhost:18082/api/ops/eod/{jobId}` | `ops` in that bank | **200** persisted EOD audit; **404** if absent or owned by another bank |
@@ -290,6 +299,17 @@ repeat with the same semantic body returns the original **201** response and
 `Location`; a different body with the same key returns **409**. Invalid keys return
 **400**. The key itself is not stored or logged; its digest and original account
 ID are committed atomically with the account stream and outgoing event.
+
+Account postings append immutable events and use decimal amounts with two
+fractional digits for this synthetic USD/CAD/EUR example. The balance and
+transaction endpoints are asynchronous projections, so their stream version and
+projection position show how current the returned data is. `asOfTimestamp`
+replays Marten's recorded event timestamps; it does not replay by
+`businessDate`. Late postings and corrections are additional events and do not
+rewrite prior recorded-time results. Freeze, dormancy, unfreeze, reactivation and
+close append reason-coded lifecycle events without erasing prior postings. See
+[money semantics](docs/architecture/money-semantics.md) for the timestamp,
+business-date and correction policy.
 
 The ops EOD route obtains a realm-specific `finance-jobs` client-credentials
 token, validates issuer, audience, expiry, service role and tenant, then emits a

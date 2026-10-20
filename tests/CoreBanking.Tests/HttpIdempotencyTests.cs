@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Xunit;
 
 namespace CoreBanking.Tests;
@@ -10,6 +11,7 @@ public sealed class HttpIdempotencyTests(AspireFixture fixture)
     public async Task SameKeyAndBodyReplaysOriginalResponseWithOneAccountStreamAndOneFinanceJournal()
     {
         await using var probe = new DurabilityProbe(fixture);
+        await probe.StartCaptureAsync();
         var token = await DemoIdentity.Load().GetAccessTokenAsync(fixture.Keycloak, "teller1");
         var key = Guid.NewGuid().ToString("N");
         var accountsBefore = (long)(await probe.ScalarAsync("accounts-demobank", "select count(*) from mt_streams"))!;
@@ -26,6 +28,23 @@ public sealed class HttpIdempotencyTests(AspireFixture fixture)
         Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_events", first.Id.Value));
         Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_streams", first.Id.Value));
         Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_events", first.Id.Value));
+
+        var accountOpenedFacts = await probe.CaptureAllAsync("accounts-demobank");
+        var accountOpenedFact = Assert.Single(accountOpenedFacts);
+        Assert.Equal(first.Id.Value.ToString(),
+            accountOpenedFact!["properties"]!["headers"]!["source_event_id"]!.GetValue<string>());
+        Assert.Contains("AccountOpened", accountOpenedFact["properties"]!["type"]!.GetValue<string>(),
+            StringComparison.OrdinalIgnoreCase);
+        using var factPayload = JsonDocument.Parse(accountOpenedFact["payload"]!.GetValue<string>());
+        Assert.Equal(first.Id.Value, FindGuid(factPayload.RootElement, "accountId"));
+
+        var journalData = await probe.ScalarAsync("finance-demobank",
+            "select data::text from mt_events where stream_id = @id limit 1", first.Id.Value) as string;
+        Assert.NotNull(journalData);
+        using var journal = JsonDocument.Parse(journalData!);
+        var amounts = FindLineAmounts(journal.RootElement);
+        Assert.Equal(new[] { 23m, -23m }, amounts);
+        Assert.Equal(0m, amounts.Sum());
     }
 
     [Fact]
@@ -79,5 +98,65 @@ public sealed class HttpIdempotencyTests(AspireFixture fixture)
                 Assert.Equal(0, await probe.CountAsync($"{context}-{tenant}", "mt_events", otherId));
             }
         }
+    }
+
+    private static Guid FindGuid(JsonElement element, string name)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetGuid(out var value))
+                    return value;
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    try { return FindGuid(property.Value, name); }
+                    catch (InvalidOperationException) { }
+                }
+            }
+        else if (element.ValueKind == JsonValueKind.Array)
+            foreach (var item in element.EnumerateArray())
+            {
+                try { return FindGuid(item, name); }
+                catch (InvalidOperationException) { }
+            }
+        throw new InvalidOperationException($"No {name} value found in AccountOpened message.");
+    }
+
+    private static decimal[] FindLineAmounts(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.Name.Equals("lines", StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var amounts = property.Value.EnumerateArray()
+                        .Select(line => line.EnumerateObject().FirstOrDefault(value =>
+                            value.Name.Equals("amount", StringComparison.OrdinalIgnoreCase)).Value)
+                        .Where(amount => amount.ValueKind == JsonValueKind.Number)
+                        .Select(amount => amount.GetDecimal())
+                        .ToArray();
+                    if (amounts.Length > 0) return amounts;
+                }
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    var nested = FindLineAmountsOrEmpty(property.Value);
+                    if (nested.Length > 0) return nested;
+                }
+            }
+        else if (element.ValueKind == JsonValueKind.Array)
+            foreach (var item in element.EnumerateArray())
+            {
+                var nested = FindLineAmountsOrEmpty(item);
+                if (nested.Length > 0) return nested;
+            }
+        throw new InvalidOperationException("No journal line amounts found in GLJournalPosted.");
+    }
+
+    private static decimal[] FindLineAmountsOrEmpty(JsonElement element)
+    {
+        try { return FindLineAmounts(element); }
+        catch (InvalidOperationException) { return []; }
     }
 }

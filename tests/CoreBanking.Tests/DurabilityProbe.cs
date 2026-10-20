@@ -49,6 +49,17 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
         return captured!;
     }
 
+    public async Task<JsonArray> CaptureAllAsync(string resource)
+    {
+        await UntilAsync(async () =>
+            (long)(await ScalarAsync(resource, "select count(*) from wolverine_outgoing_envelopes"))! == 0,
+            $"Outgoing messages drained from {resource}");
+        using var response = await _management!.PostAsJsonAsync($"{QueueUrl}/get",
+            new { count = 100, ackmode = "ack_requeue_false", encoding = "auto", truncate = 100000 }, Cancellation);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonArray>(Cancellation) ?? [];
+    }
+
     public Task<Guid> PublishAsync(JsonObject captured) => BrokerPublisher.PublishAsync(fixture, captured);
 
     public async Task<(HttpStatusCode Status, string Body, Guid? Id)> OpenAsync(

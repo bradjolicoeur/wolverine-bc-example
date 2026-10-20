@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using CoreBanking.Accounts.Contracts.V1;
 using Wolverine.Attributes;
 
 namespace CoreBanking.Accounts.Contracts;
@@ -10,4 +12,14 @@ public record AccountOpened(
     decimal OpeningAmount,
     string Currency,
     DateTimeOffset OpenedAt,
-    int ContractVersion = 1);
+    int ContractVersion = 1)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PartyId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? BusinessDate { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AccountProductTermsSnapshotV1? Terms { get; init; }
+}

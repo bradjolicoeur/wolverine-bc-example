@@ -1,4 +1,5 @@
 using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Marten;
 using Wolverine;
@@ -12,8 +13,12 @@ public static class AccountOpenedHandler
     {
         var headers = envelope.Headers;
         if (message.ContractVersion != 1 || message.AccountId == Guid.Empty ||
+            message.OpenedAt == default ||
             message.OpeningAmount < 0 || decimal.Round(message.OpeningAmount, 2) != message.OpeningAmount ||
-            message.Currency != "USD" ||
+            message.Currency is not ("USD" or "CAD" or "EUR") ||
+            !Guid.TryParse(message.PartyId, out var partyId) || partyId == Guid.Empty ||
+            message.BusinessDate is null ||
+            !ValidTerms(message.Terms, message.Currency, message.BusinessDate.Value) ||
             envelope.TenantId != message.TenantId ||
             !headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId ||
             !headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer) ||
@@ -28,6 +33,20 @@ public static class AccountOpenedHandler
             envelope.Source != publisher)
             throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
     }
+
+    private static bool ValidTerms(AccountProductTermsSnapshotV1? terms, string currency, DateOnly businessDate) =>
+        terms is not null &&
+        terms.ProductId != Guid.Empty &&
+        terms.ProductVersion > 0 &&
+        terms.EffectiveFrom <= businessDate &&
+        terms.Currency == currency &&
+        terms.AnnualInterestRate is >= 0 and <= 1 &&
+        terms.DayCountConvention is "Actual365" or "Actual360" &&
+        terms.RoundingPolicy is "ToEven" or "AwayFromZero" &&
+        terms.FeeRules is { Length: <= 100 } &&
+        terms.FeeRules.All(fee => fee is not null && !string.IsNullOrWhiteSpace(fee.Code) &&
+            fee.Code.Length <= 64 && fee.Amount >= 0 && decimal.Round(fee.Amount, 2) == fee.Amount) &&
+        terms.FeeRules.Select(fee => fee.Code).Distinct(StringComparer.Ordinal).Count() == terms.FeeRules.Length;
 
     public static void Before(AccountOpened message, Envelope envelope, BankTenantRegistry tenants, IMessageContext context)
     {
@@ -64,6 +83,6 @@ public static class AccountOpenedHandler
         return MartenOps.StartStream<GLJournalTransaction>(message.AccountId,
             new GLJournalPosted(message.AccountId, message.Currency,
                 [new("synthetic-cash", message.OpeningAmount), new("deposit-liability", -message.OpeningAmount)],
-                message.OpenedAt));
+                message.OpenedAt, message.Terms!.ProductId, message.Terms.ProductVersion, message.BusinessDate));
     }
 }

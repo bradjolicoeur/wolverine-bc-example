@@ -1,4 +1,5 @@
 using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.Finance.Service;
 using CoreBanking.ServiceDefaults;
 using Wolverine;
@@ -42,7 +43,14 @@ public sealed class FinanceInvariantTests
     [InlineData("authenticated_service_id")]
     public void FinanceValidatesEnvelopeAuditAndCanonicalTenant(string mutation)
     {
-        var message = new AccountOpened(Guid.NewGuid(), "demobank", 100m, "USD", DateTimeOffset.UtcNow);
+        var businessDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var message = new AccountOpened(Guid.NewGuid(), "demobank", 100m, "USD", DateTimeOffset.UtcNow)
+        {
+            PartyId = Guid.NewGuid().ToString("D"),
+            BusinessDate = businessDate,
+            Terms = new AccountProductTermsSnapshotV1(Guid.NewGuid(), 1, businessDate,
+                "USD", 0.01m, [], "Actual365", "ToEven")
+        };
         var envelope = new Envelope(message)
         {
             TenantId = "demobank",

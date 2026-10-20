@@ -292,11 +292,11 @@ Acceptance criteria:
 - Finance receives one account-opened fact and books one balanced opening journal as configured.
 
 Tasks:
-- [ ] Implement `DepositAccount` aggregate and lifecycle events in `CoreBanking.Accounts.Api/Domain/`.
-- [ ] Add `OpenDepositAccount` handler with verified aggregate-handler workflow and tenant-scoped Marten session.
-- [ ] Consume `PartyEligible` and product version fact; validate tenant, effective date and version in `Accounts.Api/Handlers/`.
-- [ ] Add HTTP open/status endpoints and `MapWolverineEndpoints()`.
-- [ ] Publish `AccountOpened` via durable outbox; Finance consumer writes initial journal.
+- [x] Implement the `DepositAccount` event-sourced aggregate and lifecycle events in Accounts.
+- [x] Add the account-opening vertical slice with tenant-scoped Marten session and verified event-stream append.
+- [x] Require same-tenant `PartyEligible` and the available product version effective on the requested business date.
+- [x] Add HTTP open/status endpoints and use `MapWolverineEndpoints()`.
+- [x] Publish `AccountOpened` via durable outbox; Finance consumer writes one balanced, idempotent opening journal.
 
 **E4-S2 — Post deposit/withdrawal and hold operations.** *As an account servicing operator, I want to post permitted account transactions and holds so that sub-ledger state reflects the account's lifecycle and available funds.* **Owner:** Backend · **Size:** XL
 
@@ -306,11 +306,11 @@ Acceptance criteria:
 - All monetary values use a documented minor-unit/decimal strategy and a single account currency.
 
 Tasks:
-- [ ] Implement `PostDeposit`, `PostWithdrawal`, `PlaceFundsHold`, `ReleaseFundsHold` command handlers and event-sourced decisions.
-- [ ] Add uniqueness constraint/idempotency store keyed by tenant + caller key + operation purpose.
-- [ ] Publish `AccountTransactionPosted` with stable source event id, currency, business date and operation key.
-- [ ] Register account transaction/balance read models with `ProjectionLifecycle.Async`, configure `AddAsyncDaemon()` in Accounts, and expose current/available balance with projection position.
-- [ ] Add lifecycle tests for frozen, dormant, closed and held funds.
+- [x] Implement deposit, withdrawal, hold-placement and hold-release vertical slices with event-sourced decisions.
+- [x] Add tenant-scoped idempotency records keyed by caller key and operation purpose.
+- [x] Publish `AccountTransactionPosted` with stable source event id, currency, business date and operation key.
+- [x] Register account transaction/balance read models with `ProjectionLifecycle.Async`, configure `AddAsyncDaemon()` in Accounts, and expose current/available balance with projection position.
+- [x] Add lifecycle tests for frozen, dormant, closed and held funds.
 
 **E4-S3 — Temporal balance and lifecycle controls.** *As an auditor, I want to query account state as of a business date and see freeze/dormancy/closure events so that historical decisions are explainable.* **Owner:** Backend · **Size:** L
 
@@ -320,11 +320,13 @@ Acceptance criteria:
 - Timestamp replay is not described as business-effective-date replay. Invalid timestamps are rejected; timezone, late-arrival and correction rules for business dates are explicit and tested.
 
 Tasks:
-- [ ] Implement recorded-time replay in `Accounts.Api/Queries/BalanceAsOfQuery.cs` with Marten `FetchStreamAsync(streamId, timestamp: ...)` or `AggregateStreamAsync<T>(streamId, timestamp: ...)`; pin/test the chosen overload.
-- [ ] Keep event metadata `Timestamp` (normally append/record time; may be overridden) distinct from domain `OccurredAt` / business-effective date. Define separate query semantics and replay policy for late/corrected facts.
-- [ ] Add indexed/snapshot optimization only after baseline replay correctness tests pass.
-- [ ] Add freeze/unfreeze/dormancy/close command handlers and HTTP routes.
-- [ ] Add cutoff tests distinguishing persisted event `Timestamp` from `OccurredAt` / business date, including late arrivals, corrections, timezone/day boundaries and deterministic ordering.
+- [x] Implement recorded-time replay for account balance queries by filtering persisted Marten stream events through the requested event-timestamp boundary; return the last included event timestamp and global sequence watermark.
+- [x] Keep event metadata `Timestamp` distinct from domain `OccurredAt` / business-effective date. Define separate query semantics and replay policy for late/corrected facts in the [money-semantics documentation](../architecture/money-semantics.md).
+- [x] Establish baseline replay correctness; indexed/snapshot optimization remains deferred until profiling demonstrates a need.
+- [x] Add freeze/unfreeze/dormancy/close event handlers and HTTP routes.
+- [x] Add cutoff tests distinguishing persisted event `Timestamp` from `OccurredAt` / business date, including backdated postings and replay boundaries; correction and non-UTC-offset cases are covered by the E4 validation suite.
+
+**Validation:** [E4 Accounts lifecycle and sub-ledger evidence](../validation/e4-accounts.md). Build: 0 warnings/errors; two consecutive passing full Aspire suites: 165/165 each; contracts: 56/56.
 
 ### E5 — Interest & Fees, EOD and month-end
 

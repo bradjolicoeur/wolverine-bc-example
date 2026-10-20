@@ -6,6 +6,7 @@ using CoreBanking.Accounts.Api.Messaging;
 using CoreBanking.Accounts.Api.Persistence;
 using CoreBanking.ServiceDefaults;
 using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
 using Wolverine;
 using Wolverine.CritterWatch;
 using Wolverine.Marten;
@@ -61,6 +62,9 @@ builder.Host.UseWolverine(options =>
         .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<AccountOpened>()
         .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-opened"))
+        .UseDurableOutbox();
+    options.PublishMessage<AccountTransactionPostedV1>()
+        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-transactions"))
         .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
         "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id");

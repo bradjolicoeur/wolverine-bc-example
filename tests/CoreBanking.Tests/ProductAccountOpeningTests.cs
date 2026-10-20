@@ -23,11 +23,34 @@ public sealed class ProductAccountOpeningTests(AspireFixture fixture)
         await products.PublishAsync("demobank", ops, productId, version1);
         await products.WaitForAvailableAsync("demobank", productId, version1);
         var selection1 = new ProductSelection(productId, version1, today.AddDays(-1));
+        await using var broker = new DurabilityProbe(fixture);
+        await broker.StartCaptureAsync();
         var firstAccount = await OpenAccountAsync(identity, teller, selection1, today);
+        var openedMessage = await broker.CaptureAsync();
+        using (var payload = JsonDocument.Parse(openedMessage["payload"]!.GetValue<string>()))
+        {
+            Assert.Equal(firstAccount, ProductProbe.GetProperty(payload.RootElement, "accountId").GetGuid());
+            Assert.Equal("demobank", ProductProbe.GetProperty(payload.RootElement, "tenantId").GetString());
+            Assert.Equal(today, DateOnly.Parse(ProductProbe.GetProperty(payload.RootElement, "businessDate").GetString()!));
+            Assert.Equal(productId, FindPropertyRecursive(payload.RootElement, "productId").GetGuid());
+            Assert.Equal(version1, FindPropertyRecursive(payload.RootElement, "productVersion").GetInt32());
+            Assert.Equal(version1Terms.AnnualInterestRate, FindPropertyRecursive(payload.RootElement, "annualInterestRate").GetDecimal());
+        }
         using var firstSnapshot = await ReadOpenedEventAsync(identity, firstAccount);
         AssertProductTerms(firstSnapshot.RootElement, productId, version1, version1Terms, today.AddDays(-1));
-        await using (var durability = new DurabilityProbe(fixture))
-            await durability.WaitForJournalAsync("demobank", firstAccount);
+        await broker.WaitForJournalAsync("demobank", firstAccount);
+        var journalJson = await identity.ScalarAsync("finance-demobank",
+            "select data::text from mt_events where stream_id = @id", firstAccount) as string;
+        Assert.NotNull(journalJson);
+        using (var journal = JsonDocument.Parse(journalJson))
+        {
+            Assert.Equal(productId, ProductProbe.GetProperty(journal.RootElement, "productId").GetGuid());
+            Assert.Equal(version1, ProductProbe.GetProperty(journal.RootElement, "productVersion").GetInt32());
+            Assert.Equal(today, DateOnly.Parse(ProductProbe.GetProperty(journal.RootElement, "businessDate").GetString()!));
+            var lines = ProductProbe.GetProperty(journal.RootElement, "lines").EnumerateArray().ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.Equal(0m, lines.Sum(line => ProductProbe.GetProperty(line, "amount").GetDecimal()));
+        }
         using (var accountRead = await identity.SendAsync(HttpMethod.Get,
                    $"/api/tenants/demobank/accounts/{firstAccount}", teller))
         {
@@ -54,8 +77,7 @@ public sealed class ProductAccountOpeningTests(AspireFixture fixture)
         var secondAccount = await OpenAccountAsync(identity, teller, latestSelection, today, omitVersion: true);
         using var secondSnapshot = await ReadOpenedEventAsync(identity, secondAccount);
         AssertProductTerms(secondSnapshot.RootElement, productId, version2, version2Terms, today);
-        await using (var durability = new DurabilityProbe(fixture))
-            await durability.WaitForJournalAsync("demobank", secondAccount);
+        await broker.WaitForJournalAsync("demobank", secondAccount);
 
         var partyId = await EligiblePartyAsync(identity, "demobank", teller);
         await identity.AssertDeniedWithoutWritesAsync(async () =>
@@ -69,7 +91,7 @@ public sealed class ProductAccountOpeningTests(AspireFixture fixture)
     }
 
     [Fact]
-    public async Task AccountOpeningRejectsMissingRetiredUnknownForeignAndFutureProductsWithoutWrites()
+    public async Task AccountOpeningRejectsMissingUnpublishedRetiredUnknownForeignAndNotYetEffectiveProductsWithoutWrites()
     {
         var identity = new IdentityProbe(fixture);
         var demoOps = await identity.TokenAsync("demobank", "ops");
@@ -81,6 +103,9 @@ public sealed class ProductAccountOpeningTests(AspireFixture fixture)
         var eligibleDemoParty = await EligiblePartyAsync(identity, "demobank", demoTeller);
         var eligibleHarborParty = await EligiblePartyAsync(identity, "harborcu", harborTeller);
         var available = await products.CreatePublishedAsync("demobank", demoOps, today);
+        var unpublishedProductId = await products.CreateDraftAsync("demobank", demoOps);
+        var unpublishedVersion = await products.DefineVersionAsync(
+            "demobank", demoOps, unpublishedProductId, today, ProductTerms.Default);
         var retired = await products.CreatePublishedAsync("demobank", demoOps, today.AddDays(-1));
         await products.RetireAsync("demobank", demoOps, retired.ProductId);
         var future = await products.CreatePublishedAsync("demobank", demoOps, today.AddDays(1));
@@ -102,6 +127,11 @@ public sealed class ProductAccountOpeningTests(AspireFixture fixture)
                 "/api/tenants/demobank/accounts", demoTeller,
                 OpeningRequest(unknownProductId, 1, eligibleDemoParty, today));
             Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+
+            using var unpublished = await identity.SendAsync(HttpMethod.Post,
+                "/api/tenants/demobank/accounts", demoTeller,
+                OpeningRequest(unpublishedProductId, unpublishedVersion, eligibleDemoParty, today));
+            Assert.Equal(HttpStatusCode.BadRequest, unpublished.StatusCode);
 
             using var currencyMismatch = await identity.SendAsync(HttpMethod.Post,
                 "/api/tenants/demobank/accounts", demoTeller,
