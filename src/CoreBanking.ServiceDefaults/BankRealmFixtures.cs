@@ -12,7 +12,7 @@ public static class BankRealmFixtures
             var realm = document.RootElement;
             if (realm.GetProperty("realm").GetString() != bank.Realm || !realm.GetProperty("enabled").GetBoolean())
                 throw new InvalidOperationException($"Realm fixture does not match provisioned bank {bank.TenantId}.");
-            foreach (var clientId in new[] { "core-banking-api", bank.ServiceClientId })
+            foreach (var clientId in new[] { "core-banking-api", bank.ServiceClientId, "accounts-service", "core-banking-browser", "core-banking-short-lived" })
             {
                 var client = realm.GetProperty("clients").EnumerateArray()
                     .Single(x => x.GetProperty("clientId").GetString() == clientId);
@@ -23,9 +23,29 @@ public static class BankRealmFixtures
                 if (!client.GetProperty("enabled").GetBoolean() ||
                     tenantMapper.GetProperty("config").GetProperty("claim.value").GetString() != bank.TenantId ||
                     audienceMapper.GetProperty("config").GetProperty("included.client.audience").GetString() != "core-banking-api" ||
-                    (clientId == bank.ServiceClientId && !client.GetProperty("serviceAccountsEnabled").GetBoolean()))
+                    ((clientId == bank.ServiceClientId || clientId == "accounts-service") &&
+                     !client.GetProperty("serviceAccountsEnabled").GetBoolean()))
                     throw new InvalidOperationException($"Realm client is not provisioned for bank {bank.TenantId}.");
             }
+
+            foreach (var role in new[] { "customer", "teller", "customer-service", "ops", "auditor" })
+            {
+                var user = realm.GetProperty("users").EnumerateArray().Single(x =>
+                    !x.TryGetProperty("serviceAccountClientId", out _) &&
+                    x.GetProperty("realmRoles").EnumerateArray().Any(value => value.GetString() == role));
+                if (!user.GetProperty("enabled").GetBoolean() ||
+                    (role == "customer" && string.IsNullOrWhiteSpace(user.GetProperty("attributes")
+                        .GetProperty("party_id")[0].GetString())))
+                    throw new InvalidOperationException($"Realm role {role} has no usable fixture for {bank.TenantId}.");
+            }
+
+            var browser = realm.GetProperty("clients").EnumerateArray()
+                .Single(x => x.GetProperty("clientId").GetString() == "core-banking-browser");
+            if (!browser.GetProperty("publicClient").GetBoolean() ||
+                !browser.GetProperty("standardFlowEnabled").GetBoolean() ||
+                browser.GetProperty("directAccessGrantsEnabled").GetBoolean() ||
+                browser.GetProperty("attributes").GetProperty("pkce.code.challenge.method").GetString() != "S256")
+                throw new InvalidOperationException($"Browser fixture must require authorization code with PKCE for {bank.TenantId}.");
         }
     }
 }

@@ -56,11 +56,13 @@ public sealed class TenantSchemaReapplicationTests(AspireFixture fixture)
         Assert.Equal(HttpStatusCode.Created, opened.StatusCode);
         using var result = await opened.Content.ReadFromJsonAsync<JsonDocument>(TestContext.Current.CancellationToken);
         var id = result!.RootElement.GetProperty("id").GetGuid();
+        var ops = await new IdentityProbe(fixture).TokenAsync(tenant, "ops");
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
         do
         {
-            using var journal = await fixture.Finance.GetAsync($"/diagnostics/tenants/{tenant}/journals/{id}",
-                TestContext.Current.CancellationToken);
+            using var read = new HttpRequestMessage(HttpMethod.Get, $"/diagnostics/tenants/{tenant}/journals/{id}");
+            read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ops);
+            using var journal = await fixture.Finance.SendAsync(read, TestContext.Current.CancellationToken);
             if (journal.StatusCode == HttpStatusCode.OK)
                 return;
             Assert.Equal(HttpStatusCode.NotFound, journal.StatusCode);

@@ -1,3 +1,4 @@
+using CoreBanking.ServiceDefaults;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine.Http;
@@ -9,11 +10,11 @@ public record GetTenantAccountResponse(Guid Id, decimal OpeningAmount, string Cu
 public static class GetTenantAccountEndpoint
 {
     [WolverineGet("/api/tenants/{tenantId}/accounts/{id}")]
-    [Authorize(Policy = "BankTenant")]
-    public static async Task<IResult> Get(Guid id, IQuerySession session, CancellationToken cancellationToken)
+    [Authorize(Policy = BankAuthentication.Policies.AccountRead)]
+    public static async Task<IResult> Get(Guid id, IQuerySession session, HttpContext http, CancellationToken cancellationToken)
     {
         var account = await session.Events.AggregateStreamAsync<DepositAccount>(id, token: cancellationToken);
-        return account is null ? Results.NotFound() : Results.Ok(
+        return account is null || !AccountReadAccess.OwnedWhenCustomer(http.User, account) ? Results.NotFound() : Results.Ok(
             new GetTenantAccountResponse(account.Id, account.OpeningAmount, account.Currency, account.Status));
     }
 }

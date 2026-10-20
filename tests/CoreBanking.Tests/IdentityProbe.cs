@@ -1,0 +1,150 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Npgsql;
+using Xunit;
+
+namespace CoreBanking.Tests;
+
+internal sealed class IdentityProbe(AspireFixture fixture)
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+    private static readonly string[] Resources =
+    [
+        "accounts-master", "accounts-demobank", "accounts-harborcu",
+        "finance-master", "finance-demobank", "finance-harborcu"
+    ];
+
+    public static string User(string tenant, string role) => $"{role}{(tenant == "demobank" ? "1" : "2")}";
+
+    public Task<string> TokenAsync(string tenant, string role, string client = "core-banking-api") =>
+        DemoIdentity.Load(tenant).GetAccessTokenAsync(fixture.Keycloak, User(tenant, role), client);
+
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string token, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        return await fixture.Accounts.SendAsync(request, Cancellation);
+    }
+
+    public async Task<HttpResponseMessage> SendFinanceAsync(HttpMethod method, string path, string token, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        return await fixture.Finance.SendAsync(request, Cancellation);
+    }
+
+    public static async Task AssertStatusAsync(HttpStatusCode expected, HttpResponseMessage response)
+    {
+        if (response.StatusCode == expected) return;
+        var body = await response.Content.ReadAsStringAsync(Cancellation);
+        var diagnostics = body.Split('\n')
+            .Where(line => line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
+            .Take(12)
+            .Select(line => System.Text.RegularExpressions.Regex.Replace(line,
+                @"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[REDACTED]"));
+        var exceptionType = System.Text.RegularExpressions.Regex.Match(body,
+            @"\A[A-Za-z_][A-Za-z0-9_.`]*(?:Exception|Error)(?=:)").Value;
+        var exceptionMessage = "[omitted]";
+        if (exceptionType == "Wolverine.Configuration.InvalidServiceLocationException")
+        {
+            exceptionMessage = body.Split('\n', 2)[0][(exceptionType.Length + 1)..].Trim();
+            exceptionMessage = System.Text.RegularExpressions.Regex.Replace(exceptionMessage,
+                @"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[REDACTED]");
+            exceptionMessage = System.Text.RegularExpressions.Regex.Replace(exceptionMessage,
+                @"(?i)(password|client_secret|authorization|access_token|refresh_token)\s*[:=]\s*[^\s;,]+",
+                "$1=[REDACTED]");
+            exceptionMessage = System.Text.RegularExpressions.Regex.Replace(exceptionMessage,
+                @"(?i)(?:amqps?|https?|postgres(?:ql)?)://[^\s]+", "[REDACTED URI]");
+        }
+        Assert.Fail($"Expected HTTP {(int)expected}; received {(int)response.StatusCode}. " +
+            $"Exception type: {exceptionType}. Service-location message: {exceptionMessage}. " +
+            "Stack frames only (response headers/other body values omitted):" +
+            Environment.NewLine + string.Join(Environment.NewLine, diagnostics));
+    }
+
+    public async Task<Guid> OpenAsync(string tenant, string token, object? body = null)
+    {
+        using var response = await SendAsync(HttpMethod.Post, $"/api/tenants/{tenant}/accounts", token,
+            body ?? new { openingAmount = 19m, currency = "USD" });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
+        var id = json!.RootElement.GetProperty("id").GetGuid();
+        await using var durability = new DurabilityProbe(fixture);
+        await durability.WaitForJournalAsync(tenant, id);
+        return id;
+    }
+
+    public async Task AssertDeniedWithoutWritesAsync(Func<Task> action)
+    {
+        var before = await SnapshotAsync();
+        await action();
+        Assert.Equal(before, await SnapshotAsync(settleOutboxes: false));
+    }
+
+    public async Task<string[]> SnapshotAsync(bool settleOutboxes = true)
+    {
+        if (settleOutboxes) await DurabilityProbe.UntilAsync(async () =>
+        {
+            foreach (var resource in Resources)
+                if ((long)(await ScalarAsync(resource, "select count(*) from wolverine_outgoing_envelopes"))! != 0)
+                    return false;
+            return true;
+        }, "Drain committed outboxes before comparing rejected operations");
+        var snapshot = new List<string>();
+        foreach (var resource in Resources)
+        {
+            await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync(resource));
+            await connection.OpenAsync(Cancellation);
+            var tables = new List<string>();
+            await using (var query = new NpgsqlCommand("""
+                select tablename from pg_tables where schemaname = 'public'
+                and (tablename in ('mt_events', 'mt_streams', 'wolverine_outgoing_envelopes')
+                     or starts_with(tablename, 'mt_doc_')) order by tablename
+                """, connection))
+            await using (var reader = await query.ExecuteReaderAsync(Cancellation))
+                while (await reader.ReadAsync(Cancellation)) tables.Add(reader.GetString(0));
+            foreach (var table in tables)
+            {
+                var quoted = new NpgsqlCommandBuilder().QuoteIdentifier(table);
+                await using var rows = new NpgsqlCommand($"select coalesce(jsonb_agg(body order by body::text), '[]'::jsonb)::text from (select to_jsonb(t) as body from {quoted} t) s", connection);
+                snapshot.Add($"{resource}.{table}:{await rows.ExecuteScalarAsync(Cancellation)}");
+            }
+        }
+        return snapshot.ToArray();
+    }
+
+    public async Task<object?> ScalarAsync(string resource, string sql, Guid? id = null)
+    {
+        await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync(resource));
+        await connection.OpenAsync(Cancellation);
+        await using var command = new NpgsqlCommand(sql, connection);
+        if (id is not null) command.Parameters.AddWithValue("id", id.Value);
+        return await command.ExecuteScalarAsync(Cancellation);
+    }
+
+    public async Task WaitForRejectedAsync(Guid messageId)
+    {
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            foreach (var resource in new[] { "finance-master", "finance-demobank", "finance-harborcu" })
+            {
+                if (await ScalarAsync(resource,
+                        "select exception_message from wolverine_dead_letters where id = @id", messageId) is not string reason)
+                    continue;
+                Assert.False(string.IsNullOrWhiteSpace(reason));
+                return true;
+            }
+            return false;
+        }, "Exact rejected envelope in durable poison storage");
+    }
+
+    public static JsonDocument Claims(string token)
+    {
+        var segment = token.Split('.')[1].Replace('-', '+').Replace('_', '/');
+        return JsonDocument.Parse(Convert.FromBase64String(segment.PadRight((segment.Length + 3) / 4 * 4, '=')));
+    }
+}

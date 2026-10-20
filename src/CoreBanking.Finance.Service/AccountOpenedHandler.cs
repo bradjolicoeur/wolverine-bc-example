@@ -21,6 +21,9 @@ public static class AccountOpenedHandler
             actor != envelope.UserName ||
             !headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject) ||
             headers.TryGetValue("source_event_id", out var sourceEventId) && sourceEventId != message.AccountId.ToString("D") ||
+            !headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human" ||
+            !headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service" ||
+            headers.ContainsKey("service_token") ||
             !headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api" ||
             envelope.Source != publisher)
             throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
@@ -49,7 +52,9 @@ public static class AccountOpenedHandler
         session.LastModifiedBy = envelope.UserName;
         session.CorrelationId = envelope.CorrelationId;
         session.CausationId = envelope.Id.ToString();
-        foreach (var key in new[] { "actor", "actor_id", "issuer", "tenant_id", "publisher" })
+        session.SetHeader("service_actor_id", "accounts-service");
+        session.SetHeader("service_issuer", "rabbitmq");
+        foreach (var key in new[] { "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher" })
             session.SetHeader(key, envelope.Headers[key]!);
         if (envelope.Headers.TryGetValue("source_event_id", out var sourceEventId))
             session.SetHeader("source_event_id", sourceEventId!);

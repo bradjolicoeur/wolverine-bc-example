@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using CoreBanking.ServiceDefaults;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine.Http;
@@ -9,11 +11,19 @@ public record GetAccountResponse(Guid Id, decimal OpeningAmount, string Currency
 public static class GetAccountEndpoint
 {
     [WolverineGet("/api/accounts/{id}")]
-    [Authorize(Policy = "BankTenant")]
-    public static async Task<IResult> Get(Guid id, IQuerySession session, CancellationToken cancellationToken)
+    [Authorize(Policy = BankAuthentication.Policies.AccountRead)]
+    public static async Task<IResult> Get(Guid id, IQuerySession session, HttpContext http, CancellationToken cancellationToken)
     {
         var account = await session.Events.AggregateStreamAsync<DepositAccount>(id, token: cancellationToken);
-        return account is null ? Results.NotFound() : Results.Ok(
+        return account is null || !AccountReadAccess.OwnedWhenCustomer(http.User, account) ? Results.NotFound() : Results.Ok(
             new GetAccountResponse(account.Id, account.OpeningAmount, account.Currency, account.Status));
     }
+}
+
+public static class AccountReadAccess
+{
+    public static bool OwnedWhenCustomer(ClaimsPrincipal user, DepositAccount account) =>
+        !user.IsInRole("customer") ||
+        (user.FindFirst("party_id")?.Value is { Length: > 0 } partyId &&
+         string.Equals(account.PartyId, partyId, StringComparison.Ordinal));
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using CoreBanking.ServiceDefaults;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
@@ -9,7 +10,7 @@ using Wolverine.Marten;
 
 namespace CoreBanking.Accounts.Api.Features;
 
-public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD");
+public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD", string? PartyId = null);
 public record OpenAccountResponse(Guid Id);
 
 internal sealed record AccountOpenIdempotencyRecord(string Id, string RequestDigest, Guid AccountId);
@@ -28,12 +29,15 @@ public static class OpenAccountEndpoint
             errors[nameof(request.Currency)] = ["Currency must be a three-letter uppercase code."];
         else if (request.Currency != "USD")
             errors[nameof(request.Currency)] = ["The synthetic walking skeleton supports USD only."];
+        if (request.PartyId is not null &&
+            (string.IsNullOrWhiteSpace(request.PartyId) || request.PartyId.Length > 128 || request.PartyId.Any(char.IsControl)))
+            errors[nameof(request.PartyId)] = ["PartyId must be non-empty, at most 128 characters, and contain no control characters."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         return WolverineContinue.Result();
     }
 
     [WolverinePost("/api/accounts")]
-    [Authorize(Policy = "Teller")]
+    [Authorize(Policy = BankAuthentication.Policies.Teller)]
     public static async Task<(IResult, IStartStream?)> Post(
         OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
@@ -56,7 +60,7 @@ internal static class OpenAccountCommand
             return new AccountOpenOutcome(Guid.Empty, null, InvalidKey: true);
 
         var requestDigest = Digest(string.Concat(
-            request.OpeningAmount.ToString("G29", CultureInfo.InvariantCulture), "\n", request.Currency));
+            request.OpeningAmount.ToString("G29", CultureInfo.InvariantCulture), "\n", request.Currency, "\n", request.PartyId ?? string.Empty));
         if (key is not null)
         {
             var idempotencyId = Digest(key);
@@ -73,9 +77,12 @@ internal static class OpenAccountCommand
         var actor = http.User.Identity!.Name!;
         var issuer = http.User.FindFirst("iss")!.Value;
         var subject = http.User.FindFirst("sub")!.Value;
+        var audit = new AuditContext(
+            new AuditActor("human", subject, issuer), tenantId, messages.CorrelationId ?? http.TraceIdentifier, http.TraceIdentifier);
         session.LastModifiedBy = actor;
-        session.CorrelationId = messages.CorrelationId;
-        session.CausationId = http.TraceIdentifier;
+        session.CorrelationId = audit.CorrelationId;
+        session.CausationId = audit.CausationId;
+        session.SetHeader("actor_kind", audit.Actor.Kind);
         session.SetHeader("actor", actor);
         session.SetHeader("actor_id", subject);
         session.SetHeader("issuer", issuer);
@@ -91,6 +98,7 @@ internal static class OpenAccountCommand
                 TenantId = tenantId,
                 Headers =
                 {
+                    ["actor_kind"] = "human",
                     ["actor"] = actor,
                     ["actor_id"] = subject,
                     ["issuer"] = issuer,
@@ -101,7 +109,7 @@ internal static class OpenAccountCommand
             });
 
         return new AccountOpenOutcome(id, MartenOps.StartStream<DepositAccount>(id,
-            new AccountOpened(request.OpeningAmount, request.Currency, openedAt)));
+            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, request.PartyId)));
     }
 
     private static Guid StableAccountId(string tenantId, string key)

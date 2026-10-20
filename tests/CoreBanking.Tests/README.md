@@ -20,7 +20,7 @@ dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --filter FullyQuali
 
 An Alba project is deferred: the Accounts startup currently requires live database/broker connections before host construction, then initializes Marten resources and Wolverine transport on startup. A supported test-host override seam should replace those registrations and authentication before adding an isolated Alba host. No service source is changed by these tests.
 
-Browser OIDC flows, expired/wrong-audience tokens and full access-matrix coverage remain future E9/E11 work. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
+Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
 
 ## Verified E0 result (2026-10-19)
@@ -63,8 +63,9 @@ tenant, and republishes it through RabbitMQ to the Finance business queue. A dur
 dead-letter row for that precise message id must appear, and business event counts
 across all four tenant databases must remain unchanged. Rabbit management credentials
 come only from the resolved app model; capture queues are deleted in `finally`.
-This verifies poisoned tenant context over the broker, not cryptographic publisher
-identity (the local demo still shares Rabbit credentials).
+This verifies poisoned tenant context over the broker. E11 now republishes through
+real `accounts-service` AMQP credentials and native `UserId`, preserving these
+strict tenant regressions behind the authenticated producer boundary.
 
 
 ## Verified E1 result (2026-10-19)
@@ -130,3 +131,76 @@ Compilation verified with `dotnet build tests/CoreBanking.Tests --nologo -v mini
 **0 warnings, 0 errors**. Tester did **not** run AppHost or this suite, to avoid
 container/port clashes with Backend. These seven tests are written/compiled, not
 yet claimed to have passed live; Backend owns coordinated execution.
+
+
+## E11 identity, role and service provenance regressions
+
+These checkboxes mean **written and compiled**, not live-pass claims. Tester did
+not start AppHost or execute the suite; Backend owns coordinated live validation.
+All cases use the same serialized fixture and both `demobank` and `harborcu`.
+
+- [x] `IdentityTokenTests.InvalidTokenCannotReadOrWriteEitherBank`: unknown
+  issuer (locally generated RSA key, never trusted/imported), real Keycloak-signed
+  wrong audience, real 1-second expiry token (wait until `exp + 1s`), and signed
+  mismatched tenant claims. Assert exact `401`/`403` on read and write.
+- [x] `IdentityTokenTests.ValidRealmTokenCannotUseOtherBanksReadOrWriteRoutes`:
+  valid realm A teller token against realm B routes is `403` both directions.
+- [x] `AccessPolicyTests.BankRolesEnforceOwnershipReadOnlyLimitsAndCrossBankDenial`:
+  customer owns persisted `partyId` matched to signed `party_id`; another party's
+  account is `404` on both scoped and unscoped reads. Teller opens; customer-service
+  and auditor read only; ops diagnostics are ops-only. All five roles are denied
+  cross-bank reads, writes and EOD triggers. Non-ops cannot trigger EOD.
+- [x] `AccessPolicyTests.AnonymousDiagnosticsAndOpsOperationsAreDeniedWithoutWrites`:
+  protected Finance diagnostics and EOD trigger/read return `401` anonymously.
+- [x] `ServiceProvenanceTests.InvalidBrokerProvenanceIsQuarantinedWithoutStateOrOutboxWrites`:
+  real Rabbit delivery with overwritten actor, empty actor subject, audit tenant
+  mismatch, forged publisher audit, untrusted broker principal, absent native
+  identity, fake `user_id`/`broker_user_id` headers, unauthorized `finance-service`
+  producer with otherwise valid account-event audit, and cross-bank native envelope tenant.
+  Require the exact envelope ID in durable poison storage before comparing state.
+- [x] `ServiceProvenanceTests.BrokerRejectsForgedNativeUserIdWithoutStateOrOutboxWrites`:
+  an actual AMQP publish authenticated as `accounts-service` cannot claim
+  `finance-service`; the broker must close the channel with `406`.
+- [x] `ServiceProvenanceTests.ValidAccountsServiceIdentityCanPublishWithinItsBankWithoutLeakingCredentials`:
+  actual service connection plus broker-validated AMQP `UserId` commits exactly one
+  same-bank journal and receives exact-ID durable inbox acknowledgement. Captured
+  envelopes must not contain a `service_token` bearer header.
+- [x] `ScheduledServiceIdentityTests.ScheduledEodIsAcceptedAndAuditedAsServiceDistinctFromInitiatingUser`:
+  acquire genuine `finance-jobs` client credentials, trigger durable EOD as ops,
+  await committed job audit, and assert the service actor is distinct from the
+  initiating human with issuer/tenant/correlation/causation, no JWT in the audit,
+  and no other-bank event. Job reads enforce ops-only, bank-scoped access.
+
+`IdentityProbe` snapshots complete business event, stream and document rows plus
+outgoing envelopes across all six databases. Before a negative operation it waits
+for existing outboxes to drain; after rejection it takes a strict snapshot without
+draining away evidence. Durable rejection/inbox bookkeeping is allowed, never
+business or outbox writes. All waits are bounded and cancellation-aware.
+
+`BrokerPublisher` obtains `rabbitmq-accounts` / `rabbitmq-finance` connection
+strings from Aspire, never hardcodes service credentials, and uses actual AMQP
+native properties with publisher confirms and mandatory routing. The existing E1
+and E7 republish helpers now use this trusted principal rather than management API
+publishing. Existing journal diagnostics probes acquire ops identities; success,
+poison, retry, replay and schema assertions remain strict. Broker service principals
+are explicitly multi-bank; they do not authorize tenant mismatches or make relayed
+human headers proof of human authority. No bearer token is forwarded in durable
+envelopes. Fixture users/claims and routes follow `docs/validation/e11-identity.md`.
+
+Tester-only compilation after all 45 E11 cases were written:
+`dotnet build tests/CoreBanking.Tests --nologo -v minimal -p:BuildProjectReferences=false --no-restore`
+reported **0 warnings, 0 errors**. Initial ordinary builds also passed; the last
+ordinary build encountered Backend's in-progress shared authentication source
+imports. Backend must complete a fresh ordinary build and live suite after source
+implementation settles. The reference-build flag is compilation evidence only,
+not a substitute for that integration validation.
+
+### Final E11 validation (2026-10-20)
+
+Backend reports two consecutive cold full-suite runs: **102 passed, 0 failed,
+0 skipped** each; contract tests **5/5**; full solution build **0 warnings,
+0 errors**. This supersedes the interim compilation caveats above. The total
+includes two additional `FinanceInvariantTests` mutation regressions requiring
+trusted actor kind and authenticated service context. Backend confirmed empty
+Podman resources and released ports after validation. Tester did not run AppHost
+or the suites.

@@ -1,13 +1,28 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using System.Security.Claims;
-using CoreBanking.ServiceDefaults;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
-namespace CoreBanking.Accounts.Api.Identity;
+namespace CoreBanking.ServiceDefaults;
 
 public static class BankAuthentication
 {
-    private const string Scheme = "bank-realms";
+    public const string Scheme = "bank-realms";
+
+    public static class Policies
+    {
+        public const string BankTenant = "BankTenant";
+        public const string Teller = "Teller";
+        public const string Customer = "Customer";
+        public const string CustomerService = "CustomerService";
+        public const string Operations = "Operations";
+        public const string Auditor = "Auditor";
+        public const string AccountRead = "AccountRead";
+    }
 
     public static void AddBankAuthentication(this WebApplicationBuilder builder, BankTenantRegistry tenants)
     {
@@ -54,6 +69,7 @@ public static class BankAuthentication
                     ValidAudience = "core-banking-api",
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
+                    ClockSkew = TimeSpan.Zero,
                     NameClaimType = "preferred_username",
                     RoleClaimType = "roles"
                 };
@@ -73,19 +89,33 @@ public static class BankAuthentication
 
         builder.Services.AddAuthorization(options =>
         {
-            options.AddPolicy("BankTenant", policy => policy
+            options.DefaultPolicy = CreateBankPolicy(tenants);
+            options.AddPolicy(Policies.BankTenant, CreateBankPolicy(tenants));
+            options.AddPolicy(Policies.Teller, CreateRolePolicy("teller", tenants));
+            options.AddPolicy(Policies.Customer, CreateRolePolicy("customer", tenants));
+            options.AddPolicy(Policies.CustomerService, CreateRolePolicy("customer-service", tenants));
+            options.AddPolicy(Policies.Operations, CreateRolePolicy("ops", tenants));
+            options.AddPolicy(Policies.Auditor, CreateRolePolicy("auditor", tenants));
+            options.AddPolicy(Policies.AccountRead, policy => policy
                 .AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
-            options.AddPolicy("Teller", policy => policy
-                .AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser()
-                .RequireRole("teller")
+                .RequireRole("customer", "teller", "customer-service", "ops", "auditor")
                 .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
         });
         builder.Services.AddHttpClient("bank-realm-discovery", client => client.Timeout = TimeSpan.FromSeconds(30));
-        builder.Services.AddHostedService<BankRealmReadiness>();
     }
+
+    private static AuthorizationPolicy CreateBankPolicy(BankTenantRegistry tenants) =>
+        new AuthorizationPolicyBuilder(Scheme)
+            .RequireAuthenticatedUser()
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants))
+            .Build();
+    private static AuthorizationPolicy CreateRolePolicy(string role, BankTenantRegistry tenants) =>
+        new AuthorizationPolicyBuilder(Scheme)
+            .RequireAuthenticatedUser()
+            .RequireRole(role)
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants))
+            .Build();
 
     private static bool AllowsRequest(ClaimsPrincipal user, HttpContext? http, BankTenantRegistry tenants)
     {

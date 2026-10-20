@@ -1,3 +1,4 @@
+using CoreBanking.ServiceDefaults;
 using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
@@ -6,21 +7,21 @@ using Wolverine.Marten;
 
 namespace CoreBanking.Accounts.Api.Features;
 
-public record OpenTenantAccountRequest(decimal OpeningAmount = 0, string Currency = "USD");
+public record OpenTenantAccountRequest(decimal OpeningAmount = 0, string Currency = "USD", string? PartyId = null);
 public record OpenTenantAccountResponse(Guid Id);
 
 public static class OpenTenantAccountEndpoint
 {
     public static IResult Before(OpenTenantAccountRequest request) =>
-        OpenAccountEndpoint.Before(new OpenAccountRequest(request.OpeningAmount, request.Currency));
+        OpenAccountEndpoint.Before(new OpenAccountRequest(request.OpeningAmount, request.Currency, request.PartyId));
 
     [WolverinePost("/api/tenants/{tenantId}/accounts")]
-    [Authorize(Policy = "Teller")]
+    [Authorize(Policy = BankAuthentication.Policies.Teller)]
     public static async Task<(IResult, IStartStream?)> Post(
         OpenTenantAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
         var outcome = await OpenAccountCommand.Execute(
-            new OpenAccountRequest(request.OpeningAmount, request.Currency), http, session, messages);
+            new OpenAccountRequest(request.OpeningAmount, request.Currency, request.PartyId), http, session, messages);
         if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
         if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
         return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenTenantAccountResponse(outcome.AccountId)), outcome.Stream);

@@ -50,19 +50,15 @@ public sealed class BrokerTenantIsolationTests(AspireFixture fixture)
             var payload = JsonNode.Parse(captured["payload"]!.GetValue<string>())!.AsObject();
             var idProperty = payload.Single(property => property.Key.Equals("accountId", StringComparison.OrdinalIgnoreCase)).Key;
             payload[idProperty] = Guid.NewGuid();
-            var messageId = Guid.NewGuid();
-            properties["message_id"] = messageId.ToString();
+
             if (mutation == "header-body-mismatch")
                 headers["tenant_id"] = "harborcu";
             else
                 headers["tenant-id"] = "unknown-bank";
             var before = await EventCountsAsync();
-            using var published = await management.PostAsJsonAsync("/api/exchanges/%2F/amq.default/publish",
-                new { properties, routing_key = "finance.account-opened", payload = payload.ToJsonString(), payload_encoding = "string" },
-                TestContext.Current.CancellationToken);
-            published.EnsureSuccessStatusCode();
-            using var publishResult = await published.Content.ReadFromJsonAsync<JsonDocument>(TestContext.Current.CancellationToken);
-            Assert.True(publishResult!.RootElement.GetProperty("routed").GetBoolean());
+            captured["properties"] = properties;
+            captured["payload"] = payload.ToJsonString();
+            var messageId = await BrokerPublisher.PublishAsync(fixture, captured);
             await WaitForPoisonAsync(messageId);
             Assert.Equal(before, await EventCountsAsync());
         }
@@ -93,11 +89,13 @@ public sealed class BrokerTenantIsolationTests(AspireFixture fixture)
 
     private async Task WaitForOriginalJournalAsync(Guid id)
     {
+        var ops = await new IdentityProbe(fixture).TokenAsync("demobank", "ops");
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
         do
         {
-            using var response = await fixture.Finance.GetAsync($"/diagnostics/tenants/demobank/journals/{id}",
-                TestContext.Current.CancellationToken);
+            using var read = new HttpRequestMessage(HttpMethod.Get, $"/diagnostics/tenants/demobank/journals/{id}");
+            read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ops);
+            using var response = await fixture.Finance.SendAsync(read, TestContext.Current.CancellationToken);
             if (response.IsSuccessStatusCode)
                 return;
             Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);

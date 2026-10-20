@@ -9,7 +9,8 @@ public record GetJournalDiagnosticsResponse(
 public static class GetJournalDiagnosticsEndpoint
 {
     public static IEndpointConventionBuilder MapGetJournalDiagnosticsEndpoint(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet("/diagnostics/tenants/{tenantId}/journals/{id:guid}", Get);
+        endpoints.MapGet("/diagnostics/tenants/{tenantId}/journals/{id:guid}", Get)
+            .RequireAuthorization(BankAuthentication.Policies.Operations);
 
     public static async Task<IResult> Get(
         string tenantId, Guid id, IDocumentStore store, BankTenantRegistry tenants, CancellationToken cancellationToken)

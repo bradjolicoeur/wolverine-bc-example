@@ -47,18 +47,7 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
         return captured!;
     }
 
-    public async Task<Guid> PublishAsync(JsonObject captured)
-    {
-        var properties = captured["properties"]!.DeepClone().AsObject();
-        var id = Guid.NewGuid();
-        properties["message_id"] = id.ToString();
-        using var response = await _management!.PostAsJsonAsync("/api/exchanges/%2F/amq.default/publish",
-            new { properties, routing_key = "finance.account-opened", payload = captured["payload"]!.GetValue<string>(), payload_encoding = "string" }, Cancellation);
-        response.EnsureSuccessStatusCode();
-        using var result = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
-        Assert.True(result!.RootElement.GetProperty("routed").GetBoolean());
-        return id;
-    }
+    public Task<Guid> PublishAsync(JsonObject captured) => BrokerPublisher.PublishAsync(fixture, captured);
 
     public async Task<(HttpStatusCode Status, string Body, Guid? Id)> OpenAsync(
         string token, string? key, decimal amount = 23m, bool forgedAudit = false)

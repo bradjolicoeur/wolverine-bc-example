@@ -57,10 +57,13 @@ override them with `dotnet user-secrets set --project src/CoreBanking.AppHost
 | Harbor Credit Union `teller2` | `teller2-local-only` | `teller` in realm `harborcu` |
 | Harbor Credit Union `auditor2` | `auditor2-local-only` | `auditor` in realm `harborcu` |
 | Public client `core-banking-api` | No secret | Local password-grant demo only |
-| Confidential client `finance-jobs` | `local-finance-only` | Service-account token fixture; no banking role assigned |
+| Confidential client `finance-jobs` | `local-finance-only` | `finance-jobs` service role; no human banking role |
 
-Both banks have realm roles `teller`, `customer-service`, `ops`, `auditor`,
-`customer`, plus clients `core-banking-api` and `finance-jobs`. Clients map audience
+Both banks seed users for `teller`, `customer-service`, `ops`, `auditor`, and
+`customer`, plus separate `finance-jobs` and `accounts-service` service identities.
+Customers carry stable `party_id` ownership claims. The full usernames, local-only
+passwords, client IDs and claim contract are in [E11 identity fixtures](docs/validation/e11-identity.md).
+Clients map audience
 `core-banking-api`, top-level `roles` and their own canonical `tenant_id`.
 Named JWT schemes `demobank` and `harborcu` independently validate exact issuer,
 realm JWKS/signature, audience and lifetime. The `bank-realms` policy scheme reads
@@ -72,12 +75,36 @@ exact issuer**, requires `tenant_id` equality and a subject/display actor, then
 sets an internal `core_banking_tenant` claim for Wolverine tenant sessions. Any
 same-named token claim is removed first. Role/tenant authorization happens before
 endpoint sessions. `/ping` returns the authenticated bank's tenant. HTTPS metadata
-is required outside Development. There is no browser UI/OIDC redirect flow.
+is required outside Development. There is no banking browser UI, but a public
+authorization-code client with mandatory S256 PKCE supports an actual local browser
+login (callback `http://localhost:18084/callback`):
 
-The Demo Bank export also includes local-only negative-test clients
-`core-banking-mismatched` (`tenant_id=harborcu`) and `core-banking-unknown`
+```sh
+python3 src/CoreBanking.AppHost/scripts/browser-login.py demobank
+# Sign in with teller1 / teller1-local-only; callback validates /ping, saves no token.
+python3 src/CoreBanking.AppHost/scripts/browser-login.py harborcu
+# Sign in with teller2 / teller2-local-only.
+```
+
+The AppHost must already be running. The helper uses only Python standard-library
+modules, stops after successful validation, and never logs tokens or callback codes.
+The issuer stays `http://localhost:18080/realms/<realm>` for browser and host-run APIs;
+container-internal resource names are not public issuers.
+
+RabbitMQ uses distinct `accounts-service`, `finance-service`, and `critterwatch`
+connections, with secrets supplied by Aspire parameters (`rabbitmq-accounts-password`,
+`rabbitmq-finance-password`, `rabbitmq-critterwatch-password`). RabbitMQ validates
+the native AMQP `user_id` against the connection user; consumers require the trusted
+producer before tenant inbox persistence. This is not an unsigned actor header and
+no expiring bearer credential is added to durable messages. Local service users have
+no management/impersonation tags; the shared development vhost is not per-bank ACL
+isolation. See the fixture contract for the trust boundary and validation evidence.
+
+Both realm exports also include local-only negative-test clients
+`core-banking-mismatched` (`tenant_id` is the other bank: `harborcu` from Demo Bank,
+`demobank` from Harbor Credit Union) and `core-banking-unknown`
 (`tenant_id=unknown-bank`). They issue correctly signed but inconsistent tokens
-for `teller1`; Accounts rejects these with **403**. They are deliberate disposable
+for the realm's teller; Accounts rejects these with **403**. They are deliberate disposable
 test fixtures, never valid bank provisioning entries.
 
 ```sh
@@ -91,7 +118,7 @@ curl -i http://localhost:18081/ping                 # 401
 curl -i -H "Authorization: Bearer $TOKEN" http://localhost:18081/ping # 200
 unset TOKEN
 
-# Service-client fixture (no operation permissions granted yet):
+# Finance EOD uses the narrow service client; the app validates issuer, audience, tenant and role:
 curl --fail --silent --show-error \
   http://localhost:18080/realms/demobank/protocol/openid-connect/token \
   -d grant_type=client_credentials -d client_id=finance-jobs \
@@ -103,63 +130,61 @@ recommended production login flow. Never put bearer tokens in messages or logs.
 
 ## Synthetic account-to-journal demo
 
-Accounts banking routes are **Development-only** in this walking skeleton. They
-are Wolverine HTTP endpoints, not a production account-opening/KYC workflow.
-All amounts are synthetic USD; no Party/Product checks or external funds exist yet.
+Accounts and Finance HTTP routes require a named-bank JWT and the least-privilege
+role shown below. Every role is tenant-bound by the exact validated issuer and
+canonical `tenant_id`; the realm name is never used as the business tenant id.
+Accounts are synthetic USD records only, not a production KYC or funds workflow.
+
+| Role | Account reads | Open account | Finance diagnostics / EOD |
+| --- | --- | --- | --- |
+| `customer` | Own `party_id` only | No | No |
+| `teller` | Any account in own bank | Yes | No |
+| `customer-service` | Any account in own bank (read-only) | No | No |
+| `auditor` | Any account in own bank (read-only) | No | No |
+| `ops` | Any account in own bank | No | EOD trigger/status and Development diagnostics |
+
+No platform-administrator role or separate platform-admin realm is provisioned.
+Any future platform administration must use an explicitly isolated realm and
+policy; none of the bank roles grants platform-level access by default.
 
 | Method and route | Authorization | Request / response |
 | --- | --- | --- |
-| `POST /api/accounts` | Known bank tenant + `teller` | `{"openingAmount":125.50,"currency":"USD"}` → **201** `{"id":"<uuid>"}` with `Location: /api/accounts/<uuid>` |
-| `GET /api/accounts/{id}` | Any authenticated known-bank actor | **200** `{"id":"<uuid>","openingAmount":125.5,"currency":"USD","status":"Open"}`; **404** when absent |
-| `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | Local Development diagnostic only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
+| `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"demobank-customer-1"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is optional and stored on the account |
+| `GET /api/accounts/{id}` or `GET /api/tenants/{tenantId}/accounts/{id}` | `customer` owning the account, or `teller`, `customer-service`, `auditor`, `ops` in that bank | **200** account summary; customer non-owner and absent account return **404**; explicit route-tenant mismatch is **403** |
+| `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | `ops`, Development only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
+| `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
+| `GET http://localhost:18082/api/ops/eod/{jobId}` | `ops` in that bank | **200** persisted EOD audit; **404** if absent or owned by another bank |
 
-Equivalent tenant-explicit routes are `POST /api/tenants/{tenantId}/accounts` and
-`GET /api/tenants/{tenantId}/accounts/{id}`. They use the same JSON shapes and
-require the route tenant to equal the issuer-derived tenant, or return **403**
-before any session/write. The original routes remain unchanged. Looking up
-another bank's UUID through `/api/accounts/{id}` returns **404**, not its data.
+Missing or invalid JWTs return **401**. Wrong roles and explicit cross-tenant
+routes return **403** before business writes. Customer ownership compares the
+validated `party_id` claim to the stored `partyId`; no username or caller-supplied
+header grants ownership. Unscoped account lookup never searches another bank.
+`GET /ping` accepts any authenticated configured bank identity and reports its
+canonical tenant.
 
-The POST body may be `{}` (defaults to zero USD). Negative amounts, more than
-two decimal places and currencies other than `USD` return **400**. Missing/invalid
-credentials return **401**; an authenticated non-teller or an unprovisioned tenant
-returns **403**, before business writes. GET is scoped from the token, never from
-an arbitrary query/header tenant. Missing accounts return **404**.
-
-Both account-opening POST routes accept an optional `Idempotency-Key` header
+Account opening keeps the existing defaults (`{}` is zero USD); negative
+amounts, more than two decimal places, unsupported currency, and invalid `partyId`
+return **400**. Both POST routes accept an optional `Idempotency-Key` header
 (1–128 printable ASCII characters). Keys are scoped to the validated tenant. A
 repeat with the same semantic body returns the original **201** response and
 `Location`; a different body with the same key returns **409**. Invalid keys return
-**400**. Requests without a key preserve the prior behavior. The key itself is not
-stored or logged; its digest and the original account ID are committed atomically
-with the account stream and outgoing event.
+**400**. The key itself is not stored or logged; its digest and original account
+ID are committed atomically with the account stream and outgoing event.
 
-Acquire a fresh teller token with the password-grant command above (the ping
-example unsets its token), then:
-
-```sh
-curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  http://localhost:18081/api/accounts \
-  -d '{"openingAmount":125.50,"currency":"USD"}'
-# Substitute the returned UUID; Finance is eventually consistent.
-curl -H "Authorization: Bearer $TOKEN" http://localhost:18081/api/accounts/<uuid>
-curl http://localhost:18082/diagnostics/tenants/demobank/journals/<uuid>
-unset TOKEN
-```
+The ops EOD route obtains a realm-specific `finance-jobs` client-credentials
+token, validates issuer, audience, expiry, service role and tenant, then emits a
+durable job without forwarding the token. Finance records both the authenticated
+service actor and the initiating ops user separately; `GET /api/ops/eod/{jobId}`
+reads the tenant-scoped audit stream. Account-opened messages use the
+broker-validated native AMQP `user_id` (`accounts-service`) as transport
+provenance. Audit headers are context only; no human role claims or bearer tokens
+are forwarded. See [E11 identity validation](docs/validation/e11-identity.md)
+for exact fixtures and the full access/provenance test matrix.
 
 Finance posts signed lines `synthetic-cash: +125.50` and
 `deposit-liability: -125.50`, summing to zero. Zero-opening accounts still produce
-a two-line zero journal. Local event tables retain only allowlisted actor/subject,
-issuer, tenant, stable source-event and correlation/causation metadata, never
-access tokens or roles.
-
-**Trust boundary:** the disposable broker and its application publishers are
-trusted. Source/actor headers are audit/consistency context, not cryptographic proof
-of a human's identity or independent broker-authenticated service identity.
-Authorization roles are not propagated in message headers.
-The demo uses shared Rabbit credentials; production per-service credentials,
-permissions and any stronger delegated-user proof are future hardening. The
-Finance diagnostic is intentionally unauthenticated and mapped only in Development;
-do not expose this local environment publicly.
+a two-line zero journal. Marten metadata uses opt-in username, headers, correlation
+and causation; bearer credentials are never persisted.
 
 ## Two-bank tenancy and local provisioning
 

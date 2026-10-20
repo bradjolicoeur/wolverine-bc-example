@@ -26,6 +26,7 @@ public static class MartenConfiguration
                 mapping.AddSingleTenantDatabase(database.ConnectionString, database.TenantId);
         });
         options.Events.AddEventType<GLJournalPosted>();
+        options.Events.AddEventType<EndOfDayRunStarted>();
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;
         options.Events.MetadataConfig.CausationIdEnabled = true;

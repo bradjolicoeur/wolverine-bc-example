@@ -38,3 +38,5 @@ Convention: one Wolverine endpoint/handler per file with its request/response co
 - Kept existing `CoreBanking.Contracts.AccountOpened` identity, constructor and wire properties unchanged; established namespace/type-name versioning for new messages and recorded the migration policy in `.squad/decisions/inbox/architect-e7-contracts.md`.
 - Added pure xUnit v3 compatibility tests for legacy AccountOpened wire shape, round-trip metadata, additive unknown-field evolution, and forbidden persistence/domain references. Documented current versus planned RabbitMQ topology, error queues, and idempotency keys; ticked only E7-S1.
 - Validation: contracts tests passed (5/5); `dotnet build CoreBanking.slnx` passed with 0 warnings and 0 errors. No service source changes were needed.
+
+📌 Team update (2026-10-20T10:40:00-04:00): Accepted contract-ownership directive: use per-BC contracts assemblies; events belong to their publishing context and commands to their consuming/handling context. This supersedes the shared CoreBanking.Contracts ownership convention. E11 is done; this refactor is next. — decided by Brad Jolicoeur

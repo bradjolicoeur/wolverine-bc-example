@@ -1,6 +1,7 @@
 using Marten.Exceptions;
 using CoreBanking.Accounts.Api.Features;
 using CoreBanking.Accounts.Api.Identity;
+using CoreBanking.Accounts.Api.Messaging;
 using CoreBanking.Accounts.Api.Persistence;
 using CoreBanking.ServiceDefaults;
 using CoreBanking.Contracts;
@@ -8,6 +9,7 @@ using Wolverine;
 using Wolverine.CritterWatch;
 using Wolverine.Marten;
 using Wolverine.RabbitMQ;
+using Wolverine.RabbitMQ.Internal;
 using Wolverine.Http;
 using Wolverine.ErrorHandling;
 using Npgsql;
@@ -18,6 +20,9 @@ builder.AddServiceDefaults();
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddAccountsPersistence(tenants);
+var brokerUserId = builder.Configuration["ServiceProvenance:BrokerUserId"];
+if (brokerUserId != "accounts-service")
+    throw new InvalidOperationException("Accounts must use its provisioned RabbitMQ service identity.");
 var rabbitConnection = builder.Configuration.GetConnectionString("rabbitmq")
     ?? throw new InvalidOperationException("Missing rabbitmq connection string.");
 builder.Host.UseWolverine(options =>
@@ -34,15 +39,17 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<ConcurrentUpdateException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
-    options.UseRabbitMq(new Uri(rabbitConnection))
-        .DisableDeadLetterQueueing().AutoProvision();
+    var rabbitMq = options.UseRabbitMq(new Uri(rabbitConnection));
+    rabbitMq.DisableDeadLetterQueueing().AutoProvision();
+    rabbitMq.ConfigureSenders(senders => senders.UseInterop((runtime, endpoint) =>
+        new RabbitMqServiceIdentityMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), brokerUserId)));
     options.ListenToRabbitQueue("accounts")
         .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<AccountOpened>()
         .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-opened"))
         .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
-        "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id");
+        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id");
     options.Policies.AutoApplyTransactions();
     var critterWatch = options.AddCritterWatchMonitoring(
         new Uri("rabbitmq://queue/critterwatch"),
@@ -52,6 +59,7 @@ builder.Host.UseWolverine(options =>
 });
 
 builder.AddBankAuthentication(tenants);
+builder.Services.AddHostedService<BankRealmReadiness>();
 builder.Services.AddWolverineHttp();
 
 var app = builder.Build();
@@ -59,14 +67,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
 app.MapPingEndpoint();
-if (app.Environment.IsDevelopment())
+app.MapWolverineEndpoints(options =>
 {
-    app.MapWolverineEndpoints(options =>
-    {
-        options.RequireAuthorizeOnAll();
-        options.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim);
-    });
-}
+    options.RequireAuthorizeOnAll();
+    options.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim);
+});
 app.Run();
 
 public partial class Program;

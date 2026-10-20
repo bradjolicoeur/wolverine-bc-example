@@ -9,6 +9,5 @@
     <PackageReference Include="Marten" />
     <PackageReference Include="Wolverine.CritterWatch" />
     <PackageReference Include="WolverineFx.Http" />
-    <PackageReference Include="Aspire.Keycloak.Authentication" />
   </ItemGroup>
 </Project>

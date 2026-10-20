@@ -38,6 +38,8 @@ public sealed class FinanceInvariantTests
     [InlineData("publisher")]
     [InlineData("actor")]
     [InlineData("actor_id")]
+    [InlineData("actor_kind")]
+    [InlineData("authenticated_service_id")]
     public void FinanceValidatesEnvelopeAuditAndCanonicalTenant(string mutation)
     {
         var message = new AccountOpened(Guid.NewGuid(), "demobank", 100m, "USD", DateTimeOffset.UtcNow);
@@ -51,7 +53,8 @@ public sealed class FinanceInvariantTests
         envelope.Headers["issuer"] = Issuer;
         envelope.Headers["actor"] = "teller1";
         envelope.Headers["actor_id"] = "synthetic-subject";
-        envelope.Headers["actor_role"] = "teller";
+        envelope.Headers["actor_kind"] = "human";
+        envelope.Headers["authenticated_service_id"] = "accounts-service";
         envelope.Headers["publisher"] = "CoreBanking.Accounts.Api";
 
         if (mutation == "valid")
