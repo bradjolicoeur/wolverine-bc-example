@@ -5,7 +5,10 @@ namespace CoreBanking.ServiceDefaults;
 
 public sealed record BankTenant(
     string TenantId, string Realm, string Issuer,
-    string AccountsConnectionName, string FinanceConnectionName, string ServiceClientId = "finance-jobs");
+    string AccountsConnectionName, string FinanceConnectionName, string ServiceClientId = "finance-jobs")
+{
+    public string PartyConnectionName => $"party-{TenantId}";
+}
 
 /// <summary>Provisioned bank allowlist; issuer resolution never derives a tenant from untrusted input.</summary>
 public sealed class BankTenantRegistry

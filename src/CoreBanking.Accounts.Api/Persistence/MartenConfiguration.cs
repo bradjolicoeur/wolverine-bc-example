@@ -25,6 +25,7 @@ public static class MartenConfiguration
             foreach (var database in databases.All)
                 mapping.AddSingleTenantDatabase(database.ConnectionString, database.TenantId);
         });
+        options.Schema.For<EligibleParty>();
         options.Events.AddEventType<AccountOpened>();
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;

@@ -30,7 +30,7 @@ public class ContractArchitectureTests
         Assert.Equal(assemblyName, type.Assembly.GetName().Name);
         Assert.Equal(name.EndsWith("V1", StringComparison.Ordinal) ? assemblyName + ".V1" : assemblyName, type.Namespace);
         if (isEvent)
-            Assert.Matches("(Opened|Frozen|Posted|Requested|Changed|Eligible|Published|Accrued|Assessed|Completed|Closed|Available)(V1)?$", name);
+            Assert.Matches("(Opened|Frozen|Posted|Requested|Changed|Eligible|Ineligible|Published|Accrued|Assessed|Completed|Closed|Available)(V1)?$", name);
 
         var legacyIdentity = name == "EndOfDayRunRequested" ? "CoreBanking.Finance.Service." + name
             : "CoreBanking.Contracts." + (name.EndsWith("V1", StringComparison.Ordinal) ? "V1." : "") + name;

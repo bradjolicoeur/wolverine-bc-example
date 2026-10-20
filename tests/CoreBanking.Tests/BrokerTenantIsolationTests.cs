@@ -33,16 +33,10 @@ public sealed class BrokerTenantIsolationTests(AspireFixture fixture)
             using var bound = await management.PostAsJsonAsync($"/api/bindings/%2F/e/accounts.events/q/{queue}",
                 new { routing_key = "", arguments = new { } }, TestContext.Current.CancellationToken);
             bound.EnsureSuccessStatusCode();
-            var token = await DemoIdentity.Load().GetAccessTokenAsync(fixture.Keycloak, "teller1");
-            using var open = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
-            {
-                Content = JsonContent.Create(new { openingAmount = 17m, currency = "USD" })
-            };
-            open.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await fixture.Accounts.SendAsync(open, TestContext.Current.CancellationToken);
-            Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
-            using var opened = await response.Content.ReadFromJsonAsync<JsonDocument>(TestContext.Current.CancellationToken);
-            var originalAccount = opened!.RootElement.GetProperty("id").GetGuid();
+            var probe = new IdentityProbe(fixture);
+            var token = await probe.TokenAsync("demobank", "teller");
+            var originalAccount = await probe.OpenAsync("demobank", token,
+                new { openingAmount = 17m, currency = "USD" });
             await WaitForOriginalJournalAsync(originalAccount);
             var captured = await CaptureAsync(management, queueUrl);
             var properties = captured["properties"]!.DeepClone().AsObject();

@@ -10,6 +10,7 @@ var accountsClientSecret = builder.AddParameter("accounts-service-client-secret"
 var financeClientSecret = builder.AddParameter("finance-jobs-client-secret", secret: true);
 var accountsRabbitPassword = builder.AddParameter("rabbitmq-accounts-password", secret: true);
 var financeRabbitPassword = builder.AddParameter("rabbitmq-finance-password", secret: true);
+var partyRabbitPassword = builder.AddParameter("rabbitmq-party-password", secret: true);
 var consoleRabbitPassword = builder.AddParameter("rabbitmq-critterwatch-password", secret: true);
 var adminUsername = builder.AddParameter("keycloak-admin-username");
 var adminPassword = builder.AddParameter("keycloak-admin-password", secret: true);
@@ -20,13 +21,17 @@ var accountsDatabases = tenants.All.Select(bank => postgres.AddDatabase(bank.Acc
 var accountsMaster = postgres.AddDatabase("accounts-master");
 var financeDatabases = tenants.All.Select(bank => postgres.AddDatabase(bank.FinanceConnectionName)).ToArray();
 var financeMaster = postgres.AddDatabase("finance-master");
+var partyDatabases = tenants.All.Select(bank => postgres.AddDatabase(bank.PartyConnectionName)).ToArray();
+var partyMaster = postgres.AddDatabase("party-master");
 var consoleDb = postgres.AddDatabase("critterwatch");
 var rabbit = builder.AddRabbitMQ("rabbitmq", password: rabbitPassword)
     .WithManagementPlugin()
     .WithServiceUsers(("guest", rabbitPassword), ("accounts-service", accountsRabbitPassword),
-        ("finance-service", financeRabbitPassword), ("critterwatch", consoleRabbitPassword));
+        ("finance-service", financeRabbitPassword), ("party-service", partyRabbitPassword),
+        ("critterwatch", consoleRabbitPassword));
 var accountsRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-accounts", "accounts-service", accountsRabbitPassword);
 var financeRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-finance", "finance-service", financeRabbitPassword);
+var partyRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-party", "party-service", partyRabbitPassword);
 var consoleRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-critterwatch", "critterwatch", consoleRabbitPassword);
 
 // Disposable realm imports are reapplied on every clean AppHost start.
@@ -62,12 +67,21 @@ var finance = builder.AddProject<Projects.CoreBanking_Finance_Service>("finance-
     .WithEnvironment("ServiceProvenance__BrokerUserId", "finance-service")
     .WaitFor(financeMaster).WaitFor(rabbit).WaitFor(console);
 
+var party = builder.AddProject<Projects.CoreBanking_Party_Api>("party-api")
+    .WithHttpEndpoint(port: 18085, name: "http")
+    .WithHttpHealthCheck("/health")
+    .WithReference(partyMaster).WithReference(partyRabbit, connectionName: "rabbitmq")
+    .WithEnvironment("ServiceProvenance__BrokerUserId", "party-service")
+    .WithReference(keycloak)
+    .WaitFor(partyMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
+
 foreach (var database in accountsDatabases) accounts.WithReference(database).WaitFor(database);
 foreach (var database in financeDatabases) finance.WithReference(database).WaitFor(database);
+foreach (var database in partyDatabases) party.WithReference(database).WaitFor(database);
 for (var index = 0; index < tenants.All.Count; index++)
 {
     var bank = tenants.All[index];
-    foreach (var service in new[] { accounts, finance })
+    foreach (var service in new[] { accounts, finance, party })
     {
         service.WithEnvironment("ServiceProvenance__AccountsClientSecret", accountsClientSecret)
             .WithEnvironment("ServiceProvenance__FinanceClientSecret", financeClientSecret)
@@ -76,6 +90,7 @@ for (var index = 0; index < tenants.All.Count; index++)
             .WithEnvironment($"BankTenants__{index}__Issuer", bank.Issuer)
             .WithEnvironment($"BankTenants__{index}__AccountsConnectionName", bank.AccountsConnectionName)
             .WithEnvironment($"BankTenants__{index}__FinanceConnectionName", bank.FinanceConnectionName)
+            .WithEnvironment($"BankTenants__{index}__PartyConnectionName", bank.PartyConnectionName)
             .WithEnvironment($"BankTenants__{index}__ServiceClientId", bank.ServiceClientId);
     }
 }

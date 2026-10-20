@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 using Xunit;
 
@@ -13,7 +14,8 @@ internal sealed class IdentityProbe(AspireFixture fixture)
     private static readonly string[] Resources =
     [
         "accounts-master", "accounts-demobank", "accounts-harborcu",
-        "finance-master", "finance-demobank", "finance-harborcu"
+        "finance-master", "finance-demobank", "finance-harborcu",
+        "party-master", "party-demobank", "party-harborcu"
     ];
 
     public static string User(string tenant, string role) => $"{role}{(tenant == "demobank" ? "1" : "2")}";
@@ -68,8 +70,13 @@ internal sealed class IdentityProbe(AspireFixture fixture)
 
     public async Task<Guid> OpenAsync(string tenant, string token, object? body = null)
     {
+        var partyId = PartyProbe.GetPartyId(body) ?? Guid.NewGuid();
+        var registrarToken = await TokenAsync(tenant, "teller");
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync(tenant, registrarToken, partyId);
+        await parties.WaitForAccountEligibilityAsync(tenant, partyId, eligible: true);
         using var response = await SendAsync(HttpMethod.Post, $"/api/tenants/{tenant}/accounts", token,
-            body ?? new { openingAmount = 19m, currency = "USD" });
+            PartyProbe.AddPartyId(body ?? new { openingAmount = 19m, currency = "USD" }, partyId));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
         var id = json!.RootElement.GetProperty("id").GetGuid();
@@ -140,6 +147,35 @@ internal sealed class IdentityProbe(AspireFixture fixture)
             }
             return false;
         }, "Exact rejected envelope in durable poison storage");
+    }
+
+
+    public async Task WaitForRejectedAccountMessageAsync(Guid messageId)
+    {
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            foreach (var resource in new[] { "accounts-master", "accounts-demobank", "accounts-harborcu" })
+            {
+                if (await ScalarAsync(resource,
+                        "select exception_message from wolverine_dead_letters where id = @id", messageId) is not string reason)
+                    continue;
+                Assert.False(string.IsNullOrWhiteSpace(reason));
+                return true;
+            }
+            return false;
+        }, "Exact rejected Party eligibility envelope in Accounts poison storage");
+    }
+
+    public async Task WaitForRejectedPartyCommandAsync(Guid messageId)
+    {
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            if (await ScalarAsync("party-master",
+                    "select exception_message from wolverine_dead_letters where id = @id", messageId) is not string reason)
+                return false;
+            Assert.Contains("Local onboarding commands cannot arrive over RabbitMQ", reason, StringComparison.Ordinal);
+            return true;
+        }, "Exact broker-injected local Party command in Party master poison storage");
     }
 
     public static JsonDocument Claims(string token)

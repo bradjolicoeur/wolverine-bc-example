@@ -104,6 +104,21 @@ public class ContractCompatibilityTests
         }
     }
 
+    [Fact]
+    public void Party_decisions_publish_only_identifiers_outcome_time_and_reason_not_synthetic_identity_data()
+    {
+        var partyId = Guid.NewGuid();
+        var correlation = Guid.NewGuid();
+        var eligible = new PartyEligibleV1("demobank", correlation, partyId, DateTimeOffset.UtcNow);
+        var ineligible = new PartyIneligibleV1("demobank", correlation, partyId, DateTimeOffset.UtcNow, "SYNTHETIC_REJECTED");
+        using var approval = JsonDocument.Parse(JsonSerializer.Serialize(eligible, JsonOptions));
+        using var rejection = JsonDocument.Parse(JsonSerializer.Serialize(ineligible, JsonOptions));
+        Assert.Equal(new[] { "tenantId", "correlationId", "partyId", "eligibleAt", "contractVersion" },
+            approval.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(new[] { "tenantId", "correlationId", "partyId", "ineligibleAt", "reasonCode", "contractVersion" },
+            rejection.RootElement.EnumerateObject().Select(property => property.Name));
+    }
+
     private static object Sample(Type type) => type == typeof(string) ? "northbank"
         : type == typeof(Guid) ? Guid.Parse("1df2c1cb-df00-4057-9ab4-39e3bf33c406")
         : type == typeof(DateOnly) ? new DateOnly(2026, 1, 2)

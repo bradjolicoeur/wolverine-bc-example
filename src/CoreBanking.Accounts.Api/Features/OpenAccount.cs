@@ -15,7 +15,7 @@ public record OpenAccountResponse(Guid Id);
 
 internal sealed record AccountOpenIdempotencyRecord(string Id, string RequestDigest, Guid AccountId);
 
-internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false);
+internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false, bool IneligibleParty = false);
 
 public static class OpenAccountEndpoint
 {
@@ -29,9 +29,8 @@ public static class OpenAccountEndpoint
             errors[nameof(request.Currency)] = ["Currency must be a three-letter uppercase code."];
         else if (request.Currency != "USD")
             errors[nameof(request.Currency)] = ["The synthetic walking skeleton supports USD only."];
-        if (request.PartyId is not null &&
-            (string.IsNullOrWhiteSpace(request.PartyId) || request.PartyId.Length > 128 || request.PartyId.Any(char.IsControl)))
-            errors[nameof(request.PartyId)] = ["PartyId must be non-empty, at most 128 characters, and contain no control characters."];
+        if (!Guid.TryParse(request.PartyId, out var partyId) || partyId == Guid.Empty)
+            errors[nameof(request.PartyId)] = ["PartyId must be a non-empty GUID for an eligible onboarded party."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         return WolverineContinue.Result();
     }
@@ -42,6 +41,7 @@ public static class OpenAccountEndpoint
         OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
     {
         var outcome = await OpenAccountCommand.Execute(request, http, session, messages);
+        if (outcome.IneligibleParty) return (Results.BadRequest(new { error = "An eligible onboarded party is required to open an account." }), null);
         if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
         if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
         return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenAccountResponse(outcome.AccountId)), outcome.Stream);
@@ -70,6 +70,10 @@ internal static class OpenAccountCommand
                     ? new AccountOpenOutcome(prior.AccountId, null)
                     : new AccountOpenOutcome(Guid.Empty, null, Conflict: true);
         }
+
+        if (!Guid.TryParse(request.PartyId, out var partyId) || partyId == Guid.Empty ||
+            await session.LoadAsync<EligibleParty>(partyId) is not { IsEligible: true })
+            return new AccountOpenOutcome(Guid.Empty, null, IneligibleParty: true);
 
         var tenantId = messages.TenantId!;
         var id = key is null ? Guid.NewGuid() : StableAccountId(tenantId, key);
@@ -109,7 +113,7 @@ internal static class OpenAccountCommand
             });
 
         return new AccountOpenOutcome(id, MartenOps.StartStream<DepositAccount>(id,
-            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, request.PartyId)));
+            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, partyId.ToString("D"))));
     }
 
     private static Guid StableAccountId(string tenantId, string key)

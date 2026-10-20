@@ -377,3 +377,46 @@ The explicitly requested broker-routed EndOfDayRunRequested command belongs to F
 **Why:** Ownership follows autonomous service boundaries while a minimal metadata/serialization kernel prevents policy drift without sharing messages or domain models. Stable aliases decouple wire compatibility from CLR namespace cleanup. The independent contract test ledger makes changes in message ownership deliberate rather than inferred from current namespaces.
 
 **Validation:** dotnet build CoreBanking.slnx --no-incremental: 0 warnings, 0 errors. Contract compatibility/architecture tests: 50/50. Final two consecutive cold Podman Aspire runs: 102/102 then 102/102, no skipped tests or weakened runtime assertions; podman ps -a empty before and after. A prior validation attempt was invalidated by rebuilding while the runtime suite was using generated/copied output files (realm fixture FileNotFoundException); both required consecutive runs were then repeated sequentially successfully. No processes not owned by this task were stopped. No commit made.
+
+
+### 2026-10-20: Party owns synthetic eligibility; Accounts fails closed
+**By:** Backend
+**By:** Backend
+**What:** Added Party API and non-production DemoFixtures. PartyRegistered/PartyScreened and OnboardingStarted/SyntheticKycCompleted are separate tenant-local streams; registration creates both in one transaction; durable local RunSyntheticKyc uses Wolverine WriteAggregate workflow. OnboardingStatus uses async SingleStreamProjection with global event sequence and stream version, AddAsyncDaemon(Solo) over statically configured tenant databases. PartyEligibleV1 / PartyIneligibleV1 are publisher-owned contracts with no identity/evidence fields. Accounts validates Rabbit user_id=party-service and bank/issuer/actor/publisher before tenant inbox persistence, quarantines invalid envelopes in master storage, and projects tenant-local EligibleParty. Account opening now requires a non-empty GUID PartyId and stored approval, never a caller flag. Missing/rejected/other-bank IDs return 400 without account/outbox writes. Existing customer ownership remains party_id-to-stored-PartyId; realm fixtures align to documented explicit GUIDs. Registration supports optional hashed tenant-scoped Idempotency-Key with replay/conflict behavior.
+**Why:** Only a transactionally published Party decision can authorize an account; no PII leaves Party and no token becomes a durable credential. Teller/customer-service can register/run KYC; auditor only reads status; customers/ops denied. API surface and Platform coordination published first in docs/validation/e2-party.md. Runtime verification pending before acceptance checkboxes are ticked.
+
+**Ingress hardening follow-up:** Accounts' control queue explicitly quarantines Party eligibility contracts in master storage; a forged `authenticated_service_id` header cannot bypass the dedicated authenticated subscription. Party's Rabbit control queue likewise rejects local RegisterParty/RunSyntheticKyc commands before any tenant persistence: only authorized HTTP and the durable LOCAL KYC queue may initiate the onboarding workflow. This prevents another shared-vhost service forging human audit context and causing Party to emit a trusted eligibility fact.
+
+**Final verified acceptance:** Full solution build 0 warnings/errors; contracts 53/53; dedicated broker provenance focus 10/10; two consecutive cold full Aspire suites each 127/127 passed, zero failed/skipped (~1m57s / ~1m56s). Final podman ps -a, 18080/18085 listeners and CoreBanking/DCP process checks empty. No commits. E2 tasks ticked after verification; E2-S2 test locations honestly document reuse of existing CoreBanking.Tests shared Aspire HTTP harness rather than pretending Alba/new project. README onboarding curl, architecture and evidence updated. Initial test-probe casing/root-shape assumptions and remaining old raw account setup calls were corrected by Tester without weakening assertions.
+
+### 2026-10-20: E2 Party hosting and deterministic ownership fixtures
+**By:** Platform
+**By:** Platform
+**What:** Party uses fixed HTTP port 18085 (18084 stays browser-login), party-master plus party-demobank/party-harborcu databases, and its own party-service RabbitMQ identity. Aspire supplies the same provisioned-bank registry and waits for database, broker, Keycloak and CritterWatch readiness. RabbitMQ service credentials are Aspire secret parameters, generated definitions contain salted hashes, and shared-vhost local permissions retain the existing demo boundary. Backend owns consumer-side publisher checks and Party monitoring queue setup.
+**Why:** Follow the working Accounts/Finance topology without sharing persistence or broker identities. Backend requested GUID ownership fixtures matching Party contracts: customer1 maps to 11111111-1111-1111-1111-111111111111 and customer2 to 22222222-2222-2222-2222-222222222222; AppHost realm validation checks exact fixture alignment. Existing teller/customer-service roles already cover onboarding, so no role expansion or new OIDC service client is required. Parties are explicitly registered by tests, not silently seeded.
+
+**Verification:** AppHost and full solution builds passed with 0 warnings/errors. Focused tenant/realm tests passed 5/5. Live Podman smoke succeeded after Backend added the missing Party Development launch profile: all four service health endpoints 200, both realm imports, Party tenant/master schemas, party-service broker identity and active Party/Accounts eligibility/CritterWatch queue consumers. Synthetic teller registration returned 201 and projected Eligible/SYNTHETIC_APPROVED version 2 position 4. Runtime stopped cleanly; platform-e2-runtime-free marker published. Details in docs/validation/e2-party.md.
+
+#### 2026-10-20: Platform E2 runtime is free
+**By:** Platform
+**What:** Stopped the Platform-owned AppHost via Aspire after successful live smoke. Podman reports no running containers; no listeners on fixed ports 18080 or 18085. No process belonging to Brad or another agent was terminated. Tester/Backend may acquire the single runtime slot now.
+**Why:** Party and companion health endpoints returned 200, both realms imported, Party tenant/master schemas initialized, broker queues have consumers, and teller registration reached Eligible/SYNTHETIC_APPROVED. Initial missing Party Development launch profile was fixed by Backend and validated after a clean restart.
+
+### 2026-10-20: E2-S2 test repair and harness choice (consolidated)
+**By:** Tester
+**What:** Consolidated E2 test repair, test-harness choice, and final verification notes; the detailed records below retain their original scope and verification facts.
+**Why:** Keep the related E2-S2 testing outcomes together while preserving the distinct fixture fixes and the decision to use the existing Aspire HTTP harness.
+
+#### 2026-10-20: E2-S2 live-run failure follow-up
+**By:** Tester
+**What:** After Backend reported 6 reproducible failures, fixed all affected fixtures/assertions: tenant isolation and schema-reapplication account seeds now explicitly register and await an approved Party, broker tenant-isolation setup reuses IdentityProbe.OpenAsync (which onboards and awaits eligibility), and PartyOnboardingTests reads Marten AccountOpened data's `PartyId` case-insensitively while preserving the exact GUID assertion. The separate broker injection test for local RegisterParty is included as noted above.
+**Why:** Account opening now correctly rejects any request without same-tenant Party eligibility; old test setup must exercise that boundary, not bypass it. Marten serializes these event data keys with PascalCase; the test compares the same value without assuming wire casing.
+**Verification:** `git diff --check -- tests/CoreBanking.Tests` passed. Backend has ownership of build/next full cold runs; Tester did not execute an Aspire suite or rebuild during coordinated live validation.
+
+#### 2026-10-20: Final fix + E2-S2 harness choice (agreed with Backend)
+**By:** Tester
+**Fix:** `PartyOnboardingTests.OnlySameTenantEligiblePartyCanOpenAnAccount` now asserts `partyId` (case-insensitive) directly on the `data::text` AccountOpened payload root; exact eligible Party ID check retained. Test project builds 0 warnings / 0 errors.
+**Harness decision:** E2-S2 tests intentionally live in existing `tests/CoreBanking.Tests` using the shared Aspire fixture with real HTTP/Keycloak/RabbitMQ/Marten daemon — no `CoreBanking.Party.Tests` project and no Alba. Why: every E2-S2 behaviour (KYC → projection freshness, cross-context eligibility, broker provenance, tenant/role isolation) needs live infrastructure; an in-process Alba host would duplicate fixtures without adding coverage. Plan E2-S2 tasks should be annotated as "existing Aspire HTTP tests", not claimed as Alba/new project. No extra runtime harness needed.
+
+#### 2026-10-20: E2 verification complete
+Backend reports two consecutive cold full suites 127/127, provenance focus 10/10, contracts 53/53, solution build 0 warnings/errors. No further Tester edits needed.

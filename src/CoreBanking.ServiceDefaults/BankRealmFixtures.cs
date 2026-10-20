@@ -39,6 +39,17 @@ public static class BankRealmFixtures
                     throw new InvalidOperationException($"Realm role {role} has no usable fixture for {bank.TenantId}.");
             }
 
+            var (customerName, partyId) = bank.TenantId switch
+            {
+                BankTenantRegistry.DemoBank => ("customer1", "11111111-1111-1111-1111-111111111111"),
+                BankTenantRegistry.HarborCreditUnion => ("customer2", "22222222-2222-2222-2222-222222222222"),
+                _ => throw new InvalidOperationException($"No synthetic customer fixture for {bank.TenantId}.")
+            };
+            var customer = realm.GetProperty("users").EnumerateArray()
+                .Single(x => x.GetProperty("username").GetString() == customerName);
+            if (customer.GetProperty("attributes").GetProperty("party_id")[0].GetString() != partyId)
+                throw new InvalidOperationException($"Customer ownership fixture does not match synthetic Party id for {bank.TenantId}.");
+
             var browser = realm.GetProperty("clients").EnumerateArray()
                 .Single(x => x.GetProperty("clientId").GetString() == "core-banking-browser");
             if (!browser.GetProperty("publicClient").GetBoolean() ||

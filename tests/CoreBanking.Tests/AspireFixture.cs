@@ -15,6 +15,7 @@ public sealed class AspireFixture : IAsyncLifetime
     private DistributedApplication? _application;
 
     public HttpClient Accounts { get; private set; } = null!;
+    public HttpClient Party { get; private set; } = null!;
     public HttpClient Finance { get; private set; } = null!;
     public HttpClient Keycloak { get; private set; } = null!;
     public HttpClient CritterWatch { get; private set; } = null!;
@@ -26,10 +27,12 @@ public sealed class AspireFixture : IAsyncLifetime
         _application = await appHost.BuildAsync();
         await _application.StartAsync();
         Accounts = _application.CreateHttpClient("accounts-api");
+        Party = _application.CreateHttpClient("party-api");
         Finance = _application.CreateHttpClient("finance-service");
         Keycloak = _application.CreateHttpClient("keycloak");
         CritterWatch = _application.CreateHttpClient("critterwatch-console");
         await WaitForHttpAsync(Accounts, "/health");
+        await WaitForHttpAsync(Party, "/health");
         await WaitForHttpAsync(Finance, "/health");
         await WaitForHttpAsync(Keycloak, "/realms/demobank/.well-known/openid-configuration");
         await WaitForHttpAsync(CritterWatch, "/");
@@ -38,6 +41,7 @@ public sealed class AspireFixture : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         Accounts?.Dispose();
+        Party?.Dispose();
         Finance?.Dispose();
         Keycloak?.Dispose();
         CritterWatch?.Dispose();

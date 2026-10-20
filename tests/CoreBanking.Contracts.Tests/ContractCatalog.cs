@@ -23,6 +23,7 @@ public static class ContractCatalog
     [
         new object[] { "Party", "StartOnboardingV1", false },
         new object[] { "Party", "PartyEligibleV1", true },
+        new object[] { "Party", "PartyIneligibleV1", true },
         new object[] { "Products", "PublishProductVersionV1", false },
         new object[] { "Products", "ProductVersionPublishedV1", true },
         new object[] { "Accounts", "AccountOpened", true },

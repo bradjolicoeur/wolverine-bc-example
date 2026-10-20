@@ -1,4 +1,5 @@
 using Marten.Exceptions;
+using JasperFx.MultiTenancy;
 using CoreBanking.Accounts.Api.Features;
 using CoreBanking.Accounts.Api.Identity;
 using CoreBanking.Accounts.Api.Messaging;
@@ -30,6 +31,8 @@ builder.Host.UseWolverine(options =>
     options.ServiceName = "CoreBanking.Accounts.Api";
     options.EnableRelayOfUserName = true;
     options.Durability.Mode = DurabilityMode.Balanced;
+    options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
+    options.Policies.OnException<RejectedPartyEnvelopeException>().MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
@@ -44,6 +47,12 @@ builder.Host.UseWolverine(options =>
     rabbitMq.ConfigureSenders(senders => senders.UseInterop((runtime, endpoint) =>
         new RabbitMqServiceIdentityMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), brokerUserId)));
     options.ListenToRabbitQueue("accounts")
+        .UseInterop((runtime, endpoint) =>
+            new RabbitMqServiceIdentityMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), brokerUserId))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("accounts.party-eligibility")
+        .UseInterop((runtime, endpoint) =>
+            new PartyEligibilityEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
         .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<AccountOpened>()
         .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-opened"))

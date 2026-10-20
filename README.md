@@ -2,9 +2,10 @@
 
 A **synthetic-only** core banking example using .NET 10, Wolverine, Marten,
 RabbitMQ, Keycloak, CritterWatch and Aspire. No real customers, funds, vendor
-connections, or regulatory/compliance guarantees. This first slice supplies the
-end-to-end account-opening path: authorized Accounts HTTP, an actor-attributed
-Marten stream, durable RabbitMQ delivery and one balanced Finance journal.
+connections, or regulatory/compliance guarantees. The implemented slices cover
+synthetic Party registration/KYC, tenant-local account eligibility, authorized
+Accounts HTTP, actor-attributed Marten streams, durable RabbitMQ delivery and one
+balanced Finance journal.
 
 ## Prerequisites and run
 
@@ -38,8 +39,15 @@ login link; keep the access token private.
 | Accounts authenticated ping | `http://localhost:18081/ping` |
 | Accounts health | `http://localhost:18081/health` |
 | Finance health | `http://localhost:18082/health` |
+| Party health | `http://localhost:18085/health` |
 | CritterWatch | `http://localhost:18083` |
 | RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
+
+Party uses its own `party-master` Wolverine coordination database and isolated
+`party-demobank` / `party-harborcu` tenant databases. Aspire creates these before
+starting Party, waits for Keycloak/RabbitMQ/CritterWatch, and supplies the same
+explicit two-bank registry as Accounts and Finance. Port `18084` remains reserved
+for the browser-login helper; Party uses `18085`.
 
 ### Local-only identities
 
@@ -91,9 +99,10 @@ modules, stops after successful validation, and never logs tokens or callback co
 The issuer stays `http://localhost:18080/realms/<realm>` for browser and host-run APIs;
 container-internal resource names are not public issuers.
 
-RabbitMQ uses distinct `accounts-service`, `finance-service`, and `critterwatch`
-connections, with secrets supplied by Aspire parameters (`rabbitmq-accounts-password`,
-`rabbitmq-finance-password`, `rabbitmq-critterwatch-password`). RabbitMQ validates
+RabbitMQ uses distinct `accounts-service`, `finance-service`, `party-service`, and
+`critterwatch` connections, with secrets supplied by Aspire parameters
+(`rabbitmq-accounts-password`, `rabbitmq-finance-password`,
+`rabbitmq-party-password`, `rabbitmq-critterwatch-password`). RabbitMQ validates
 the native AMQP `user_id` against the connection user; consumers require the trusted
 producer before tenant inbox persistence. This is not an unsigned actor header and
 no expiring bearer credential is added to durable messages. Local service users have
@@ -128,6 +137,58 @@ curl --fail --silent --show-error \
 Password grant is solely a disposable command-line demonstration, not a
 recommended production login flow. Never put bearer tokens in messages or logs.
 
+## Synthetic Party onboarding demo (non-production)
+
+Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
+only names beginning `SYNTHETIC ` and documents beginning `DEMO-`; do not send real
+PII or identity evidence. `DEMO-APPROVE-…` deterministically approves; any other
+valid demo document rejects. This is a fixture, **not a KYC provider or compliance
+implementation**. Teller/customer-service can register and run KYC; auditor can
+only read status. All operations are issuer/tenant-scoped; customers and ops
+cannot access onboarding, and cross-bank routes return **403**.
+
+Using a Demo Bank teller token in `TOKEN` from the login example above:
+
+```sh
+curl --fail --silent --show-error -X POST \
+  http://localhost:18085/api/tenants/demobank/parties \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"partyId":"11111111-1111-1111-1111-111111111111","syntheticName":"SYNTHETIC APPROVE customer1","syntheticDocument":"DEMO-APPROVE-001"}'
+# 201 {partyId,onboardingCaseId}; duplicate party id -> 409.
+
+curl --fail --silent --show-error \
+  -H "Authorization: Bearer $TOKEN" \
+  http://localhost:18085/api/tenants/demobank/parties/11111111-1111-1111-1111-111111111111/onboarding
+# Poll until state=Eligible; async projection can briefly return Pending or 404.
+# lastUpdatedVersion / lastUpdatedPosition expose projection freshness.
+
+curl --fail --silent --show-error -X POST \
+  http://localhost:18081/api/tenants/demobank/accounts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-customer1-deposit' \
+  -d '{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111"}'
+# PartyEligible propagation is asynchronous; retry a 400 after eligibility arrives.
+```
+
+Registration also accepts `Idempotency-Key` with the same printable-ASCII length
+rules as Accounts: the same key/body returns the original **201**, while reuse
+with a different body returns **409**; only hashes are persisted.
+
+`POST /api/tenants/{tenantId}/parties/{partyId}/kyc` returns **202** for an existing
+party (**404** if absent); repeating screening is a no-op after its final decision.
+To demonstrate rejection, register a different GUID with `DEMO-REJECT-001`:
+status becomes `Ineligible` / `SYNTHETIC_REJECTED`, and account opening remains
+**400**. Party and OnboardingCase are separate event streams committed together;
+screening uses Wolverine aggregate workflow and durable local messaging. The
+`OnboardingStatus` projection runs asynchronously through Marten's daemon for
+both tenant databases. `PartyEligibleV1` / `PartyIneligibleV1` go through Party's
+transactional outbox and Accounts' authenticated durable inbox, with no synthetic
+name, document, or evidence in the integration payload. Only the eligibility
+read model authorizes account opening, never request fields or customer claims.
+Customer fixture claims align with explicit GUIDs above (`customer1`) and
+`22222222-2222-2222-2222-222222222222` (`customer2`); registration is explicit,
+not a production seed process. See [E2 API surface](docs/validation/e2-party.md).
+
 ## Synthetic account-to-journal demo
 
 Accounts and Finance HTTP routes require a named-bank JWT and the least-privilege
@@ -149,7 +210,7 @@ policy; none of the bank roles grants platform-level access by default.
 
 | Method and route | Authorization | Request / response |
 | --- | --- | --- |
-| `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"demobank-customer-1"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is optional and stored on the account |
+| `POST /api/accounts` or `POST /api/tenants/{tenantId}/accounts` | `teller` in that bank | `{"openingAmount":125.50,"currency":"USD","partyId":"11111111-1111-1111-1111-111111111111"}` → **201** `{"id":"<uuid>"}` with `Location`; `partyId` is required, must have a Party-approved eligibility fact in this tenant, and is stored on the account |
 | `GET /api/accounts/{id}` or `GET /api/tenants/{tenantId}/accounts/{id}` | `customer` owning the account, or `teller`, `customer-service`, `auditor`, `ops` in that bank | **200** account summary; customer non-owner and absent account return **404**; explicit route-tenant mismatch is **403** |
 | `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | `ops`, Development only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
 | `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
@@ -162,9 +223,9 @@ header grants ownership. Unscoped account lookup never searches another bank.
 `GET /ping` accepts any authenticated configured bank identity and reports its
 canonical tenant.
 
-Account opening keeps the existing defaults (`{}` is zero USD); negative
-amounts, more than two decimal places, unsupported currency, and invalid `partyId`
-return **400**. Both POST routes accept an optional `Idempotency-Key` header
+Account opening defaults the amount to zero USD, but always requires an eligible
+`partyId`. Negative amounts, more than two decimal places, unsupported currency,
+and missing, unknown, rejected or foreign-tenant `partyId` return **400** with no account. Both POST routes accept an optional `Idempotency-Key` header
 (1–128 printable ASCII characters). Keys are scoped to the validated tenant. A
 repeat with the same semantic body returns the original **201** response and
 `Location`; a different body with the same key returns **409**. Invalid keys return

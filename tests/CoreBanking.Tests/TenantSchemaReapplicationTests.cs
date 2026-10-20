@@ -47,9 +47,14 @@ public sealed class TenantSchemaReapplicationTests(AspireFixture fixture)
     {
         var token = await DemoIdentity.Load(tenant).GetAccessTokenAsync(fixture.Keycloak,
             tenant == "harborcu" ? "teller2" : "teller1");
+        var partyId = Guid.NewGuid();
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync(tenant, token, partyId);
+        await parties.WaitForAccountEligibilityAsync(tenant, partyId, eligible: true);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(new { openingAmount = 19m, currency = "USD" })
+            Content = JsonContent.Create(PartyProbe.AddPartyId(
+                new { openingAmount = 19m, currency = "USD" }, partyId))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var opened = await fixture.Accounts.SendAsync(request, TestContext.Current.CancellationToken);

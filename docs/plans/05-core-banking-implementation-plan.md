@@ -235,11 +235,11 @@ Acceptance criteria:
 - Only `PartyEligible` can authorize an account opening; rejection leaves no account.
 
 Tasks:
-- [ ] Create `src/CoreBanking.Party.Api` with Wolverine.Http, Wolverine, Marten and service-specific tenant database config.
-- [ ] Add `Party`, `OnboardingCase` aggregates and event types under `Domain/`; add `RegisterParty` and `RunSyntheticKyc` handlers with aggregate workflow where appropriate.
-- [ ] Add `POST /tenants/{tenantId}/parties` and status GET endpoint; map via `MapWolverineEndpoints()`.
-- [ ] Publish versioned `PartyEligible` / `PartyIneligible` from local transaction outbox; exclude PII/evidence details.
-- [ ] Add fake KYC rules and deterministic fixtures under `CoreBanking.DemoFixtures`; mark non-production clearly.
+- [x] Create `src/CoreBanking.Party.Api` with Wolverine.Http, Wolverine, Marten and service-specific tenant database config.
+- [x] Add `Party`, `OnboardingCase` aggregates and event types under `Domain/`; add `RegisterParty` and `RunSyntheticKyc` handlers with aggregate workflow where appropriate.
+- [x] Add `POST /tenants/{tenantId}/parties` and status GET endpoint; map via `MapWolverineEndpoints()`.
+- [x] Publish versioned `PartyEligible` / `PartyIneligible` from local transaction outbox; exclude PII/evidence details.
+- [x] Add fake KYC rules and deterministic fixtures under `CoreBanking.DemoFixtures`; mark non-production clearly.
 
 **E2-S2 — Tenant-safe onboarding status.** *As a bank operator, I want to retrieve the party's onboarding history so that I can explain account eligibility decisions.* **Owner:** Tester · **Size:** S
 
@@ -248,9 +248,11 @@ Acceptance criteria:
 - Given the same party id under another tenant, no information is exposed.
 
 Tasks:
-- [ ] Add `OnboardingStatus` projection/read model in `Party.Api/Persistence/Projections.cs`, register `ProjectionLifecycle.Async`, and configure `AddAsyncDaemon()` in Party.
-- [ ] Add tenant isolation and projection freshness tests in `CoreBanking.Party.Tests`.
-- [ ] Add Alba HTTP tests for status/authorization behavior after endpoint API version is pinned.
+- [x] Add `OnboardingStatus` projection/read model in `Party.Api/Persistence/Projections.cs`, register `ProjectionLifecycle.Async`, and configure `AddAsyncDaemon()` in Party.
+- [x] Add tenant isolation and projection freshness tests in `CoreBanking.Tests/PartyOnboardingTests.cs` (reuse the existing shared Aspire runtime fixture).
+- [x] Add real HTTP tests for status/authorization behavior after endpoint API version is pinned (existing Aspire fixture rather than a separate Alba harness).
+
+**Validation:** Wolverine 6.51.1 / Marten 9.50.3 APIs compiled; build 0 warnings/errors; contracts 53/53. Two consecutive cold full Aspire suites each passed 127/127, failed/skipped 0. Podman `ps -a` and service/DCP process checks empty afterward. Tests retain strict no-write/ownership/tenant/provenance assertions. See `docs/validation/e2-party.md`.
 
 ### E3 — Product Catalog and immutable versions
 

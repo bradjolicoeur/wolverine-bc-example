@@ -22,6 +22,7 @@ public static class OpenTenantAccountEndpoint
     {
         var outcome = await OpenAccountCommand.Execute(
             new OpenAccountRequest(request.OpeningAmount, request.Currency, request.PartyId), http, session, messages);
+        if (outcome.IneligibleParty) return (Results.BadRequest(new { error = "An eligible onboarded party is required to open an account." }), null);
         if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
         if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
         return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenTenantAccountResponse(outcome.AccountId)), outcome.Stream);

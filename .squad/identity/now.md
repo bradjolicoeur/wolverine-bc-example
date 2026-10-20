@@ -1,3 +1,3 @@
 # Now
 
-Contract ownership refactor done; next E2 (Party & onboarding) / E3.
+E2 done; next E3 (Product Catalog and immutable versions).

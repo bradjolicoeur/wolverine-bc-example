@@ -204,3 +204,51 @@ includes two additional `FinanceInvariantTests` mutation regressions requiring
 trusted actor kind and authenticated service context. Backend confirmed empty
 Podman resources and released ports after validation. Tester did not run AppHost
 or the suites.
+
+## E2 Party onboarding coverage (written and compiled; live suite owned by Platform/Backend)
+
+The checkboxes below mean the test is written and compiled, not that Tester ran the
+Aspire suite. Platform/Backend own its live execution and cleanup.
+
+Party registration, KYC, async status projection, broker publication, tenant
+isolation, and account eligibility are covered in the existing serialized
+`CoreBanking.Tests` Aspire suite. No separate `CoreBanking.Party.Tests` or Alba
+project was added: these acceptance cases require real Keycloak roles, Party and
+Accounts Marten databases/daemon, RabbitMQ delivery, and cross-context account
+opening. Reusing Aspire proves that full boundary without duplicating a test-host
+replacement seam or starting a second application runtime. A pure fixture test
+runs in the same project without starting Aspire.
+
+- [x] `PartyOnboardingTests.RegistrationProjectsDeterministicDecisionAndPublishesNoSyntheticEvidence`
+  covers approved/rejected decisions in both tenants, decision reason codes,
+  projected version/position, Party event history, actual Rabbit publication, and
+  absence of synthetic names/documents/evidence from the integration payload.
+- [x] `PartyOnboardingTests.PartyEndpointsEnforceTenantRoleMatrixAndAuditorReadOnly`
+  exercises register/read/KYC role permissions for teller, customer-service,
+  auditor, customer, and ops.
+- [x] `PartyOnboardingTests.SamePartyIdInOtherTenantIsNotVisibleAndCrossBankRoutesAreDenied`
+  verifies bank-scoped 404 and cross-bank 403 without persisted changes.
+- [x] `PartyOnboardingTests.OnlySameTenantEligiblePartyCanOpenAnAccount` rejects a
+  missing, unknown, ineligible, or foreign-tenant party with unchanged Accounts
+  and Finance storage, then opens successfully after eligibility propagation.
+- [x] `PartyOnboardingTests.PartyRegistrationIdempotencyReplaysSameBodyAndRejectsChangedOrInvalidKeys`
+  checks same-key replay, changed-body conflict, invalid-key rejection, and one
+  Party stream.
+- [x] `PartyBrokerProvenanceTests.InvalidPartyEligibilityBrokerContextIsQuarantinedWithoutBusinessWrites`
+  sends invalid publisher, spoofed service identity, mismatched/unknown tenant,
+  issuer, actor, and bearer-header variants to both the dedicated eligibility
+  queue and the default Accounts queue; exact IDs must reach poison storage with
+  no eligibility, account, or Finance business writes.
+- [x] `PartyBrokerProvenanceTests.BrokerCannotInjectLocalRegisterPartyCommandIntoPartyControlQueue`
+  injects a forged local register command as the Accounts Rabbit principal,
+  requires its exact ID in Party master dead letters, and verifies no Party stream
+  is created.
+- [x] `PartyOnboardingTests.CustomerTokenPartyClaimMatchesSyntheticPartyFixture` and
+  `PartyRealmFixtureTests.RealmFixturesValidateAndCustomerClaimsUseTheDeterministicPartyIds`
+  verify both token claims and committed realm fixtures match the two explicit
+  synthetic party IDs; no parties are pre-seeded.
+
+`PartyProbe` polls the projection state and Accounts eligibility document with
+bounded, cancellation-aware waits; it does not use sleeps as pass/fail assertions.
+The shared account-open helpers now register and await an approved synthetic
+party first, preserving existing account, idempotency, audit, and journal checks.

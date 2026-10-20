@@ -15,9 +15,14 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
     {
         var identity = DemoIdentity.Load();
         var token = await identity.GetAccessTokenAsync(fixture.Keycloak, "teller1");
+        var partyId = Guid.NewGuid();
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync("demobank", token, partyId);
+        await parties.WaitForAccountEligibilityAsync("demobank", partyId, eligible: true);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(new { openingAmount = 100.00m, currency = "USD" })
+            Content = JsonContent.Create(PartyProbe.AddPartyId(
+                new { openingAmount = 100.00m, currency = "USD" }, partyId))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -117,6 +122,10 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
     {
         var identity = DemoIdentity.Load();
         var token = await identity.GetAccessTokenAsync(fixture.Keycloak, "teller1");
+        var partyId = Guid.NewGuid();
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync("demobank", token, partyId);
+        await parties.WaitForAccountEligibilityAsync("demobank", partyId, eligible: true);
         var connectionString = await fixture.GetConnectionStringAsync("accounts-demobank")
             ?? throw new InvalidOperationException("Missing Accounts tenant connection string.");
         await using var connection = new NpgsqlConnection(connectionString);
@@ -126,7 +135,8 @@ public sealed class AccountWalkingSkeletonTests(AspireFixture fixture)
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(new { openingAmount = (decimal)amount, currency })
+            Content = JsonContent.Create(PartyProbe.AddPartyId(
+                new { openingAmount = (decimal)amount, currency }, partyId))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await fixture.Accounts.SendAsync(request, TestContext.Current.CancellationToken);

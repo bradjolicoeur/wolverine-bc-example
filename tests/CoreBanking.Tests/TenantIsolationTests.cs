@@ -19,8 +19,13 @@ public sealed class TenantIsolationTests(AspireFixture fixture)
     {
         var token = await DemoIdentity.Load(owner).GetAccessTokenAsync(fixture.Keycloak, Teller(owner));
         var otherToken = await DemoIdentity.Load(other).GetAccessTokenAsync(fixture.Keycloak, Teller(other));
+        var partyId = Guid.NewGuid();
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync(owner, token, partyId);
+        await parties.WaitForAccountEligibilityAsync(owner, partyId, eligible: true);
         using var open = Authorized(HttpMethod.Post, "/api/accounts", token);
-        open.Content = JsonContent.Create(new { openingAmount = 123.45m, currency = "USD" });
+        open.Content = JsonContent.Create(PartyProbe.AddPartyId(
+            new { openingAmount = 123.45m, currency = "USD" }, partyId));
         using var opened = await fixture.Accounts.SendAsync(open, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, opened.StatusCode);
         using var result = await opened.Content.ReadFromJsonAsync<JsonDocument>(TestContext.Current.CancellationToken);

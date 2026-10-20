@@ -8,7 +8,8 @@ namespace CoreBanking.Tests;
 internal static class BrokerPublisher
 {
     public static async Task<Guid> PublishAsync(AspireFixture fixture, JsonObject captured,
-        string connectionResource = "rabbitmq-accounts", string? userId = "accounts-service")
+        string connectionResource = "rabbitmq-accounts", string? userId = "accounts-service",
+        string routingKey = "finance.account-opened", string? messageType = null, string? payload = null)
     {
         var connectionString = await fixture.GetConnectionStringAsync(connectionResource)
             ?? throw new InvalidOperationException($"Missing broker test resource {connectionResource}.");
@@ -22,7 +23,7 @@ internal static class BrokerPublisher
         {
             MessageId = id.ToString(),
             CorrelationId = source["correlation_id"]?.GetValue<string>(),
-            Type = source["type"]?.GetValue<string>(),
+            Type = messageType ?? source["type"]?.GetValue<string>(),
             ContentType = source["content_type"]?.GetValue<string>(),
             ContentEncoding = source["content_encoding"]?.GetValue<string>(),
             AppId = source["app_id"]?.GetValue<string>(),
@@ -34,8 +35,8 @@ internal static class BrokerPublisher
             Persistent = true,
             Headers = source["headers"]!.AsObject().ToDictionary(pair => pair.Key, pair => HeaderValue(pair.Value))
         };
-        await channel.BasicPublishAsync(exchange: "", routingKey: "finance.account-opened", mandatory: true,
-            basicProperties: properties, body: Encoding.UTF8.GetBytes(captured["payload"]!.GetValue<string>()),
+        await channel.BasicPublishAsync(exchange: "", routingKey: routingKey, mandatory: true,
+            basicProperties: properties, body: Encoding.UTF8.GetBytes(payload ?? captured["payload"]!.GetValue<string>()),
             cancellationToken: TestCancellation);
         return id;
     }

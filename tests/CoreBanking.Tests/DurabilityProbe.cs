@@ -13,6 +13,7 @@ namespace CoreBanking.Tests;
 internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
 {
     private HttpClient? _management;
+    private readonly Dictionary<string, Guid> _partyIds = new(StringComparer.Ordinal);
     private readonly string _queue = $"test-e7-capture-{Guid.NewGuid():N}";
     private string QueueUrl => $"/api/queues/%2F/{_queue}";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -52,9 +53,22 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
     public async Task<(HttpStatusCode Status, string Body, Guid? Id)> OpenAsync(
         string token, string? key, decimal amount = 23m, bool forgedAudit = false)
     {
+        using var claims = IdentityProbe.Claims(token);
+        var tenant = claims.RootElement.GetProperty("tenant_id").GetString()
+            ?? throw new InvalidOperationException("Authenticated token has no tenant_id claim.");
+        var partyKey = $"{tenant}:{key ?? "<single-open>"}";
+        if (!_partyIds.TryGetValue(partyKey, out var partyId))
+        {
+            partyId = Guid.NewGuid();
+            _partyIds.Add(partyKey, partyId);
+        }
+        var parties = new PartyProbe(fixture);
+        await parties.EnsureEligibleAsync(tenant, token, partyId);
+        await parties.WaitForAccountEligibilityAsync(tenant, partyId, eligible: true);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
         {
-            Content = JsonContent.Create(new { openingAmount = amount, currency = "USD" })
+            Content = JsonContent.Create(PartyProbe.AddPartyId(
+                new { openingAmount = amount, currency = "USD" }, partyId))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);

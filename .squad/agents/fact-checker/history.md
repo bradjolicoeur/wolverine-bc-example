@@ -30,3 +30,5 @@ Initial setup complete.
 📌 Team update (2026-10-19T18:05:00-04:00): E7 added versioned CoreBanking.Contracts.V1 contracts while preserving the root AccountOpened wire shape; architecture messaging docs and five contract tests are in place. Coordinator verification: zero-warning build, contract tests 5/5, and two cold runs 55/55.
 
 📌 Team update (2026-10-20T10:40:00-04:00): Accepted contract-ownership directive: use per-BC contracts assemblies; events belong to their publishing context and commands to their consuming/handling context. This supersedes the shared CoreBanking.Contracts ownership convention. E11 is done; this refactor is next. — decided by Brad Jolicoeur
+
+📌 Team update (2026-10-20T12:15:00-04:00): E2 is complete: Party onboarding and synthetic KYC, async eligibility projection, Accounts fail-closed opening, tenant/provenance protections, and deterministic Aspire fixtures are verified. Acceptance: build 0 warnings/errors, contracts 53/53, two cold runs 127/127. Next: E3 (Product Catalog and immutable versions).
