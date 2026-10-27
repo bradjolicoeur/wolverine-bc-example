@@ -102,6 +102,15 @@ var accruals = builder.AddProject<Projects.CoreBanking_Accruals_Service>("accrua
     .WithReference(keycloak)
     .WaitFor(accrualsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
 
+var licenseEnvironment = CoreBanking.AppHost.CritterWatchLicenseKeyPropagation.GetEnvironmentOverride(builder.Configuration);
+if (licenseEnvironment is { } licenseOverride)
+{
+    foreach (var project in builder.Resources.OfType<Aspire.Hosting.ApplicationModel.ProjectResource>().ToList())
+    {
+        builder.CreateResourceBuilder(project).WithEnvironment(licenseOverride.Key, licenseOverride.Value);
+    }
+}
+
 foreach (var database in accountsDatabases) accounts.WithReference(database).WaitFor(database);
 foreach (var database in financeDatabases) finance.WithReference(database).WaitFor(database);
 foreach (var database in partyDatabases) party.WithReference(database).WaitFor(database);

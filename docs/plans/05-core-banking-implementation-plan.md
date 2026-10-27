@@ -450,14 +450,17 @@ Tasks:
 Acceptance criteria:
 - Console is a separate project and separate Postgres database, connected to shared Rabbit control queue; each service has its unique queue URI and `ServiceName`.
 - Event store explorer is enabled only for intended services and test data is synthetic.
-- Read-only monitoring works without a commercial key; key is not committed and only licenses operator actions.
+- Read-only monitoring works without a commercial key; optional key propagation is tested, while licensed operator actions remain unverified.
 
 Tasks:
-- [ ] Verify exact package references against Fleet.RabbitMq sample: `Wolverine.CritterWatch` 1.0.1 for services; `CritterWatch` + `WolverineFx.RabbitMQ` for console.
-- [ ] Configure `AddCritterWatchMonitoring(consoleQueueUri, serviceQueueUri).EnableEventStoreExplorer = true` per service, following Fleet.RabbitMq; verify package compatibility at the pinned version.
-- [ ] Configure console `builder.AddCritterWatch(...)` and `app.UseCritterWatch()` with its dedicated Marten DB/control queue.
-- [ ] Add `AddPostgres()`, `AddDatabase()`, `AddRabbitMQ()`, `WithReference()` and `WaitFor()` to `CoreBanking.AppHost`; explicitly map tenant registry/master connections because Aspire does not configure Marten mappings.
-- [ ] Validate optional `JASPERFX__LICENSEKEY` propagation without storing it in source, docs examples, or checked-in Aspire config.
+- [x] Verify direct and resolved package references against the pinned Fleet.RabbitMq sample; align CritterWatch's transitive Wolverine packages with this solution's pinned Wolverine line.
+- [x] Verify all five `AddCritterWatchMonitoring(consoleQueueUri, serviceQueueUri)` registrations, distinct service/control identities, shared telemetry queue, native-DLX policy, and intended synthetic-only event explorer opt-in.
+- [x] Configure console `builder.AddCritterWatch(...)` and `app.UseCritterWatch()` with its dedicated Marten DB/control queue; initialize and verify the console's event-store schema.
+- [x] Verify `AddPostgres()`, `AddDatabase()`, `AddRabbitMQ()`, `WithReference()` and `WaitFor()` in `CoreBanking.AppHost`, including explicit tenant/master connection mappings.
+- [x] Validate optional `JASPERFX__LICENSEKEY` propagation from normalized `JasperFx:LicenseKey` config without committing, logging, or storing a real key.
+- [x] Add a targeted keyless Aspire regression test for persisted service telemetry, control-queue identities, the live shared-queue consumer, no native DLX, and the dedicated console event store.
+
+Runtime observations and package comparison: [E8 CritterWatch validation](../validation/e8-critterwatch.md). This verifies read-only monitoring, not licensed operator actions or service-side event payload access.
 
 **E8-S2 — Demonstrate operations/failure recovery.** *As a demo presenter, I want a repeatable outage and replay scenario so that the monitoring story is observable.* **Owner:** Docs · **Size:** S
 

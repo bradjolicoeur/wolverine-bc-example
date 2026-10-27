@@ -17,8 +17,10 @@
     <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.51.1" />
     <PackageVersion Include="WolverineFx" Version="6.51.1" />
     <PackageVersion Include="WolverineFx.Http" Version="6.51.1" />
+    <PackageVersion Include="WolverineFx.Http.Marten" Version="6.51.1" />
     <PackageVersion Include="WolverineFx.Marten" Version="6.51.1" />
     <PackageVersion Include="WolverineFx.RabbitMQ" Version="6.51.1" />
+    <PackageVersion Include="WolverineFx.SignalR" Version="6.51.1" />
     <PackageVersion Include="Marten" Version="9.50.3" />
     <PackageVersion Include="CritterWatch" Version="1.0.1" />
     <PackageVersion Include="Wolverine.CritterWatch" Version="1.0.1" />

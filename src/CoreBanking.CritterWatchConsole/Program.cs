@@ -1,3 +1,4 @@
+using JasperFx.Resources;
 using CritterWatch.Services.Hosting;
 using Wolverine.RabbitMQ;
 
@@ -11,9 +12,11 @@ var rabbit = builder.Configuration.GetConnectionString("rabbitmq")
 builder.AddCritterWatch(connection, configureWolverine: options =>
 {
     options.UseRabbitMq(new Uri(rabbit)).DisableDeadLetterQueueing().AutoProvision();
-    options.ListenToRabbitQueue("critterwatch")
-        .ListenOnlyAtLeader().ProcessInParallelWithNativeAcks();
+    // Cluster partitioning is off here, so do not gate the sole telemetry listener on leadership.
+    options.ListenToRabbitQueue("critterwatch").ProcessInParallelWithNativeAcks();
 }, enableClusterPartitioning: false);
+
+builder.Services.AddResourceSetupOnStartup();
 
 var app = builder.Build();
 app.UseCritterWatch();
