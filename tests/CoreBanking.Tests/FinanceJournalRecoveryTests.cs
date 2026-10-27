@@ -1,0 +1,343 @@
+using System.Text.Json;
+using CoreBanking.Finance.Service;
+using CoreBanking.Finance.Service.Persistence;
+using CoreBanking.ServiceDefaults;
+using JasperFx.Events;
+using JasperFx.Events.Daemon;
+using JasperFx.Resources;
+using Marten;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Wolverine;
+using Wolverine.Marten;
+using Wolverine.Persistence.Durability;
+using Xunit;
+
+namespace CoreBanking.Tests;
+
+[Collection(AspireCollection.Name)]
+public sealed class FinanceJournalRecoveryTests(AspireFixture fixture)
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task PostingPipelineRejectsAnUnbalancedJournalWithoutPersistingAnySideEffects()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture);
+        var sourceId = Guid.NewGuid();
+        var accepted = Journal(sourceId, 100m, -100m);
+        await harness.Bus.InvokeAsync(
+            new JournalPostingProbe("demobank", accepted), new DeliveryOptions { TenantId = "demobank" }, Cancellation);
+
+        var invalidId = Guid.NewGuid();
+        var invalid = Journal(invalidId, 100m, -99m);
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Bus.InvokeAsync(
+                new JournalPostingProbe("demobank", invalid), new DeliveryOptions { TenantId = "demobank" }, Cancellation));
+        Assert.Contains("balanced to zero", exception.Message, StringComparison.Ordinal);
+
+        await harness.WaitForFreshTrialBalanceAsync("demobank");
+        var acceptedEvents = await harness.JournalEventsForAsync("demobank", sourceId);
+        var rejectedEvents = await harness.JournalEventsForAsync("demobank", invalidId);
+        Assert.Single(acceptedEvents);
+        Assert.Empty(rejectedEvents);
+        Assert.Equal(sourceId, acceptedEvents.Single().Data.SourceEventId);
+
+        var balance = await harness.LoadTrialBalanceAsync("demobank");
+        Assert.Equal(100m, balance.Balances["USD"]["synthetic-cash"]);
+        Assert.Equal(-100m, balance.Balances["USD"]["deposit-liability"]);
+        Assert.Equal(acceptedEvents.Single().Sequence, balance.ProjectionPosition);
+        Assert.Null(await harness.LoadStatementAsync("demobank", invalidId));
+    }
+
+    [Fact]
+    public async Task RebuildingFinanceProjectionsRecoversEachTenantFromImmutableEvents()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture);
+        var demoSourceId = Guid.NewGuid();
+        var harborSourceId = Guid.NewGuid();
+        await harness.Bus.InvokeAsync(
+            new JournalPostingProbe("demobank", Journal(demoSourceId, 125m, -125m)),
+            new DeliveryOptions { TenantId = "demobank" }, Cancellation);
+        await harness.Bus.InvokeAsync(
+            new JournalPostingProbe("harborcu", Journal(harborSourceId, 75m, -75m, "CAD")),
+            new DeliveryOptions { TenantId = "harborcu" }, Cancellation);
+
+        var demoStatementId = Guid.NewGuid();
+        var harborStatementId = Guid.NewGuid();
+        var demoRevision = Revision("demobank", demoStatementId, demoSourceId, 125m);
+        var harborRevision = Revision("harborcu", harborStatementId, harborSourceId, 75m, "CAD");
+        await harness.AppendStatementAsync("demobank", demoStatementId, demoRevision,
+            demoRevision with { Revision = 2, ReplacesRevision = 1, CorrectionReason = "recovered revision" });
+        await harness.AppendStatementAsync("harborcu", harborStatementId, harborRevision,
+            harborRevision with { Revision = 2, ReplacesRevision = 1, CorrectionReason = "recovered revision" });
+
+        await harness.WaitForFreshTrialBalanceAsync("demobank");
+        await harness.WaitForFreshTrialBalanceAsync("harborcu");
+        var before = new Dictionary<string, ProjectionSnapshot>(StringComparer.Ordinal)
+        {
+            ["demobank"] = await harness.SnapshotAsync("demobank", demoStatementId, demoSourceId),
+            ["harborcu"] = await harness.SnapshotAsync("harborcu", harborStatementId, harborSourceId)
+        };
+        AssertSnapshot(before["demobank"], "demobank", "USD", 125m, demoSourceId, demoRevision);
+        AssertSnapshot(before["harborcu"], "harborcu", "CAD", 75m, harborSourceId, harborRevision);
+
+        foreach (var tenant in new[] { "demobank", "harborcu" })
+        {
+            await harness.RebuildProjectionAsync(tenant, nameof(TrialBalanceReadModel));
+            await harness.RebuildProjectionAsync(tenant, nameof(StatementReadModel));
+        }
+
+        var demoAfter = await harness.SnapshotAsync("demobank", demoStatementId, demoSourceId);
+        var harborAfter = await harness.SnapshotAsync("harborcu", harborStatementId, harborSourceId);
+        AssertSnapshot(demoAfter, "demobank", "USD", 125m, demoSourceId, demoRevision);
+        AssertSnapshot(harborAfter, "harborcu", "CAD", 75m, harborSourceId, harborRevision);
+        Assert.Equal(before["demobank"].TrialBalance.Balances, demoAfter.TrialBalance.Balances);
+        Assert.Equal(JsonSerializer.Serialize(before["demobank"].Statement.Revisions),
+            JsonSerializer.Serialize(demoAfter.Statement.Revisions));
+        Assert.Equal(before["demobank"].TrialBalance.ProjectionPosition, demoAfter.TrialBalance.ProjectionPosition);
+        Assert.Equal(before["demobank"].Statement.ProjectionPosition, demoAfter.Statement.ProjectionPosition);
+        Assert.Equal(before["harborcu"].TrialBalance.Balances, harborAfter.TrialBalance.Balances);
+        Assert.Equal(JsonSerializer.Serialize(before["harborcu"].Statement.Revisions),
+            JsonSerializer.Serialize(harborAfter.Statement.Revisions));
+        Assert.Equal(before["harborcu"].TrialBalance.ProjectionPosition, harborAfter.TrialBalance.ProjectionPosition);
+        Assert.Equal(before["harborcu"].Statement.ProjectionPosition, harborAfter.Statement.ProjectionPosition);
+        Assert.Equal(demoSourceId,
+            Assert.Single(await harness.JournalEventsForAsync("demobank", demoSourceId)).Data.SourceEventId);
+        Assert.Equal(harborSourceId,
+            Assert.Single(await harness.JournalEventsForAsync("harborcu", harborSourceId)).Data.SourceEventId);
+        Assert.Equal(2, (await harness.StreamEventsForAsync("demobank", demoStatementId)).Length);
+        Assert.Equal(2, (await harness.StreamEventsForAsync("harborcu", harborStatementId)).Length);
+
+        var demoBalance = await harness.LoadTrialBalanceAsync("demobank");
+        var harborBalance = await harness.LoadTrialBalanceAsync("harborcu");
+        Assert.Equal(new[] { "USD" }, demoBalance.Balances.Keys);
+        Assert.Equal(new[] { "CAD" }, harborBalance.Balances.Keys);
+        await harness.AssertProjectionWatermarksAsync("demobank", demoBalance, demoAfter.Statement);
+        await harness.AssertProjectionWatermarksAsync("harborcu", harborBalance, harborAfter.Statement);
+    }
+
+    private static GLJournalPosted Journal(Guid sourceId, decimal cash, decimal liability, string currency = "USD") =>
+        new(sourceId, currency,
+            [new GLJournalLine("synthetic-cash", cash), new GLJournalLine("deposit-liability", liability)],
+            DateTimeOffset.UtcNow, SourceEventId: sourceId);
+
+    private static StatementRevisionIssuedEvent Revision(
+        string tenant, Guid statementId, Guid sourceId, decimal amount, string currency = "USD") =>
+        new(tenant, statementId, Guid.NewGuid(), Guid.NewGuid(), 1, currency,
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31), 1, null, null,
+            DateTimeOffset.UtcNow, 2, 2,
+            [new StatementJournalLine(sourceId, sourceId, new DateOnly(2026, 1, 31),
+                currency, "synthetic-cash", amount)]);
+
+    private static void AssertSnapshot(
+        ProjectionSnapshot snapshot, string tenant, string currency, decimal amount,
+        Guid sourceId, StatementRevisionIssuedEvent firstRevision)
+    {
+        Assert.Equal(tenant, snapshot.Statement.TenantId);
+        Assert.Equal(2, snapshot.Statement.CurrentRevision);
+        Assert.Equal(2, snapshot.Statement.Revisions.Count);
+        Assert.Equal(sourceId, Assert.Single(snapshot.Statement.Revisions[0].Lines).SourceEventId);
+        Assert.Equal("recovered revision", snapshot.Statement.Revisions[1].CorrectionReason);
+        Assert.Equal(amount, snapshot.TrialBalance.Balances[currency]["synthetic-cash"]);
+        Assert.Equal(-amount, snapshot.TrialBalance.Balances[currency]["deposit-liability"]);
+        Assert.Equal(firstRevision.Lines[0].SourceEventId, snapshot.Statement.Revisions[0].Lines[0].SourceEventId);
+        Assert.Equal(snapshot.TrialBalanceSequence, snapshot.TrialBalance.ProjectionPosition);
+        Assert.Equal(snapshot.StatementSequence, snapshot.Statement.ProjectionPosition);
+    }
+
+    public sealed record JournalPostingProbe(string TenantId, GLJournalPosted Posted);
+
+    public sealed class JournalPostingProbeHandler
+    {
+        public static IStartStream Handle(JournalPostingProbe message) =>
+            GLJournalPosting.StartStream(message.Posted);
+    }
+
+    private sealed class FinanceTestHarness : IAsyncDisposable
+    {
+        private readonly IHost _host;
+        private readonly IDocumentStore _store;
+        private readonly string _schema;
+        private readonly IReadOnlyDictionary<string, string> _connectionStrings;
+
+        public IMessageBus Bus => _host.Services.GetRequiredService<IMessageBus>();
+        private FinanceTestHarness(
+            IHost host, string schema, IReadOnlyDictionary<string, string> connectionStrings)
+        {
+            _host = host;
+            _store = host.Services.GetRequiredService<IDocumentStore>();
+            _schema = schema;
+            _connectionStrings = connectionStrings;
+        }
+
+        public static async Task<FinanceTestHarness> StartAsync(AspireFixture fixture)
+        {
+            var schema = $"e6_s1_{Guid.NewGuid():N}";
+            var connectionStrings = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["finance-demobank"] = await RequiredConnectionAsync(fixture, "finance-demobank"),
+                ["finance-harborcu"] = await RequiredConnectionAsync(fixture, "finance-harborcu"),
+                ["finance-master"] = await RequiredConnectionAsync(fixture, "finance-master")
+            };
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(connectionStrings.Select(pair =>
+                    new KeyValuePair<string, string?>($"ConnectionStrings:{pair.Key}", pair.Value)))
+                .Build();
+            var tenants = new BankTenantRegistry(BankTenantRegistry.DevelopmentBanks);
+            var databases = new TenantDatabaseRegistry(configuration, tenants, BankContext.Finance);
+            var host = Host.CreateDefaultBuilder()
+                .ConfigureServices(services =>
+                {
+                    services.AddSingleton(tenants);
+                    services.AddSingleton(databases);
+                    services.AddMarten(options =>
+                    {
+                        options.DatabaseSchemaName = schema;
+                        MartenConfiguration.Configure(options, databases);
+                    })
+                    .ApplyAllDatabaseChangesOnStartup()
+                    .AddAsyncDaemon(DaemonMode.Solo)
+                    .IntegrateWithWolverine(options =>
+                    {
+                        options.MainDatabaseConnectionString = connectionStrings["finance-master"];
+                        options.MessageStorageSchemaName = schema;
+                        options.TransportSchemaName = schema;
+                    });
+                    services.AddResourceSetupOnStartup();
+                })
+                .UseWolverine(options =>
+                {
+                    options.ServiceName = "CoreBanking.Tests.FinanceJournalRecovery";
+                    options.Durability.Mode = DurabilityMode.Balanced;
+                    options.Policies.AutoApplyTransactions();
+                    options.Discovery.IncludeType<JournalPostingProbeHandler>();
+                })
+                .Build();
+
+            try
+            {
+                await host.StartAsync(Cancellation);
+                return new FinanceTestHarness(host, schema, connectionStrings);
+            }
+            catch
+            {
+                host.Dispose();
+                await DropSchemasAsync(schema, connectionStrings);
+                throw;
+            }
+        }
+
+        public async Task<IEvent<GLJournalPosted>[]> JournalEventsForAsync(string tenant, Guid streamId)
+        {
+            await using var session = _store.QuerySession(tenant);
+            return (await session.Events.FetchStreamAsync(streamId, token: Cancellation))
+                .OfType<IEvent<GLJournalPosted>>().ToArray();
+        }
+
+        public async Task<TrialBalanceReadModel> LoadTrialBalanceAsync(string tenant)
+        {
+            await using var session = _store.QuerySession(tenant);
+            return (await session.LoadAsync<TrialBalanceReadModel>(
+                TrialBalanceReadModel.ProjectionId, Cancellation))!;
+        }
+
+        public async Task<StatementReadModel?> LoadStatementAsync(string tenant, Guid statementId)
+        {
+            await using var session = _store.QuerySession(tenant);
+            return await session.LoadAsync<StatementReadModel>(statementId, Cancellation);
+        }
+
+        public async Task<IEvent[]> StreamEventsForAsync(string tenant, Guid streamId)
+        {
+            await using var session = _store.QuerySession(tenant);
+            return (await session.Events.FetchStreamAsync(streamId, token: Cancellation)).ToArray();
+        }
+
+        public async Task AppendStatementAsync(
+            string tenant, Guid statementId, params StatementRevisionIssuedEvent[] revisions)
+        {
+            await using var session = _store.LightweightSession(tenant);
+            session.Events.StartStream(statementId, revisions);
+            await session.SaveChangesAsync(Cancellation);
+        }
+
+        public async Task RebuildProjectionAsync(string tenant, string projectionName)
+        {
+            var daemon = await _store.BuildProjectionDaemonAsync(tenant);
+            await daemon.RebuildProjectionAsync(projectionName, TimeSpan.FromMinutes(1), Cancellation);
+        }
+
+        public async Task WaitForFreshTrialBalanceAsync(string tenant)
+        {
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                var balance = await LoadTrialBalanceAsync(tenant);
+                if (balance is null) return false;
+                var statistics = await _store.Advanced.FetchEventStoreStatistics(tenant, Cancellation);
+                var progress = await _store.Advanced.AllProjectionProgress(tenant, Cancellation);
+                var trialProgress = progress.FirstOrDefault(row =>
+                    row.ShardName.StartsWith(nameof(TrialBalanceReadModel) + ":", StringComparison.Ordinal));
+                return trialProgress is not null &&
+                       trialProgress.Sequence >= statistics.EventSequenceNumber;
+            }, $"Finance trial-balance projection to catch up for {tenant}");
+        }
+
+        public async Task<ProjectionSnapshot> SnapshotAsync(string tenant, Guid statementId, Guid journalSourceId)
+        {
+            await WaitForFreshTrialBalanceAsync(tenant);
+            var balance = await LoadTrialBalanceAsync(tenant);
+            var statement = (await LoadStatementAsync(tenant, statementId))!;
+            var journalEvents = await JournalEventsForAsync(tenant, journalSourceId);
+            var statementEvents = await StreamEventsForAsync(tenant, statementId);
+            return new ProjectionSnapshot(
+                balance, statement, journalEvents.Last().Sequence, statementEvents.Last().Sequence);
+        }
+
+        public async Task AssertProjectionWatermarksAsync(
+            string tenant, TrialBalanceReadModel balance, StatementReadModel statement)
+        {
+            var progress = await _store.Advanced.AllProjectionProgress(tenant, Cancellation);
+            var trialProgress = Assert.Single(progress, row =>
+                row.ShardName.StartsWith(nameof(TrialBalanceReadModel) + ":", StringComparison.Ordinal));
+            var statementProgress = Assert.Single(progress, row =>
+                row.ShardName.StartsWith(nameof(StatementReadModel) + ":", StringComparison.Ordinal));
+            Assert.True(trialProgress.Sequence >= balance.ProjectionPosition);
+            Assert.True(statementProgress.Sequence >= statement.ProjectionPosition);
+            var statistics = await _store.Advanced.FetchEventStoreStatistics(tenant, Cancellation);
+            Assert.True(trialProgress.Sequence >= statistics.EventSequenceNumber);
+            Assert.True(statementProgress.Sequence >= statistics.EventSequenceNumber);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _host.StopAsync(CancellationToken.None);
+            _host.Dispose();
+            await DropSchemasAsync(_schema, _connectionStrings);
+        }
+
+        private static async Task<string> RequiredConnectionAsync(AspireFixture fixture, string name) =>
+            await fixture.GetConnectionStringAsync(name)
+            ?? throw new InvalidOperationException($"Aspire did not provide {name}.");
+
+        private static async Task DropSchemasAsync(
+            string schema, IReadOnlyDictionary<string, string> connectionStrings)
+        {
+            foreach (var connectionString in connectionStrings.Values.Distinct(StringComparer.Ordinal))
+            {
+                await using var dataSource = NpgsqlDataSource.Create(connectionString);
+                await using var connection = await dataSource.OpenConnectionAsync(CancellationToken.None);
+                await using var command = new NpgsqlCommand($"drop schema if exists \"{schema}\" cascade", connection);
+                await command.ExecuteNonQueryAsync(CancellationToken.None);
+            }
+        }
+    }
+
+    private sealed record ProjectionSnapshot(
+        TrialBalanceReadModel TrialBalance,
+        StatementReadModel Statement,
+        long TrialBalanceSequence,
+        long StatementSequence);
+}

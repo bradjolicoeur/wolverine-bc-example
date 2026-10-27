@@ -1,7 +1,7 @@
 # Core Banking Example — Implementation Plan
 
 **Source:** [Proposal 05 — Multi-tenant core banking system of record](../proposals/05-core-banking.md)  
-**Status:** Implementation tracker; E0–E6 code is present, with E5/E6 runtime validation still pending. Later epics and listed acceptance gaps remain open.
+**Status:** Implementation tracker; E0–E6 code is present, with E5/E6 runtime validation partly recorded. Later epics and listed acceptance gaps remain open.
 **Target:** A synthetic, local-only bank core demonstrating Wolverine, Marten, RabbitMQ, CritterWatch and .NET Aspire.
 
 ## Goals
@@ -394,7 +394,7 @@ Tasks:
 - [x] Add Wolverine handlers to consume integration facts via durable inbox and Marten transaction.
 - [x] Register the Finance-owned trial-balance projection with `ProjectionLifecycle.Async`, run it through Finance's async daemon, and expose tenant/currency freshness.
 - [x] Add integration tests for balanced deposits/withdrawals, duplicate delivery, holds/releases without GL postings, and tenant/currency-isolated trial-balance freshness.
-- [ ] Add explicit imbalance-rejection and projection rebuild/recovery tests; runtime validation remains pending.
+- [x] Add explicit imbalance-rejection and projection rebuild/recovery tests; test-host runtime verification passed. See [E6 Finance posting and projection recovery evidence](../validation/e6-finance-recovery.md).
 
 **E6-S2 — Close periods and produce statements.** *As a bank controller, I want period-close and statement artifacts so that end-of-period reports are reproducible from account facts.* **Owner:** Backend · **Size:** L
 

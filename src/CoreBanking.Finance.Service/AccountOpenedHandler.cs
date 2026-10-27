@@ -84,7 +84,6 @@ public static class AccountOpenedHandler
             [new("synthetic-cash", message.OpeningAmount), new("deposit-liability", -message.OpeningAmount)],
             message.OpenedAt, message.Terms!.ProductId, message.Terms.ProductVersion, message.BusinessDate,
             message.AccountId, SourceFactType: nameof(AccountOpened), SourceEventTimestamp: message.OpenedAt);
-        GLJournalTransaction.ValidateForPosting(posted);
-        return MartenOps.StartStream<GLJournalTransaction>(message.AccountId, posted);
+        return GLJournalPosting.StartStream(posted);
     }
 }

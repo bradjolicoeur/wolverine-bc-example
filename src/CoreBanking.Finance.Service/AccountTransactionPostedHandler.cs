@@ -68,8 +68,6 @@ public static class AccountTransactionPostedHandler
             message.OperationKey,
             message.SourceEventTimestamp,
             message.SourceStreamVersion);
-        GLJournalTransaction.ValidateForPosting(posted);
-
         session.LastModifiedBy = envelope.UserName;
         session.CorrelationId = message.CorrelationId.ToString("D");
         session.CausationId = message.SourceEventId.ToString("D");
@@ -81,7 +79,7 @@ public static class AccountTransactionPostedHandler
         logger.LogInformation(
             "Recording balanced {TransactionType} journal for source event {SourceEventId}, tenant {TenantId}",
             message.TransactionType, message.SourceEventId, message.TenantId);
-        return MartenOps.StartStream<GLJournalTransaction>(message.SourceEventId, posted);
+        return GLJournalPosting.StartStream(posted);
     }
 
     public static void ValidateContext(

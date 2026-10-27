@@ -32,8 +32,9 @@ initial issue, waits for the trial balance projection, checks that the close
 and original revision remain unchanged, and requests a reason-coded reissue.
 It asserts the new revision contains the late source line with its original
 business date, exact amount, currency, and newer watermarks.
-This extended integration case has not been run with this change because the
-schedule-focused validation did not include Finance statement reissue.
+The extended integration case passed together with the period-close case in
+the targeted `FinancePeriodStatementTests` run; results are recorded in the
+[E6 Finance posting and projection recovery evidence](e6-finance-recovery.md).
 `AccrualBatchTests` covers repeat-run idempotency.
 
 ## Recurring schedule and calendar validation

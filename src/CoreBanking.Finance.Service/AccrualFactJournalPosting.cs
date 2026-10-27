@@ -101,8 +101,6 @@ public static class AccrualFactJournalPosting
             fact.OperationKey,
             fact.SourceEventTimestamp,
             fact.SourceStreamVersion);
-        GLJournalTransaction.ValidateForPosting(posted);
-
         session.LastModifiedBy = "accruals-service";
         session.CorrelationId = fact.CorrelationId.ToString("D");
         session.CausationId = fact.SourceEventId.ToString("D");
@@ -116,7 +114,7 @@ public static class AccrualFactJournalPosting
         logger.LogInformation(
             "Recording balanced {SourceFactType} journal for source event {SourceEventId}, tenant {TenantId}",
             fact.SourceFactType, fact.SourceEventId, fact.TenantId);
-        return MartenOps.StartStream<GLJournalTransaction>(fact.SourceEventId, posted);
+        return GLJournalPosting.StartStream(posted);
     }
 
 }
