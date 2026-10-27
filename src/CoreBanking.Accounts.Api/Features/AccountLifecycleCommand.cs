@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Marten;
 using Wolverine;
@@ -83,9 +84,10 @@ internal static class AccountLifecycleCommand
             throw new InvalidOperationException("Authenticated account lifecycle audit context is incomplete.");
 
         session.LastModifiedBy = actor;
-        session.CorrelationId = Guid.TryParse(messages.CorrelationId, out var correlationId)
-            ? correlationId.ToString("D")
-            : Guid.NewGuid().ToString("D");
+        var correlationId = Guid.TryParse(messages.CorrelationId, out var parsedCorrelation)
+            ? parsedCorrelation
+            : Guid.NewGuid();
+        session.CorrelationId = correlationId.ToString("D");
         session.CausationId = operationKey;
         session.SetHeader("actor_kind", "human");
         session.SetHeader("actor", actor);
@@ -117,6 +119,32 @@ internal static class AccountLifecycleCommand
                 throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unsupported account lifecycle operation.");
         }
 
+        var nextState = operation switch
+        {
+            AccountLifecycleOperation.Freeze => "Frozen",
+            AccountLifecycleOperation.Unfreeze or AccountLifecycleOperation.Reactivate => "Open",
+            AccountLifecycleOperation.MarkDormant => "Dormant",
+            AccountLifecycleOperation.Close => "Closed",
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unsupported account lifecycle operation.")
+        };
+        var sourceEventId = StableGuid(string.Concat(tenantId, "\n", operationKey));
+        await messages.PublishAsync(new AccountLifecycleChangedV1(
+            tenantId, correlationId, accountId, sourceEventId, nextState, businessDate,
+            occurredAt, eventStream.CurrentVersion + 1), new DeliveryOptions
+        {
+            TenantId = tenantId,
+            Headers =
+            {
+                ["actor_kind"] = "human",
+                ["actor"] = actor!,
+                ["actor_id"] = subject!,
+                ["issuer"] = issuer!,
+                ["tenant_id"] = tenantId,
+                ["publisher"] = "CoreBanking.Accounts.Api",
+                ["source_event_id"] = sourceEventId.ToString("D")
+            }
+        });
+
         return new AccountLifecycleCommandOutcome(AccountLifecycleFailure.None);
     }
 
@@ -147,6 +175,14 @@ internal static class AccountLifecycleCommand
 
     private static string Digest(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static Guid StableGuid(string value)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value))[..16];
+        bytes[7] = (byte)((bytes[7] & 0x0f) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
+        return new Guid(bytes);
+    }
 
     private static AccountLifecycleCommandOutcome Failed(AccountLifecycleFailure failure) => new(failure);
 }

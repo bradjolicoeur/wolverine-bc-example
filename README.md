@@ -6,15 +6,18 @@ connections, or regulatory/compliance guarantees. The implemented slices cover
 synthetic Party registration/KYC, effective-dated immutable Products, tenant-local account eligibility, authorized
 Accounts HTTP, event-sourced account opening and servicing (deposits, withdrawals,
 holds and lifecycle controls), asynchronous balance projections, recorded-time
-replay, durable RabbitMQ delivery and a balanced Finance opening journal.
+replay, durable RabbitMQ delivery, deterministic daily interest/fee accrual with
+month-end capitalization, Finance general-ledger postings and trial balance,
+accounting-period close, and immutable statement revisions. These are synthetic
+teaching slices, not production banking, accounting or regulatory functionality.
 
 ## Prerequisites and run
 
 - .NET SDK **10.0.401** (see `global.json`, `latestFeature` roll-forward).
 - Docker, or Podman with a running machine. On macOS ARM64 this was exercised
   with the `aspire-rosetta` Podman machine and `/opt/podman/bin/podman`.
-- Internet access for NuGet and first container pulls. No Aspire workload needed:
-  the pinned `Aspire.AppHost.Sdk` supplies the Aspire CLI/DCP bundle.
+- Internet access for NuGet and first container pulls. No Aspire workload or CLI
+  bundle is needed; the AppHost runs directly through the .NET SDK.
 
 ```sh
 # Podman only; omit these two exports for Docker.
@@ -42,6 +45,7 @@ login link; keep the access token private.
 | Finance health | `http://localhost:18082/health` |
 | Party health | `http://localhost:18085/health` |
 | Products health | `http://localhost:18086/health` |
+| Accruals health | `http://localhost:18087/health` |
 | CritterWatch | `http://localhost:18083` |
 | RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
 
@@ -106,10 +110,10 @@ The issuer stays `http://localhost:18080/realms/<realm>` for browser and host-ru
 container-internal resource names are not public issuers.
 
 RabbitMQ uses distinct `accounts-service`, `finance-service`, `party-service`,
-`products-service`, and `critterwatch` connections, with secrets supplied by Aspire
-parameters (`rabbitmq-accounts-password`, `rabbitmq-finance-password`,
+`products-service`, `accruals-service`, and `critterwatch` connections, with secrets
+supplied by Aspire parameters (`rabbitmq-accounts-password`, `rabbitmq-finance-password`,
 `rabbitmq-party-password`, `rabbitmq-products-password`,
-`rabbitmq-critterwatch-password`). RabbitMQ validates
+`rabbitmq-accruals-password`, `rabbitmq-critterwatch-password`). RabbitMQ validates
 the native AMQP `user_id` against the connection user; consumers require the trusted
 producer before tenant inbox persistence. This is not an unsigned actor header and
 no expiring bearer credential is added to durable messages. Local service users have
@@ -250,7 +254,7 @@ not a production seed process. See [E2 API surface](docs/validation/e2-party.md)
 
 ## Synthetic account-to-journal demo
 
-Accounts and Finance HTTP routes require a named-bank JWT and the least-privilege
+Accounts, Accruals and Finance HTTP routes require a named-bank JWT and the least-privilege
 role shown below. Every role is tenant-bound by the exact validated issuer and
 canonical `tenant_id`; the realm name is never used as the business tenant id.
 Accounts use synthetic USD/CAD/EUR amounts only; this is a teaching example, not
@@ -261,8 +265,8 @@ a production KYC, accounting or funds workflow.
 | `customer` | Own `party_id` only | No | No |
 | `teller` | Any account in own bank | Yes | No |
 | `customer-service` | Any account in own bank (read-only) | No | No |
-| `auditor` | Any account in own bank (read-only) | No | No |
-| `ops` | Any account in own bank | No | EOD trigger/status and Development diagnostics |
+| `auditor` | Any account in own bank (read-only) | No | Trial balance, closed periods, and statements |
+| `ops` | Any account in own bank | No | EOD, accrual, period-close and statement triggers; Development diagnostics |
 
 No platform-administrator role or separate platform-admin realm is provisioned.
 Any future platform administration must use an explicitly isolated realm and
@@ -326,6 +330,58 @@ Finance posts signed lines `synthetic-cash: +125.50` and
 a two-line zero journal. Marten metadata uses opt-in username, headers, correlation
 and causation; bearer credentials are never persisted.
 
+### Synthetic accrual, close and statement demo (non-production)
+
+Accruals runs for provisioned bank tenants using each account's immutable product
+terms. Interest uses the stored Actual365 or Actual360 convention; fees use the
+configured fixed synthetic fee rules. Amounts use the product's ToEven or
+AwayFromZero rounding policy and two decimal places. Daily runs are keyed by
+tenant, business date, product/version and currency, checkpoint results before
+dispatch, and resume posting acknowledgements without creating duplicate account
+transactions. Accounts publishes the committed accrual facts; Finance posts
+balanced journal entries and updates its own asynchronous trial-balance
+projection. This does not move funds or represent a bank's authoritative books.
+
+The demo business calendar is every calendar day in `America/New_York`, with a
+17:00 daily cutoff and a 17:05 month-end schedule on dates 28–31 (only the
+calendar month's final day starts capitalization). There is no holiday
+adjustment. Durable recurring schedules are configured by the Accruals service;
+the daily operations endpoint below is available for a synthetic run. Month-end
+capitalization is schedule-driven and has no manual HTTP trigger.
+
+Using an `ops` token in `OPS_TOKEN` for the named bank, trigger an explicit
+business date at or after the account's opening date:
+
+```sh
+curl --fail --silent --show-error -X POST \
+  http://localhost:18087/api/tenants/demobank/accruals/daily \
+  -H "Authorization: ******" -H 'Content-Type: application/json' \
+  -d '{"businessDate":"2026-10-20","timeZoneId":"America/New_York","runKey":"demobank:2026-10-20:Daily:calc-v1","calculationVersion":1}'
+# 202 {runKey,status:"queued"}; completion is asynchronous.
+```
+
+The run must use the stable key shown for that tenant, date, run type and
+calculation version. Repeating it is idempotent; a different key cannot silently
+recalculate a completed date/product batch. Delivery and projections are
+asynchronous, so allow them to catch up before inspecting Finance.
+
+| Method and route | Authorization | Purpose / response |
+| --- | --- | --- |
+| `POST /api/tenants/{tenantId}/accruals/daily` (`18087`) | `ops` in that bank | Explicit `businessDate`, `timeZoneId`, stable `runKey`, `calculationVersion`; **202** queued |
+| `GET /api/finance/trial-balance` (`18082`) | `auditor` in that bank | Finance-owned balances grouped by currency and ledger account, plus projection/event positions and `isCurrent` |
+| `POST /api/finance/periods/close` (`18082`) | `ops` in that bank | `tenantId`, `periodId`, `periodStart`, `periodEnd`; **202** queued. Finance requires daily completion receipts, month-end capitalization receipts, and a fresh balanced trial balance |
+| `GET /api/finance/periods/{periodId}` (`18082`) | `auditor` in that bank | Closed-period record and event/trial-balance watermarks; absent or foreign-tenant periods return **404** |
+| `POST /api/finance/statements` (`18082`) | `ops` in that bank | Tenant, statement/account/product ids and version, and period dates; **202** queued. The period must already be closed |
+| `GET /api/finance/accounts/{accountId}/statements/{statementId}` (`18082`) | `auditor` in that bank | Tenant-local statement snapshot, journal lines, revisions, event/projection watermarks and freshness |
+| `POST /api/finance/statements/reissue` (`18082`) | `ops` in that bank | Statement id and bounded correction reason; appends a new revision rather than editing an issued revision |
+
+Statement snapshots contain synthetic deposit-liability journal lines built
+from Finance's own event store, and record their event and trial-balance
+projection watermarks. Reissue appends an immutable correction revision. This
+sample does not produce a regulated customer statement or make accounting/legal
+claims. See [messaging architecture](docs/architecture/messaging.md) for the
+producer/consumer and queue contracts.
+
 ## Two-bank tenancy and local provisioning
 
 | Bank / canonical tenant | Exact realm issuer | Accounts DB | Finance DB |
@@ -338,7 +394,7 @@ provisioning manifest: canonical id, realm, exact issuer, context connection
 resource names and tenant service-client id. AppHost validates matching realm
 exports and their primary API/service clients **before creating resources**,
 provisions each listed database, then supplies identical `BankTenants` configuration
-to both services. Each service validates all its required connections select the
+to all five context services. Each service validates all its required connections select the
 expected named DB; missing, swapped or cross-context connections fail startup.
 No business default database or on-demand tenant creation exists. The registry
 does **not** assume a realm name equals its business tenant id.
@@ -347,8 +403,8 @@ To add a synthetic bank: add one complete manifest entry plus its top-level real
 export (matching tenant mapper, API audience, roles, users and service client),
 then restart the disposable AppHost. Missing/partial fixtures are rejected; this
 is a static development fixture workflow, not operational tenant self-service.
-AppHost `AddDatabase`/readiness dependencies precede service startup; both contexts
-register every provisioned mapping in `Persistence/MartenConfiguration.cs` and
+AppHost `AddDatabase`/readiness dependencies precede service startup; each context
+registers every provisioned mapping in `Persistence/MartenConfiguration.cs` and
 apply all configured schema changes on startup. Accounts also checks each realm's
 live discovery issuer before reporting ready. Repeated startup/schema setup is
 safe; a failed provisioning/migration prevents readiness rather than falling back.
@@ -368,9 +424,10 @@ curl -i -H "Authorization: Bearer $HARBOR_TOKEN" -H 'Content-Type: application/j
 unset HARBOR_TOKEN
 ```
 
-Both banks share the `accounts.events` exchange and `finance.account-opened`
-listener; each message's canonical contract/envelope tenant selects its **own**
-durable tenant inbox/journal DB. Before inbox routing, Finance decorates Wolverine's
+Both banks share the `accounts.events` exchange and the Finance account-opened and
+account-transaction listeners, plus the Accruals account-event listener; each
+message's canonical contract/envelope tenant selects its **own** durable tenant
+inbox and business DB. Before Finance inbox routing, Finance decorates Wolverine's
 native Rabbit mapper to check the contract, registry, issuer and audit context.
 Unknown/missing or inconsistent tenants are **quarantined in Finance's master
 inbox**, with raw payload, original message id/type and claimed tenant preserved,
@@ -397,6 +454,8 @@ This supersedes the shared `CoreBanking.Contracts` convention. See the
 
 Accounts slices include `Features/OpenAccount.cs`, `GetAccount.cs`, `Ping.cs`
 and separate `OpenTenantAccount.cs` / `GetTenantAccount.cs` scoped endpoints.
+Finance period, trial-balance and statement APIs live in `Features/`; the
+Accruals daily trigger lives in `Features/RunDailyAccrualEndpoint.cs`.
 Finance diagnostics live in `Features/GetJournalDiagnostics.cs`; its
 `Features/RejectedBankEnvelope.cs` owns the infrastructure-only rejection handler.
 The existing Finance `AccountOpenedHandler.cs` owns one integration handler.
@@ -408,15 +467,15 @@ and remains limited to `USD` in this synthetic slice.
 
 ## Resource and implementation seams
 
-- PostgreSQL hosts **seven distinct databases**: `accounts-demobank`,
-  `accounts-harborcu`, `accounts-master`, `finance-demobank`, `finance-harborcu`,
-  `finance-master`, `critterwatch`.
+- PostgreSQL hosts separate master and per-bank tenant databases for Accounts,
+  Finance, Party, Products and Accruals, plus `critterwatch` (16 databases with
+  the current two-bank fixture).
 - Each context explicitly registers **both banks** from the shared registry with
   Marten `MultiTenantedDatabases(...AddSingleTenantDatabase(...))`; Aspire
   references alone do not configure tenancy. No default business database is
   configured. Unknown tenants fail closed; invalid envelopes quarantine only in
   infrastructure master storage, never a fallback bank database.
-- Both business services register their internal event type and use
+- Each context service registers its internal event types and uses
   `ApplyAllDatabaseChangesOnStartup()` to initialize event-store schema across
   every mapped tenant database before startup/health readiness, not on first write.
 - Each service passes its **own master DB** through
@@ -426,15 +485,16 @@ and remains limited to `USD` in this synthetic slice.
   automatic transactions and Wolverine error queues (Rabbit native DLX disabled).
   Accounts explicitly publishes `CoreBanking.Accounts.Contracts.AccountOpened`
   (pinned wire identity `CoreBanking.Contracts.AccountOpened`) to the
-  `accounts.events` exchange, bound to the durable `finance.account-opened` inbox.
-  Existing `accounts`/`finance` queues remain CritterWatch control queues.
+  `accounts.events` exchange, bound to Finance's durable account-opened and
+  account-transaction inboxes and Accruals' account-event inbox. The `accounts`,
+  `products`, `party`, `accruals`, and `finance` queues are CritterWatch control queues.
 - `CoreBanking.Accounts.Contracts.AccountOpened` is an Accounts-owned integration DTO, separate
   from the Accounts internal event. Finance validates contract/envelope/header
   tenant equality, allowlisted issuer, publisher/source, actor/user-name, stable
   subject and initiating role before writing. The journal stream id is the account
   id, so even a duplicate fact with a different envelope id cannot post twice.
-- Both services monitor through `rabbitmq://queue/critterwatch` with unique
-  `accounts` / `finance` control queues, and enable event-store exploration.
+- All five context services monitor through `rabbitmq://queue/critterwatch` with
+  unique control queues and enable event-store exploration.
   CritterWatch has its own DB and starts before the context services.
 - ServiceDefaults provides OpenTelemetry logs/metrics/traces, service discovery,
   HTTP resilience and Development-only `/health` and `/alive` endpoints.

@@ -56,7 +56,7 @@ builder.Host.UseWolverine(options =>
         .ToRabbitExchange("products.events", exchange => exchange.BindQueue("accounts.product-catalog"))
         .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
-        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id");
+        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "source_event_id");
     options.Policies.AutoApplyTransactions();
     var critterWatch = options.AddCritterWatchMonitoring(
         new Uri("rabbitmq://queue/critterwatch"),

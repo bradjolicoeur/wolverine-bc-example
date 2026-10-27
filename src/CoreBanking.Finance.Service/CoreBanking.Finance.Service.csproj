@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
     <ProjectReference Include="../CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
+    <ProjectReference Include="../CoreBanking.Accruals.Contracts/CoreBanking.Accruals.Contracts.csproj" />
     <ProjectReference Include="../CoreBanking.Finance.Contracts/CoreBanking.Finance.Contracts.csproj" />
     <PackageReference Include="WolverineFx" />
     <PackageReference Include="WolverineFx.Marten" />

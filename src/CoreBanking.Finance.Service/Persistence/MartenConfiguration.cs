@@ -1,4 +1,7 @@
 using CoreBanking.ServiceDefaults;
+using CoreBanking.Finance.Service.Persistence;
+using JasperFx.Events.Daemon;
+using JasperFx.Events.Projections;
 using JasperFx.Resources;
 using Marten;
 using Wolverine.Marten;
@@ -14,6 +17,7 @@ public static class MartenConfiguration
         builder.Services.AddSingleton(databases);
         builder.Services.AddMarten(options => Configure(options, databases))
             .ApplyAllDatabaseChangesOnStartup()
+            .AddAsyncDaemon(DaemonMode.Solo)
             .IntegrateWithWolverine(options => options.MainDatabaseConnectionString = master);
         builder.Services.AddResourceSetupOnStartup();
     }
@@ -27,6 +31,12 @@ public static class MartenConfiguration
         });
         options.Events.AddEventType<GLJournalPosted>();
         options.Events.AddEventType<EndOfDayRunStarted>();
+        options.Events.AddEventType<AccountingPeriodClosedEvent>();
+        options.Events.AddEventType<StatementRevisionIssuedEvent>();
+        options.Schema.For<DailyAccrualCompletionReceipt>().UseOptimisticConcurrency(true);
+        options.Schema.For<PeriodCapitalizationCompletionReceipt>().UseOptimisticConcurrency(true);
+        options.Projections.Add<TrialBalanceProjection>(ProjectionLifecycle.Async);
+        options.Projections.Add<StatementProjection>(ProjectionLifecycle.Async);
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;
         options.Events.MetadataConfig.CausationIdEnabled = true;

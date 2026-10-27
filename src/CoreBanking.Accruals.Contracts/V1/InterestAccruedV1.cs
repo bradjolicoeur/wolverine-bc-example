@@ -17,4 +17,11 @@ public sealed record InterestAccruedV1(
     string Currency) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public string RunKey { get; init; } = string.Empty;
+    public decimal BasisBalance { get; init; }
+    public string DayCountConvention { get; init; } = "Actual365";
+    public string RoundingPolicy { get; init; } = "ToEven";
+    public int CalculationVersion { get; init; } = 1;
+    public DateTimeOffset? SourceEventTimestamp { get; init; }
+    public long? SourceStreamVersion { get; init; }
 }

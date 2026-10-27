@@ -1,7 +1,7 @@
 # Core Banking Example — Implementation Plan
 
 **Source:** [Proposal 05 — Multi-tenant core banking system of record](../proposals/05-core-banking.md)  
-**Status:** Proposed roadmap; pin framework/package versions and resolve verification items before implementation.  
+**Status:** Implementation tracker; E0–E6 code is present, with E5/E6 runtime validation still pending. Later epics and listed acceptance gaps remain open.
 **Target:** A synthetic, local-only bank core demonstrating Wolverine, Marten, RabbitMQ, CritterWatch and .NET Aspire.
 
 ## Goals
@@ -338,12 +338,13 @@ Acceptance criteria:
 - Each result posts through Accounts and results in corresponding Finance facts; no multi-service transaction is claimed.
 
 Tasks:
-- [ ] Create `src/CoreBanking.Accruals.Service` and `AccrualBatch`/calculation aggregate events.
-- [ ] Define explicit demo day-count and rounding policy; use synthetic accounts and deterministic clock.
-- [ ] Implement `RunDailyAccrual` batching by tenant/account and persist checkpoint/results before publishing account accrual commands.
-- [ ] Add unique accrual operation keys and resume logic for partial batch failure.
-- [ ] Record business-effective date and persisted event timestamp/position for each accrual input/result; define effects of late corrections on closed/reopened periods.
-- [ ] Add golden tests for boundaries, leap day, rounding, product version change and duplicate run id.
+- [x] Create `src/CoreBanking.Accruals.Service` and `AccrualBatch`/calculation aggregate events.
+- [x] Define explicit demo day-count and rounding policy; use synthetic account data.
+- [x] Implement `RunDailyAccrual` batching by tenant/account and persist checkpoint/results before publishing account accrual commands.
+- [x] Add unique accrual operation keys and resume logic for partial batch failure.
+- [x] Record business-effective date and source event timestamp/stream version for accrual inputs and results.
+- [ ] Define late-correction treatment for closed periods and provide an injectable deterministic clock for repeatable schedule/timestamp tests.
+- [x] Add golden tests covering leap day, rounding, product-version selection, partial posting retry, and duplicate daily run.
 
 **E5-S2 — Schedule runs and capitalize period interest.** *As a bank operations scheduler, I want to trigger EOD and month-end jobs at business-calendar cutoffs so that daily accrual and capitalization happen in the correct period.* **Owner:** Platform · **Size:** L
 
@@ -353,11 +354,11 @@ Acceptance criteria:
 - Business date and timezone are explicit in messages and audit facts.
 
 Tasks:
-- [ ] Verify `IMessageBus.ScheduleAsync(message, dueTime)` and durable scheduler configuration/cancellation semantics against pinned Wolverine docs/packages. **⚠️ Verify before coding.**
-- [ ] Implement `ScheduleDailyAccrual` and `CapitalizeInterest` message flow with stable run keys.
-- [ ] Implement month-end `InterestCapitalized` events and period close dependency.
-- [ ] Add restart, duplicate schedule, DST/business-calendar and stale expiry tests.
-- [ ] Document a fast deterministic demo clock/calendar; never rely on waiting real days.
+- [x] Configure durable recurring daily and month-end schedules using Wolverine's scheduler, with explicit `America/New_York` dates and stable run keys.
+- [x] Implement daily accrual and month-end capitalization flows through Accounts with checkpoint/acknowledgement handling.
+- [x] Publish daily and capitalization completion facts for Finance period-close gates.
+- [ ] Add restart and DST/business-calendar schedule tests; no hold-expiry workflow is currently implemented.
+- [x] Document the demo calendar: every calendar day, 17:00 daily and 17:05 on dates 28–31, with capitalization only on the month's final day. No holiday adjustment or fast-forward clock is provided.
 
 ### E6 — General Ledger, Statements, trial balance and as-of reporting
 
@@ -369,11 +370,12 @@ Acceptance criteria:
 - Trial balance is derived from Finance-owned events/projections only.
 
 Tasks:
-- [ ] Create `src/CoreBanking.Finance.Service/Domain/GLJournalTransaction.cs` and mapping from `AccountTransactionPosted` / accrual events.
-- [ ] Implement source-event idempotency and double-entry validation before appending GL events.
-- [ ] Add Wolverine handler to consume integration facts via durable inbox and Marten transaction.
-- [ ] Register trial-balance projection with `ProjectionLifecycle.Async` and configure `AddAsyncDaemon()` in Finance; test freshness, daemon recovery/rebuild and each mapped tenant DB.
-- [ ] Test replay/duplicate delivery, imbalance rejection and projection rebuild.
+- [x] Create Finance journal posting and map account transaction and accrual facts to balanced GL entries.
+- [x] Implement source-event idempotency and double-entry validation before appending GL events.
+- [x] Add Wolverine handlers to consume integration facts via durable inbox and Marten transaction.
+- [x] Register the Finance-owned trial-balance projection with `ProjectionLifecycle.Async`, run it through Finance's async daemon, and expose tenant/currency freshness.
+- [x] Add integration tests for balanced deposits/withdrawals, duplicate delivery, holds/releases without GL postings, and tenant/currency-isolated trial-balance freshness.
+- [ ] Add explicit imbalance-rejection and projection rebuild/recovery tests; runtime validation remains pending.
 
 **E6-S2 — Close periods and produce statements.** *As a bank controller, I want period-close and statement artifacts so that end-of-period reports are reproducible from account facts.* **Owner:** Backend · **Size:** L
 
@@ -383,11 +385,11 @@ Acceptance criteria:
 - Query exposes projection freshness; no reads from Accounts' database.
 
 Tasks:
-- [ ] Implement `AccountingPeriod` process/aggregate and `CloseAccountingPeriod` gates for EOD batch completion and trial balance.
-- [ ] Register Finance-owned statement projection with `ProjectionLifecycle.Async`, run it through `AddAsyncDaemon()`, and publish `StatementAvailable` at the defined completion boundary.
-- [ ] Add statement/status HTTP read endpoints in Finance service if required; otherwise expose the local API through a demo client.
-- [ ] Add as-of statement tests comparing lines with sub-ledger events/watermark; assert projection lag is visible and every tenant DB is processed by the daemon.
-- [ ] Add correction/re-issue flow that appends a replacement statement event, never mutates issued history.
+- [x] Implement the `AccountingPeriod` stream and close gates for daily receipts, month-end capitalization, and a current balanced trial balance.
+- [x] Register the Finance-owned statement projection with `ProjectionLifecycle.Async`/Finance's async daemon and publish `StatementAvailable` after issuance/reissue.
+- [x] Add Finance HTTP endpoints for close, period read, trial balance, issue/reissue, and statement read with tenant-scoped freshness/watermarks.
+- [ ] Add as-of statement tests comparing the snapshot lines with source facts and asserting projection lag/recovery across every tenant DB; current tests cover close gates, watermarks, replay, reissue, and tenant isolation.
+- [x] Add correction/re-issue flow that appends a replacement statement event, never mutates issued history.
 
 ### E7 — Cross-cutting contracts, durability, error policy, idempotency
 

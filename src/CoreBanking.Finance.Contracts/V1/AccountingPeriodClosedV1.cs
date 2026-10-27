@@ -13,4 +13,6 @@ public sealed record AccountingPeriodClosedV1(
     DateTimeOffset ClosedAt) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public long EventWatermark { get; init; }
+    public long TrialBalanceWatermark { get; init; }
 }

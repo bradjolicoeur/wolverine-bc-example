@@ -19,4 +19,6 @@ public sealed record AccountTransactionPostedV1(
     string TransactionType) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public DateTimeOffset? SourceEventTimestamp { get; init; }
+    public long? SourceStreamVersion { get; init; }
 }

@@ -14,4 +14,6 @@ public sealed record PeriodCapitalizationCompletedV1(
     string Currency) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public string RunKey { get; init; } = string.Empty;
+    public int CalculationVersion { get; init; } = 1;
 }

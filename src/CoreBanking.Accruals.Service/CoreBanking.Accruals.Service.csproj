@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <ProjectReference Include="../CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
+    <ProjectReference Include="../CoreBanking.Accruals.Contracts/CoreBanking.Accruals.Contracts.csproj" />
+    <ProjectReference Include="../CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
+    <PackageReference Include="WolverineFx" />
+    <PackageReference Include="WolverineFx.Marten" />
+    <PackageReference Include="WolverineFx.RabbitMQ" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
+    <PackageReference Include="Marten" />
+    <PackageReference Include="Wolverine.CritterWatch" />
+    <PackageReference Include="WolverineFx.Http" />
+  </ItemGroup>
+</Project>

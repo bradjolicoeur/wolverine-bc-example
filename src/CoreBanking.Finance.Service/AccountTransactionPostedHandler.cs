@@ -1,0 +1,123 @@
+using CoreBanking.Accounts.Contracts.V1;
+using CoreBanking.ServiceDefaults;
+using Marten;
+using Wolverine;
+using Wolverine.Marten;
+
+namespace CoreBanking.Finance.Service;
+
+public static class AccountTransactionPostedHandler
+{
+    public static void Before(
+        AccountTransactionPostedV1 message, Envelope envelope, BankTenantRegistry tenants, IMessageContext context)
+    {
+        ValidateContext(message, envelope, tenants);
+        if (context.TenantId != message.TenantId)
+            throw new InvalidOperationException("Finance message context tenant does not match the account transaction.");
+    }
+
+    public static async Task<IStartStream?> Handle(
+        AccountTransactionPostedV1 message,
+        Envelope envelope,
+        IDocumentSession session,
+        BankTenantRegistry tenants,
+        ILogger<GLJournalTransaction> logger,
+        CancellationToken cancellationToken)
+    {
+        ValidateContext(message, envelope, tenants);
+        if (session.TenantId != message.TenantId)
+            throw new InvalidOperationException("Finance session tenant does not match the account transaction.");
+
+        if (message.TransactionType is "HoldPlaced" or "HoldReleased") return null;
+
+        var existing = await session.Events.AggregateStreamAsync<GLJournalTransaction>(
+            message.SourceEventId, token: cancellationToken);
+        if (existing is not null)
+        {
+            if (existing.SourceEventId == message.SourceEventId) return null;
+            throw new InvalidOperationException("The source event id is already used by a different GL journal.");
+        }
+
+        GLJournalLine[] lines = message.TransactionType switch
+        {
+            "Deposit" =>
+            [
+                new GLJournalLine("synthetic-cash", message.Amount),
+                new GLJournalLine("deposit-liability", -message.Amount)
+            ],
+            "Withdrawal" =>
+            [
+                new GLJournalLine("synthetic-cash", -message.Amount),
+                new GLJournalLine("deposit-liability", message.Amount)
+            ],
+            _ => throw new InvalidOperationException("Unsupported account transaction type.")
+        };
+
+        var posted = new GLJournalPosted(
+            message.AccountId,
+            message.Currency,
+            lines,
+            DateTimeOffset.UtcNow,
+            message.ProductId,
+            message.ProductVersion,
+            message.BusinessDate,
+            message.SourceEventId,
+            message.TransactionId,
+            nameof(AccountTransactionPostedV1),
+            message.OperationKey,
+            message.SourceEventTimestamp,
+            message.SourceStreamVersion);
+        GLJournalTransaction.ValidateForPosting(posted);
+
+        session.LastModifiedBy = envelope.UserName;
+        session.CorrelationId = message.CorrelationId.ToString("D");
+        session.CausationId = message.SourceEventId.ToString("D");
+        session.SetHeader("service_actor_id", "accounts-service");
+        session.SetHeader("service_issuer", "rabbitmq");
+        foreach (var key in new[] { "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id" })
+            session.SetHeader(key, envelope.Headers[key]!);
+
+        logger.LogInformation(
+            "Recording balanced {TransactionType} journal for source event {SourceEventId}, tenant {TenantId}",
+            message.TransactionType, message.SourceEventId, message.TenantId);
+        return MartenOps.StartStream<GLJournalTransaction>(message.SourceEventId, posted);
+    }
+
+    public static void ValidateContext(
+        AccountTransactionPostedV1 message, Envelope envelope, BankTenantRegistry tenants)
+    {
+        var headers = envelope.Headers;
+        if (message.ContractVersion != 1 ||
+            string.IsNullOrWhiteSpace(message.TenantId) ||
+            message.CorrelationId == Guid.Empty ||
+            message.AccountId == Guid.Empty ||
+            message.ProductId == Guid.Empty ||
+            message.ProductVersion <= 0 ||
+            message.TransactionId == Guid.Empty ||
+            message.SourceEventId == Guid.Empty ||
+            message.TransactionId != message.SourceEventId ||
+            string.IsNullOrWhiteSpace(message.OperationKey) || message.OperationKey.Length > 128 ||
+            message.OperationKey.Any(character => character is < '!' or > '~') ||
+            message.BusinessDate == default ||
+            message.Amount <= 0 ||
+            decimal.Round(message.Amount, 2) != message.Amount ||
+            (message.SourceEventTimestamp is { } sourceTimestamp && sourceTimestamp == default) ||
+            message.SourceStreamVersion is <= 0 ||
+            message.Currency is not ("USD" or "CAD" or "EUR") ||
+            message.TransactionType is not ("Deposit" or "Withdrawal" or "HoldPlaced" or "HoldReleased") ||
+            envelope.TenantId != message.TenantId ||
+            !headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId ||
+            !headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer) ||
+            !headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor) ||
+            actor != envelope.UserName ||
+            !headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject) ||
+            !headers.TryGetValue("source_event_id", out var sourceEventId) ||
+            sourceEventId != message.SourceEventId.ToString("D") ||
+            !headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human" ||
+            !headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service" ||
+            headers.ContainsKey("service_token") ||
+            !headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api" ||
+            envelope.Source != publisher)
+            throw new InvalidOperationException("Untrusted account transaction tenant, publisher, actor, or contract context.");
+    }
+}

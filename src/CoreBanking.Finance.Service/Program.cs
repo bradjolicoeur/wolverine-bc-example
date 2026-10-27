@@ -1,4 +1,5 @@
 using CoreBanking.Finance.Contracts;
+using CoreBanking.Finance.Contracts.V1;
 using Marten.Exceptions;
 using CoreBanking.Finance.Service;
 using CoreBanking.Finance.Service.Persistence;
@@ -44,6 +45,9 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<ConcurrentUpdateException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
+    options.Policies.OnException<ExistingStreamIdCollisionException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
     options.Durability.Mode = DurabilityMode.Balanced;
     var rabbitMq = options.UseRabbitMq(new Uri(rabbitConnection));
     rabbitMq.DisableDeadLetterQueueing().AutoProvision();
@@ -55,6 +59,23 @@ builder.Host.UseWolverine(options =>
         .UseInterop((runtime, endpoint) =>
             new BankTenantEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId))
         .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("finance.account-transactions")
+        .UseInterop((runtime, endpoint) =>
+            new BankTenantEnvelopeMapper(
+                new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId, accountTransactionPosted: true))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("finance.accruals")
+        .UseInterop((runtime, endpoint) =>
+            new AccrualFactEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("finance.period-close")
+        .UseInterop((runtime, endpoint) =>
+            new FinanceControlEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("finance.statements")
+        .UseInterop((runtime, endpoint) =>
+            new FinanceControlEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId))
+        .UseDurableInbox().DisableDeadLetterQueueing();
     options.ListenToRabbitQueue("finance.eod")
         .UseInterop((runtime, endpoint) =>
             new FinanceJobEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants, brokerUserId))
@@ -62,8 +83,23 @@ builder.Host.UseWolverine(options =>
     options.PublishMessage<EndOfDayRunRequested>()
         .ToRabbitQueue("finance.eod")
         .UseDurableOutbox();
+    options.PublishMessage<CloseAccountingPeriodV1>()
+        .ToRabbitQueue("finance.period-close")
+        .UseDurableOutbox();
+    options.PublishMessage<IssueStatementV1>()
+        .ToRabbitQueue("finance.statements")
+        .UseDurableOutbox();
+    options.PublishMessage<ReissueStatementV1>()
+        .ToRabbitQueue("finance.statements")
+        .UseDurableOutbox();
+    options.PublishMessage<AccountingPeriodClosedV1>()
+        .ToRabbitExchange("finance.events")
+        .UseDurableOutbox();
+    options.PublishMessage<StatementAvailableV1>()
+        .ToRabbitExchange("finance.events")
+        .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
-        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id",
+        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "source_event_id",
         "service_actor_id", "service_subject_id", "service_issuer", "initiator_actor", "initiator_actor_id", "initiator_issuer", "causation_id");
     options.Policies.AutoApplyTransactions();
     var critterWatch = options.AddCritterWatchMonitoring(

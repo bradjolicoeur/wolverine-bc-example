@@ -14,4 +14,8 @@ public sealed record RunDailyAccrualV1(
     string Currency) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public string RunType { get; init; } = "Daily";
+    public string RunKey { get; init; } = string.Empty;
+    public string TimeZoneId { get; init; } = "America/New_York";
+    public int CalculationVersion { get; init; } = 1;
 }

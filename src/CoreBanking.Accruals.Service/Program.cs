@@ -1,0 +1,109 @@
+using CoreBanking.Accruals.Service.Features;
+using CoreBanking.Accruals.Service.Identity;
+using CoreBanking.Accruals.Service.Messaging;
+using CoreBanking.Accruals.Service.Persistence;
+using CoreBanking.Accruals.Service;
+using CoreBanking.ServiceDefaults;
+using JasperFx.MultiTenancy;
+using Npgsql;
+using Wolverine;
+using Wolverine.CritterWatch;
+using Wolverine.ErrorHandling;
+using Wolverine.Http;
+using Wolverine.Marten;
+using Wolverine.RabbitMQ;
+using Wolverine.RabbitMQ.Internal;
+using Marten.Exceptions;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
+var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(tenants);
+builder.AddAccrualsPersistence(tenants);
+var brokerUserId = builder.Configuration["ServiceProvenance:BrokerUserId"];
+if (brokerUserId != "accruals-service")
+    throw new InvalidOperationException("Accruals must use its provisioned RabbitMQ service identity.");
+var rabbitConnection = builder.Configuration.GetConnectionString("rabbitmq")
+    ?? throw new InvalidOperationException("Missing rabbitmq connection string.");
+var scheduleTimeZone = TimeZoneInfo.FindSystemTimeZoneById(AccrualDemoPolicy.TimeZoneId);
+
+builder.Host.UseWolverine(options =>
+{
+    options.ServiceName = "CoreBanking.Accruals.Service";
+    options.EnableRelayOfUserName = true;
+    options.Durability.Mode = DurabilityMode.Balanced;
+    options.Policies.UseDurableLocalQueues();
+    options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
+    options.Policies.OnException<RejectedAccountEventException>().MoveToErrorQueue();
+    options.Policies.OnException<NpgsqlException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnException<TimeoutException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnException<ConcurrentUpdateException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    var rabbitMq = options.UseRabbitMq(new Uri(rabbitConnection));
+    rabbitMq.DisableDeadLetterQueueing().AutoProvision();
+    rabbitMq.ConfigureSenders(senders => senders.UseInterop((runtime, endpoint) =>
+        new RabbitMqServiceIdentityMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), brokerUserId)));
+    options.ListenToRabbitQueue("accruals.account-events")
+        .UseInterop((runtime, endpoint) =>
+            new AccountEventEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
+        .UseDurableInbox().DisableDeadLetterQueueing();
+    options.PublishMessage<CoreBanking.Accounts.Contracts.V1.PostAccountAccrualV1>()
+        .ToRabbitQueue("accounts.accruals").UseDurableOutbox();
+    options.PublishMessage<CoreBanking.Accounts.Contracts.V1.CapitalizeInterestV1>()
+        .ToRabbitQueue("accounts.accruals").UseDurableOutbox();
+    options.PublishMessage<CoreBanking.Accruals.Contracts.V1.InterestAccruedV1>()
+        .ToRabbitExchange("accruals.events", exchange => exchange.BindQueue("finance.accruals"))
+        .UseDurableOutbox();
+    options.PublishMessage<CoreBanking.Accruals.Contracts.V1.FeeAssessedV1>()
+        .ToRabbitExchange("accruals.events", exchange => exchange.BindQueue("finance.accruals"))
+        .UseDurableOutbox();
+    options.PublishMessage<CoreBanking.Accruals.Contracts.V1.DailyAccrualCompletedV1>()
+        .ToRabbitExchange("accruals.events", exchange => exchange.BindQueue("finance.accruals"))
+        .UseDurableOutbox();
+    options.PublishMessage<CoreBanking.Accruals.Contracts.V1.PeriodCapitalizationCompletedV1>()
+        .ToRabbitExchange("accruals.events", exchange => exchange.BindQueue("finance.accruals"))
+        .UseDurableOutbox();
+    options.Policies.PropagateIncomingHeadersToOutgoing(
+        "actor_kind", "actor", "actor_id", "issuer", "tenant_id",
+        "service_actor_id", "service_subject_id", "service_issuer", "initiator_actor", "initiator_actor_id", "initiator_issuer");
+    options.Policies.AutoApplyTransactions();
+
+    foreach (var tenant in tenants.All)
+    {
+        var tenantId = tenant.TenantId;
+        options.Schedules.ScheduleRecurring<ScheduledBankDay>(
+            $"accruals-daily-{tenantId}", "0 17 * * *",
+            occurrence => ScheduledBankDay.For(tenantId, occurrence, scheduleTimeZone, "Daily"), scheduleTimeZone);
+        options.Schedules.ScheduleRecurring<ScheduledBankDay>(
+            $"accruals-month-end-{tenantId}", "5 17 28-31 * *",
+            occurrence => ScheduledBankDay.For(tenantId, occurrence, scheduleTimeZone, "MonthEnd"), scheduleTimeZone);
+    }
+
+    var critterWatch = options.AddCritterWatchMonitoring(
+        new Uri("rabbitmq://queue/critterwatch"),
+        new Uri("rabbitmq://queue/accruals"));
+    critterWatch.EnableEventStoreExplorer = true;
+    critterWatch.AllowDurableEndpoints = true;
+});
+
+builder.Services.AddHostedService<BankRealmReadiness>();
+builder.Services.AddWolverineHttp();
+builder.AddBankAuthentication(tenants);
+
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapDefaultEndpoints();
+app.MapWolverineEndpoints(options =>
+{
+    options.RequireAuthorizeOnAll();
+    options.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim);
+});
+app.Run();
+
+public partial class Program;

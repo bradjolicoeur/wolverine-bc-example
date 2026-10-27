@@ -22,4 +22,5 @@ public record AccountOpened(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AccountProductTermsSnapshotV1? Terms { get; init; }
+
 }

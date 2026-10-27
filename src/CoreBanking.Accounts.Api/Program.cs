@@ -35,6 +35,7 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedPartyEnvelopeException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedProductEnvelopeException>().MoveToErrorQueue();
+    options.Policies.OnException<RejectedAccrualCommandException>().MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
@@ -60,14 +61,33 @@ builder.Host.UseWolverine(options =>
         .UseInterop((runtime, endpoint) =>
             new ProductCatalogEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
         .UseDurableInbox().DisableDeadLetterQueueing();
+    options.ListenToRabbitQueue("accounts.accruals")
+        .UseInterop((runtime, endpoint) =>
+            new AccrualCommandEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
+        .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<AccountOpened>()
-        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-opened"))
+        .ToRabbitExchange("accounts.events", exchange =>
+        {
+            exchange.BindQueue("finance.account-opened");
+            exchange.BindQueue("accruals.account-events");
+        })
         .UseDurableOutbox();
     options.PublishMessage<AccountTransactionPostedV1>()
-        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("finance.account-transactions"))
+        .ToRabbitExchange("accounts.events", exchange =>
+        {
+            exchange.BindQueue("finance.account-transactions");
+            exchange.BindQueue("accruals.account-events");
+        })
+        .UseDurableOutbox();
+    options.PublishMessage<AccountLifecycleChangedV1>()
+        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("accruals.account-events"))
+        .UseDurableOutbox();
+    options.PublishMessage<AccountAccrualPostedV1>()
+        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("accruals.account-events"))
         .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
-        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher", "source_event_id");
+        "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "source_event_id",
+        "initiator_actor", "initiator_actor_id", "initiator_issuer");
     options.Policies.AutoApplyTransactions();
     var critterWatch = options.AddCritterWatchMonitoring(
         new Uri("rabbitmq://queue/critterwatch"),

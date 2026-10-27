@@ -12,6 +12,7 @@ var accountsRabbitPassword = builder.AddParameter("rabbitmq-accounts-password", 
 var financeRabbitPassword = builder.AddParameter("rabbitmq-finance-password", secret: true);
 var partyRabbitPassword = builder.AddParameter("rabbitmq-party-password", secret: true);
 var productsRabbitPassword = builder.AddParameter("rabbitmq-products-password", secret: true);
+var accrualsRabbitPassword = builder.AddParameter("rabbitmq-accruals-password", secret: true);
 var consoleRabbitPassword = builder.AddParameter("rabbitmq-critterwatch-password", secret: true);
 var adminUsername = builder.AddParameter("keycloak-admin-username");
 var adminPassword = builder.AddParameter("keycloak-admin-password", secret: true);
@@ -26,16 +27,20 @@ var partyDatabases = tenants.All.Select(bank => postgres.AddDatabase(bank.PartyC
 var partyMaster = postgres.AddDatabase("party-master");
 var productsDatabases = tenants.All.Select(bank => postgres.AddDatabase(bank.ProductsConnectionName)).ToArray();
 var productsMaster = postgres.AddDatabase("products-master");
+var accrualsDatabases = tenants.All.Select(bank => postgres.AddDatabase($"accruals-{bank.TenantId}")).ToArray();
+var accrualsMaster = postgres.AddDatabase("accruals-master");
 var consoleDb = postgres.AddDatabase("critterwatch");
 var rabbit = builder.AddRabbitMQ("rabbitmq", password: rabbitPassword)
     .WithManagementPlugin()
     .WithServiceUsers(("guest", rabbitPassword), ("accounts-service", accountsRabbitPassword),
         ("finance-service", financeRabbitPassword), ("party-service", partyRabbitPassword),
-        ("products-service", productsRabbitPassword), ("critterwatch", consoleRabbitPassword));
+        ("products-service", productsRabbitPassword), ("accruals-service", accrualsRabbitPassword),
+        ("critterwatch", consoleRabbitPassword));
 var accountsRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-accounts", "accounts-service", accountsRabbitPassword);
 var financeRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-finance", "finance-service", financeRabbitPassword);
 var partyRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-party", "party-service", partyRabbitPassword);
 var productsRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-products", "products-service", productsRabbitPassword);
+var accrualsRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-accruals", "accruals-service", accrualsRabbitPassword);
 var consoleRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-critterwatch", "critterwatch", consoleRabbitPassword);
 
 // Disposable realm imports are reapplied on every clean AppHost start.
@@ -87,10 +92,21 @@ var products = builder.AddProject<Projects.CoreBanking_Products_Service>("produc
     .WithReference(keycloak)
     .WaitFor(productsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
 
+var accruals = builder.AddProject<Projects.CoreBanking_Accruals_Service>("accruals-service")
+    .WithHttpEndpoint(port: 18087, name: "http")
+    .WithHttpHealthCheck("/health")
+    .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithReference(accrualsMaster).WithReference(accrualsRabbit, connectionName: "rabbitmq")
+    .WithEnvironment("ServiceProvenance__BrokerUserId", "accruals-service")
+    .WithReference(keycloak)
+    .WaitFor(accrualsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
+
 foreach (var database in accountsDatabases) accounts.WithReference(database).WaitFor(database);
 foreach (var database in financeDatabases) finance.WithReference(database).WaitFor(database);
 foreach (var database in partyDatabases) party.WithReference(database).WaitFor(database);
 foreach (var database in productsDatabases) products.WithReference(database).WaitFor(database);
+foreach (var database in accrualsDatabases) accruals.WithReference(database).WaitFor(database);
 for (var index = 0; index < tenants.All.Count; index++)
 {
     var bank = tenants.All[index];
@@ -99,6 +115,15 @@ for (var index = 0; index < tenants.All.Count; index++)
             .WithEnvironment("ServiceProvenance__FinanceClientSecret", financeClientSecret);
 
     products.WithEnvironment($"BankTenants__{index}__TenantId", bank.TenantId)
+        .WithEnvironment($"BankTenants__{index}__Realm", bank.Realm)
+        .WithEnvironment($"BankTenants__{index}__Issuer", bank.Issuer)
+        .WithEnvironment($"BankTenants__{index}__AccountsConnectionName", bank.AccountsConnectionName)
+        .WithEnvironment($"BankTenants__{index}__FinanceConnectionName", bank.FinanceConnectionName)
+        .WithEnvironment($"BankTenants__{index}__PartyConnectionName", bank.PartyConnectionName)
+        .WithEnvironment($"BankTenants__{index}__ProductsConnectionName", bank.ProductsConnectionName)
+        .WithEnvironment($"BankTenants__{index}__ServiceClientId", bank.ServiceClientId);
+
+    accruals.WithEnvironment($"BankTenants__{index}__TenantId", bank.TenantId)
         .WithEnvironment($"BankTenants__{index}__Realm", bank.Realm)
         .WithEnvironment($"BankTenants__{index}__Issuer", bank.Issuer)
         .WithEnvironment($"BankTenants__{index}__AccountsConnectionName", bank.AccountsConnectionName)

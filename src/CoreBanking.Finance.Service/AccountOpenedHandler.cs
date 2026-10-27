@@ -80,9 +80,11 @@ public static class AccountOpenedHandler
 
         logger.LogInformation("Recording initial balanced journal for account {AccountId}, tenant {TenantId}",
             message.AccountId, message.TenantId);
-        return MartenOps.StartStream<GLJournalTransaction>(message.AccountId,
-            new GLJournalPosted(message.AccountId, message.Currency,
-                [new("synthetic-cash", message.OpeningAmount), new("deposit-liability", -message.OpeningAmount)],
-                message.OpenedAt, message.Terms!.ProductId, message.Terms.ProductVersion, message.BusinessDate));
+        var posted = new GLJournalPosted(message.AccountId, message.Currency,
+            [new("synthetic-cash", message.OpeningAmount), new("deposit-liability", -message.OpeningAmount)],
+            message.OpenedAt, message.Terms!.ProductId, message.Terms.ProductVersion, message.BusinessDate,
+            message.AccountId, SourceFactType: nameof(AccountOpened), SourceEventTimestamp: message.OpenedAt);
+        GLJournalTransaction.ValidateForPosting(posted);
+        return MartenOps.StartStream<GLJournalTransaction>(message.AccountId, posted);
     }
 }

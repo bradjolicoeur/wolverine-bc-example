@@ -150,7 +150,11 @@ internal static class AccountTransactionCommand
             businessDate,
             effectiveAmount,
             currency,
-            TransactionType(operation)),
+            TransactionType(operation))
+        {
+            SourceEventTimestamp = postedAt,
+            SourceStreamVersion = eventStream.CurrentVersion + 1
+        },
             new DeliveryOptions
             {
                 TenantId = tenantId,

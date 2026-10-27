@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.Finance.Service.Features;
 using CoreBanking.ServiceDefaults;
 using RabbitMQ.Client;
@@ -13,7 +14,8 @@ public sealed class BankTenantEnvelopeMapper(
     IRabbitMqEnvelopeMapper native,
     BankTenantRegistry tenants,
     string brokerUserId = "finance-service",
-    string expectedPublisherUserId = "accounts-service") : IRabbitMqEnvelopeMapper
+    string expectedPublisherUserId = "accounts-service",
+    bool accountTransactionPosted = false) : IRabbitMqEnvelopeMapper
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -33,9 +35,18 @@ public sealed class BankTenantEnvelopeMapper(
             if (includesBearerToken || !string.Equals(incoming.UserId, expectedPublisherUserId, StringComparison.Ordinal))
                 throw new InvalidOperationException("Untrusted broker publisher identity.");
             envelope.Headers["authenticated_service_id"] = incoming.UserId;
-            var message = JsonSerializer.Deserialize<AccountOpened>(envelope.Data!, Json)
-                ?? throw new InvalidOperationException("Missing account-opening tenant contract.");
-            AccountOpenedHandler.ValidateContext(message, envelope, tenants);
+            if (accountTransactionPosted)
+            {
+                var message = JsonSerializer.Deserialize<AccountTransactionPostedV1>(envelope.Data!, Json)
+                    ?? throw new InvalidOperationException("Missing account transaction tenant contract.");
+                AccountTransactionPostedHandler.ValidateContext(message, envelope, tenants);
+            }
+            else
+            {
+                var message = JsonSerializer.Deserialize<AccountOpened>(envelope.Data!, Json)
+                    ?? throw new InvalidOperationException("Missing account-opening tenant contract.");
+                AccountOpenedHandler.ValidateContext(message, envelope, tenants);
+            }
         }
         catch (Exception exception) when (exception is InvalidOperationException or JsonException)
         {

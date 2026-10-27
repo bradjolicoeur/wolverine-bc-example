@@ -98,6 +98,17 @@ public sealed class AccountBalanceProjection : SingleStreamProjection<AccountBal
             released.Data.BusinessDate, released.Data.HoldId);
     }
 
+    public void Apply(IEvent<AccountAccrualPosted> posted, AccountBalanceReadModel balance)
+    {
+        if (posted.Data.AccrualType == "FeeAssessed")
+            balance.CurrentBalance -= posted.Data.Amount;
+        else if (posted.Data.AccrualType == "InterestCapitalized")
+            balance.CurrentBalance += posted.Data.Amount;
+        AddTransaction(balance, posted, posted.Data.TransactionId, posted.Data.SourceEventId,
+            posted.Data.OperationKey, posted.Data.AccrualType, posted.Data.Amount, posted.Data.Currency,
+            posted.Data.BusinessDate, null);
+    }
+
     public void Apply(IEvent<AccountFrozen> frozen, AccountBalanceReadModel balance) =>
         AddLifecycleEvent(balance, frozen, "Frozen", frozen.Data.ReasonCode, frozen.Data.BusinessDate, frozen.Data.OccurredAt);
 

@@ -18,4 +18,7 @@ public sealed record StatementAvailableV1(
     string Currency) : IIntegrationMessageV1
 {
     public int ContractVersion { get; init; } = 1;
+    public int Revision { get; init; } = 1;
+    public int? ReplacesRevision { get; init; }
+    public long ProjectionWatermark { get; init; }
 }

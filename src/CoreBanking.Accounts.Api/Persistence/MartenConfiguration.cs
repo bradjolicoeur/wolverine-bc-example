@@ -1,5 +1,6 @@
 using CoreBanking.ServiceDefaults;
 using CoreBanking.Accounts.Api.Features;
+using CoreBanking.Accounts.Contracts.V1;
 using JasperFx.Resources;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
@@ -33,6 +34,7 @@ public static class MartenConfiguration
         options.Schema.For<AvailableProduct>().UseOptimisticConcurrency(true);
         options.Schema.For<AccountTransactionIdempotencyRecord>();
         options.Schema.For<AccountLifecycleIdempotencyRecord>();
+        options.Schema.For<AccountAccrualIdempotencyRecord>();
         options.Schema.For<AccountBalanceReadModel>();
         options.Events.AddEventType<AccountOpened>();
         options.Events.AddEventType<AccountDepositPosted>();
@@ -44,6 +46,8 @@ public static class MartenConfiguration
         options.Events.AddEventType<AccountMarkedDormant>();
         options.Events.AddEventType<AccountReactivated>();
         options.Events.AddEventType<AccountClosed>();
+        options.Events.AddEventType<AccountAccrualPosted>();
+        options.Events.AddEventType<AccountLifecycleChangedV1>();
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;
         options.Events.MetadataConfig.CausationIdEnabled = true;

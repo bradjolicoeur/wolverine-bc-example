@@ -106,15 +106,24 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
         await UntilAsync(async () => await CountAsync($"finance-{tenant}", "mt_events", accountId) == 1,
             "Exactly one committed Finance journal");
 
-    public async Task WaitForHandledAsync(Guid messageId) =>
-        await UntilAsync(async () =>
+    public async Task WaitForHandledAsync(Guid messageId)
+    {
+        try
         {
-            foreach (var resource in new[] { "finance-demobank", "finance-master" })
-                if (await ScalarAsync(resource,
-                    "select count(*) from wolverine_incoming_envelopes where id = @id and status = 'Handled'", messageId) is long count && count == 1)
-                    return true;
-            return false;
-        }, "Durable inbox acknowledgement for the precise broker envelope");
+            await UntilAsync(async () =>
+            {
+                foreach (var resource in new[] { "finance-demobank", "finance-master" })
+                    if (await ScalarAsync(resource,
+                        "select count(*) from wolverine_incoming_envelopes where id = @id and status = 'Handled'", messageId) is long count && count == 1)
+                        return true;
+                return false;
+            }, "Durable inbox acknowledgement for the precise broker envelope");
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"{exception.Message}{Environment.NewLine}{await DescribeDeliveryAsync(messageId)}", exception);
+        }
+    }
 
     public async Task<string> DescribeDeliveryAsync(Guid messageId)
     {

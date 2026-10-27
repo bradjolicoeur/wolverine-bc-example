@@ -3,7 +3,9 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsAspireHost>true</IsAspireHost>
-    <AspireUseCliBundle>true</AspireUseCliBundle>
+    <!-- Keep dotnet run SDK-only: the CLI bundle can generate repo config and stop before AppHost startup. -->
+    <AspireUseCliBundle>false</AspireUseCliBundle>
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
     <UserSecretsId>corebanking-apphost-local-dev</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
@@ -12,6 +14,7 @@
     <ProjectReference Include="../CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
     <ProjectReference Include="../CoreBanking.CritterWatchConsole/CoreBanking.CritterWatchConsole.csproj" />
     <ProjectReference Include="../CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
+    <ProjectReference Include="../CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />

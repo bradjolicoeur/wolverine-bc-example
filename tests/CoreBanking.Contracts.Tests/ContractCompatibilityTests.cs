@@ -134,7 +134,10 @@ public class ContractCompatibilityTests
         Assert.Equal("CoreBanking.Contracts.V1.ProductVersionPublishedV1", new Wolverine.Envelope(complete).MessageType);
     }
 
-    private static object Sample(Type type) => type == typeof(string) ? "northbank"
+    private static object Sample(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(string) ? "northbank"
         : type == typeof(Guid) ? Guid.Parse("1df2c1cb-df00-4057-9ab4-39e3bf33c406")
         : type == typeof(DateOnly) ? new DateOnly(2026, 1, 2)
         : type == typeof(DateTimeOffset) ? DateTimeOffset.Parse("2026-01-02T03:04:05+00:00", System.Globalization.CultureInfo.InvariantCulture)
@@ -142,4 +145,5 @@ public class ContractCompatibilityTests
         : type == typeof(long) ? (object)7L
         : type == typeof(decimal) ? 100.25m
         : throw new InvalidOperationException($"Provide compatibility test data for {type}.");
+    }
 }
