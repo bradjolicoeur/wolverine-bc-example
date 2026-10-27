@@ -57,6 +57,20 @@ reissue is required to capture a fresh snapshot and watermarks. The old
 revision remains unchanged; only the new revision can show the late fact when
 its business date is within that statement period.
 
+Statements are captured revisions, not a parameterized `asOfTimestamp` API.
+Issuance selects Finance-owned journal facts for the account/product/version at
+the captured journal sequence watermark, then includes deposit-liability lines
+whose business date lies within the inclusive period boundaries (with their
+sign reversed for the customer statement). The period-close watermark is not
+the issuance cutoff: a reissue can include a later-recorded journal with an
+earlier business date. This is distinct from recorded-time account replay
+above. Statement GET freshness measures the statement projection against the
+latest statement-revision event; the separate trial-balance projection gate
+prevents issuance/reissue while journal processing is behind. A stopped
+statement projection can therefore return a stale older revision even after
+the new revision was durably issued. See the [two-tenant lag/recovery
+evidence](../validation/e6-finance-recovery.md).
+
 Accruals and Finance use the injectable .NET `TimeProvider` for domain
 operation timestamps, with the system clock as the service default. This clock
 does not control scheduler occurrence identity or Marten's persisted event

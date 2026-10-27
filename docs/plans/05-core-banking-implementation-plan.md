@@ -407,7 +407,7 @@ Tasks:
 - [x] Implement the `AccountingPeriod` stream and close gates for daily receipts, month-end capitalization, and a current balanced trial balance.
 - [x] Register the Finance-owned statement projection with `ProjectionLifecycle.Async`/Finance's async daemon and publish `StatementAvailable` after issuance/reissue.
 - [x] Add Finance HTTP endpoints for close, period read, trial balance, issue/reissue, and statement read with tenant-scoped freshness/watermarks.
-- [ ] Add as-of statement tests comparing the snapshot lines with source facts and asserting projection lag/recovery across every tenant DB; current tests cover close gates, watermarks, replay, reissue, and tenant isolation.
+- [x] Add captured-snapshot statement tests comparing exact lines with known Finance journal facts and asserting independent trial-balance/statement projection lag and recovery in both tenant DBs. Original revisions remain immutable; reason-coded reissue includes later-recorded, in-period facts. Combined targeted Finance runtime tests passed **8/8**; see [E6 validation evidence and test-seam limits](../validation/e6-finance-recovery.md). This is not a parameterized recorded-time statement replay API.
 - [x] Add correction/re-issue flow that appends a replacement statement event, never mutates issued history.
 
 ### E7 — Cross-cutting contracts, durability, error policy, idempotency

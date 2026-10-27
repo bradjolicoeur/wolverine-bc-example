@@ -18,7 +18,7 @@ using Xunit;
 namespace CoreBanking.Tests;
 
 [Collection(AspireCollection.Name)]
-public sealed class FinanceJournalRecoveryTests(AspireFixture fixture)
+public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -164,6 +164,9 @@ public sealed class FinanceJournalRecoveryTests(AspireFixture fixture)
         private readonly IReadOnlyDictionary<string, string> _connectionStrings;
 
         public IMessageBus Bus => _host.Services.GetRequiredService<IMessageBus>();
+        public IDocumentStore Store => _store;
+        public ValueTask<IProjectionDaemon> DaemonAsync(string tenant) =>
+            _host.Services.GetRequiredService<IProjectionCoordinator>().DaemonForDatabase(tenant);
         private FinanceTestHarness(
             IHost host, string schema, IReadOnlyDictionary<string, string> connectionStrings)
         {
@@ -193,6 +196,7 @@ public sealed class FinanceJournalRecoveryTests(AspireFixture fixture)
                 {
                     services.AddSingleton(tenants);
                     services.AddSingleton(databases);
+                    services.AddSingleton(TimeProvider.System);
                     services.AddMarten(options =>
                     {
                         options.DatabaseSchemaName = schema;
@@ -210,10 +214,12 @@ public sealed class FinanceJournalRecoveryTests(AspireFixture fixture)
                 })
                 .UseWolverine(options =>
                 {
-                    options.ServiceName = "CoreBanking.Tests.FinanceJournalRecovery";
+                    options.ServiceName = "CoreBanking.Finance.Service";
                     options.Durability.Mode = DurabilityMode.Balanced;
                     options.Policies.AutoApplyTransactions();
                     options.Discovery.IncludeType<JournalPostingProbeHandler>();
+                    options.Discovery.IncludeType(typeof(IssueStatementHandler));
+                    options.Discovery.IncludeType(typeof(ReissueStatementHandler));
                 })
                 .Build();
 
