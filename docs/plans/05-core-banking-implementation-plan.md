@@ -376,7 +376,7 @@ Tasks:
 - [x] Configure durable recurring daily and month-end schedules using Wolverine's scheduler, with explicit `America/New_York` dates and stable run keys.
 - [x] Implement daily accrual and month-end capitalization flows through Accounts with checkpoint/acknowledgement handling.
 - [x] Publish daily and capitalization completion facts for Finance period-close gates.
-- [ ] Add restart and DST/business-calendar schedule tests; no hold-expiry workflow is currently implemented.
+- [x] Add restart and DST/business-calendar schedule tests; the restart test exercises Wolverine's PostgreSQL durable scheduler in a second host, and no hold-expiry workflow is currently implemented. See [E5 schedule and late-correction validation](../validation/e5-late-corrections.md).
 - [x] Document the demo calendar: every calendar day, 17:00 daily and 17:05 on dates 28–31, with capitalization only on the month's final day. No holiday adjustment or fast-forward clock is provided.
 
 ### E6 — General Ledger, Statements, trial balance and as-of reporting

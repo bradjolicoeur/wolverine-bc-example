@@ -79,10 +79,10 @@ builder.Host.UseWolverine(options =>
     {
         var tenantId = tenant.TenantId;
         options.Schedules.ScheduleRecurring<ScheduledBankDay>(
-            $"accruals-daily-{tenantId}", "0 17 * * *",
+            $"accruals-daily-{tenantId}", AccrualScheduleDefinitions.DailyCronExpression,
             occurrence => ScheduledBankDay.For(tenantId, occurrence, scheduleTimeZone, "Daily"), scheduleTimeZone);
         options.Schedules.ScheduleRecurring<ScheduledBankDay>(
-            $"accruals-month-end-{tenantId}", "5 17 28-31 * *",
+            $"accruals-month-end-{tenantId}", AccrualScheduleDefinitions.MonthEndCronExpression,
             occurrence => ScheduledBankDay.For(tenantId, occurrence, scheduleTimeZone, "MonthEnd"), scheduleTimeZone);
     }
 

@@ -44,6 +44,23 @@ Contract assemblies reference only this kernel and WolverineFx for the public `[
 | Finance operator | `IssueStatementV1`, `ReissueStatementV1` | `finance.statements` | Finance Service | Implemented; immutable revision stream and asynchronous read model |
 | Finance Service | `StatementAvailableV1`, `AccountingPeriodClosedV1` | `finance.events` | Bank client / interested contexts | Implemented publisher; no consumer binding currently configured |
 
+### Accrual recurring schedules
+
+Accruals registers one daily recurring message and one month-end-candidate
+message per tenant. The shared schedule definitions are every calendar day at
+17:00 and 17:05 on dates 28–31 in `America/New_York`; the handler publishes
+capitalization only when the occurrence-derived bank date is the month's
+actual final date. Daily schedules include weekends. The example has no
+holiday calendar or clock fast-forward. Business date and stable run key are
+derived from Cronos/Wolverine's occurrence timestamp, not handler wall-clock
+time.
+
+The recurring agent stores the pending occurrence in Wolverine's durable
+PostgreSQL message store on the Accruals main database, alongside its
+recurring-message tracking row. The validated restart probe and DST/calendar
+dispatch evidence are recorded in
+[E5 late corrections and deterministic time](../validation/e5-late-corrections.md).
+
 ## Exchange and queue topology
 
 The Accounts API listens on `accounts` and consumes from `accounts.party-eligibility`, `accounts.product-catalog`, and `accounts.accruals`. It publishes account facts to `accounts.events`, bound to Finance's `finance.account-opened` and `finance.account-transactions` queues and Accruals' `accruals.account-events` queue. Products publishes `ProductVersionPublishedV1` and `ProductRetiredV1` on `products.events`, bound to `accounts.product-catalog`; Party publishes eligibility facts on `party.events`, bound to `accounts.party-eligibility`. Accruals consumes `accruals.account-events`, sends account commands to `accounts.accruals`, and publishes accrual facts on `accruals.events`, bound to `finance.accruals`. Finance consumes the account and accrual queues, control queues `finance.period-close` / `finance.statements`, and `finance.eod`; it publishes close/statement facts on `finance.events`, which currently has no consumer binding. The `accounts`, `products`, `party`, `accruals`, and `finance` control queues also serve their respective CritterWatch connections.
