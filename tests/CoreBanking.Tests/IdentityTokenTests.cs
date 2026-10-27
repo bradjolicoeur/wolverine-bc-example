@@ -72,6 +72,10 @@ public sealed class IdentityTokenTests(AspireFixture fixture)
         var token = await probe.TokenAsync(tenant, "teller");
         await probe.AssertDeniedWithoutWritesAsync(async () =>
         {
+            using var ownBank = await probe.SendAsync(HttpMethod.Get,
+                $"/api/tenants/{tenant}/accounts/{Guid.NewGuid()}", token);
+            Assert.Equal(HttpStatusCode.NotFound, ownBank.StatusCode);
+
             using var read = await probe.SendAsync(HttpMethod.Get, $"/api/tenants/{other}/accounts/{Guid.NewGuid()}", token);
             Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
             using var write = await probe.SendAsync(HttpMethod.Post, $"/api/tenants/{other}/accounts", token,
