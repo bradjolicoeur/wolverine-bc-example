@@ -252,6 +252,64 @@ Customer fixture claims align with explicit GUIDs above (`customer1`) and
 `22222222-2222-2222-2222-222222222222` (`customer2`); registration is explicit,
 not a production seed process. See [E2 API surface](docs/validation/e2-party.md).
 
+### Party-owned synthetic profiles
+
+Registration also accepts an optional `profile` object; the minimal payload above
+is unchanged. Profiles belong **only to Party**, in a mutable Marten document in
+that bank's Party database, committed with registration and its outbox. They never
+enter Party/onboarding event payloads, Wolverine commands, Rabbit contracts,
+Accounts, or diagnostic responses. Keycloak still owns authentication; profile
+names/contacts never change login identities or `party_id` claims.
+
+Example optional profile (send fictional data only):
+
+```json
+{
+  "kind": "person",
+  "legalName": "SYNTHETIC Alex Example",
+  "preferredName": "Alex",
+  "addresses": [
+    { "type": "mailing", "line1": "42 Fiction Avenue", "city": "Example City", "country": "US" }
+  ],
+  "contacts": [
+    { "type": "email", "value": "alex@example.com" },
+    { "type": "phone", "value": "SYNTH-PHONE-ABCDEFGH" }
+  ],
+  "taxIdentifiers": [
+    { "type": "SSN", "country": "US", "value": "SYNTH-US-SSN-ABCDEF12" }
+  ]
+}
+```
+
+- `kind`: `person` (optional `preferredName`) or `organization` (optional
+  `tradingName`); both require `legalName` starting `SYNTHETIC `.
+- Up to 10 addresses: `residential`, `mailing`, `registered`, or `business`;
+  `line1`, `city`, uppercase two-letter `country` required; `line2`, `region`,
+  `postalCode` optional. Countries are syntax-checked, not address-verified.
+- Up to 10 contacts: email restricted to `example.com/net/org`, or deliberately
+  non-dialable phone `SYNTH-PHONE-` plus eight uppercase letters/digits.
+- Up to five unique country/type tax identifiers. Person: US/SSN, CA/SIN,
+  GB/NINO; organization: US/EIN, CA/BN, GB/UTR. Each must be
+  `SYNTH-{country}-{type}-` plus eight uppercase letters/digits; actual tax numbers
+  and masked values are rejected. Responses contain **only** `maskedValue`,
+  e.g. `SYNTH-US-SSN-****EF12`, never the submitted `value`.
+- `GET /api/tenants/{tenantId}/parties/{partyId}/profile`: teller,
+  customer-service, auditor; customers may read only their validated `party_id`
+  (non-owner **403**). Missing profile **404**. `ops` has no access.
+- `PUT` on that same route: teller/customer-service only, body
+  `{"profile":{...}}`, full replacement, **200** masked profile. Omitted
+  collections become empty; omit/clear tax collections to remove identifiers.
+  Supply synthetic originals when retaining identifiers, not masked read values.
+  Missing Party **404**; invalid profile **400** without partial writes.
+  Wrong bank/role **403**, no token **401**.
+
+Registration idempotency includes the profile; replay never overwrites later
+edits. Profile changes do not rerun KYC or change eligibility. This intentionally
+small model has no profile history, verification, beneficial ownership, uniqueness
+registry, field encryption, or concurrency/version API (replacement is
+last-write-wins). Raw synthetic identifiers exist only in the Party document;
+masking is an API boundary, not encryption. No real PII should ever be submitted.
+
 ## Synthetic account-to-journal demo
 
 Accounts, Accruals and Finance HTTP routes require a named-bank JWT and the least-privilege

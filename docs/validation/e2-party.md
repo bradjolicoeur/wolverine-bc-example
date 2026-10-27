@@ -16,6 +16,55 @@
 - Party contracts: existing `PartyEligibleV1`, new `PartyIneligibleV1`. No names/documents/evidence in events. Per-tenant Accounts eligibility read model consumes these through authenticated broker envelopes.
 - Both account-opening routes require body `partyId` (plus existing fields). Missing/ineligible/foreign-tenant party yields 400 and no account. Customer reads require `party_id` ownership, not subject id. Wait for eligibility propagation before opening an approved account.
 
+## Optional synthetic profile extension
+
+See [README profile schema and limits](../../README.md#party-owned-synthetic-profiles)
+for the complete request contract and examples. The registration `profile` is
+optional; existing fixture/KYC payloads and eligibility contracts are unchanged.
+`GET`/`PUT /api/tenants/{tenantId}/parties/{partyId}/profile` manage a Party-owned
+mutable document, never an event-sourced profile. Registration uses one
+Marten/Wolverine transaction for streams, profile, idempotency and local KYC
+outbox. Profile data stays on HTTP ingress and in that document, not a durable
+Wolverine request message. Only a digest of a registration request is retained
+for idempotency; errors do not echo invalid values.
+
+Staff reads: teller/customer-service/auditor. Writes: teller/customer-service.
+Customers read only their own validated `party_id`; ownership is checked by the
+authorization policy before loading a document. Non-owner/foreign bank/ops
+requests return 403; missing Party/profile returns 404 for authorized callers.
+Authentication and ownership claims remain Keycloak-owned.
+
+`PartyProfileTests` covers person/organization data and all six country/type tax
+combinations, masked-only output, profile replacement, legacy registration,
+idempotency with subsequent edits, invalid/null/bounded inputs with no partial
+writes, staff role matrix, both tenant/ownership boundaries and anonymous denial.
+It captures actual Rabbit payloads and queries both Party and onboarding streams,
+requiring unchanged eligibility contracts and no profile fields/values in events.
+It also verifies that updates leave stream rows and projected eligibility unchanged.
+
+Run this and the directly coupled existing regressions **without another
+AppHost/test run**:
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore \
+  --nologo -v quiet -p:NoWarn=NU1507 \
+  --filter 'FullyQualifiedName~PartyProfileTests|FullyQualifiedName~PartyOnboardingTests|FullyQualifiedName~AuditPropagationTests|FullyQualifiedName~PartyBrokerProvenanceTests'
+```
+
+Verified 2026-10-27: **64 passed, 0 failed, 0 skipped** (39 profile cases plus
+25 existing onboarding/audit/broker regressions; 1 minute 16 seconds). This final
+cold run includes legacy idempotency digest compatibility, null/missing profile
+rejection and independent profiles sharing the same Party ID in both banks.
+Build succeeded; the existing AppHost ASPIRE010 bundle warning remains.
+Podman container listing and fixed-port/process checks were empty after teardown.
+
+Scope exclusions: no real tax IDs, verification/vendor checks, identity login
+management, beneficial ownership, profile audit history or profile-derived
+eligibility. PUT replaces the complete profile (last-write-wins); masking is not
+encryption. Existing `OnboardingStarted` retains its original synthetic KYC
+fixtures, but never any optional structured profile data.
+
 ## Pinned API verification
 
 - Compiled against Wolverine **6.51.1**, Marten **9.50.3** without adding/upgrading packages.

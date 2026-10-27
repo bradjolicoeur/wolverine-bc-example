@@ -254,6 +254,25 @@ Tasks:
 
 **Validation:** Wolverine 6.51.1 / Marten 9.50.3 APIs compiled; build 0 warnings/errors; contracts 53/53. Two consecutive cold full Aspire suites each passed 127/127, failed/skipped 0. Podman `ps -a` and service/DCP process checks empty afterward. Tests retain strict no-write/ownership/tenant/provenance assertions. See `docs/validation/e2-party.md`.
 
+**E2-S3 — Party-owned synthetic profiles.** *As a bank onboarding clerk, I want
+to manage fictional person/organization profiles without spreading identity
+details into other bounded contexts.*
+
+- [x] Optional structured registration profile; existing minimal registration and
+  deterministic screening unchanged.
+- [x] Party-only mutable Marten document with legal/preferred/trading names,
+  typed addresses/contacts and strictly prefixed synthetic country/type tax IDs.
+- [x] Tenant-authorized profile GET/full-replacement PUT; customer self-read,
+  staff-only mutation, masked-only tax output and no-write validation failures.
+- [x] No structured profile data in events, integration messages or diagnostic
+  responses; Keycloak remains the authentication authority.
+- [x] Extend the existing serialized Aspire tests for profile lifecycle,
+  privacy/eligibility invariants, idempotency, and role/tenant/ownership denials.
+
+The model deliberately excludes real KYC, beneficial ownership, profile
+history, encryption and concurrency tokens. See
+`docs/validation/e2-party.md` and the README for limits and validation commands.
+
 ### E3 — Product Catalog and immutable versions
 
 **E3-S1 — Publish effective-dated deposit products.** *As a product manager, I want to create and publish versioned savings terms so that each account can retain the terms in force when it opened.* **Owner:** Backend · **Size:** M

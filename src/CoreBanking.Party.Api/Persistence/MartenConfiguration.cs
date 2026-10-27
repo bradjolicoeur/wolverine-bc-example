@@ -31,6 +31,7 @@ public static class MartenConfiguration
                 mapping.AddSingleTenantDatabase(database.ConnectionString, database.TenantId);
         });
         options.Schema.For<PartyRegistrationIdempotency>();
+        options.Schema.For<PartyProfile>();
         options.Events.AddEventType<PartyRegistered>();
         options.Events.AddEventType<PartyScreened>();
         options.Events.AddEventType<OnboardingStarted>();

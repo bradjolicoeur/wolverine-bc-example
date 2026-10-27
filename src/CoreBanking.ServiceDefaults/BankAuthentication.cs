@@ -24,6 +24,7 @@ public static class BankAuthentication
         public const string AccountRead = "AccountRead";
         public const string PartyWrite = "PartyWrite";
         public const string PartyRead = "PartyRead";
+        public const string PartyProfileRead = "PartyProfileRead";
         public const string ProductRead = "ProductRead";
     }
 
@@ -108,6 +109,17 @@ public static class BankAuthentication
             options.AddPolicy(Policies.PartyRead, policy => policy.AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor")
                 .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+            options.AddPolicy(Policies.PartyProfileRead, policy => policy.AddAuthenticationSchemes(Scheme)
+                .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor", "customer")
+                .RequireAssertion(context =>
+                {
+                    var http = context.Resource as HttpContext;
+                    return AllowsRequest(context.User, http, tenants) &&
+                        (!context.User.IsInRole("customer") ||
+                         Guid.TryParse(context.User.FindFirst("party_id")?.Value, out var owner) &&
+                         http?.Request.RouteValues["partyId"] is { } route &&
+                         Guid.TryParse(route.ToString(), out var partyId) && owner == partyId);
+                }));
             options.AddPolicy(Policies.AccountRead, policy => policy
                 .AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser()

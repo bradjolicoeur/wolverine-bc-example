@@ -16,6 +16,12 @@ public static class RegisterPartyHandler
 {
     public static async Task<RegisterPartyResponse> Handle(RegisterParty command, IDocumentSession session,
         IMessageContext messages, CancellationToken cancellationToken)
+        => await Register(command, session, messages, cancellationToken);
+
+    // HTTP profile data never becomes a Wolverine message or durable envelope.
+    internal static async Task<RegisterPartyResponse> Register(RegisterParty command, IDocumentSession session,
+        IMessageContext messages, CancellationToken cancellationToken, PartyProfileData? profile = null,
+        DeliveryOptions? delivery = null)
     {
         if (command.PartyId == Guid.Empty || !SyntheticKycRules.IsSynthetic(command.SyntheticName, command.SyntheticDocument))
             throw new ArgumentException("A non-empty party id and explicitly synthetic fixtures are required.");
@@ -35,9 +41,11 @@ public static class RegisterPartyHandler
         session.Events.StartStream<Domain.Party>(command.PartyId, new PartyRegistered(caseId, now));
         session.Events.StartStream<OnboardingCase>(caseId,
             new OnboardingStarted(command.PartyId, command.SyntheticName, command.SyntheticDocument, now));
+        if (profile is not null)
+            session.Store(new PartyProfile { Id = command.PartyId, Profile = profile });
         if (command.IdempotencyId is not null)
             session.Store(new PartyRegistrationIdempotency(command.IdempotencyId, command.RequestDigest!, command.PartyId, caseId));
-        await messages.PublishAsync(new RunSyntheticKyc(caseId), new DeliveryOptions { TenantId = session.TenantId });
+        await messages.PublishAsync(new RunSyntheticKyc(caseId), delivery ?? new DeliveryOptions { TenantId = session.TenantId });
         return new(command.PartyId, caseId);
     }
 }
