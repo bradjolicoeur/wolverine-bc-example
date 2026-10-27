@@ -1,6 +1,7 @@
 using CoreBanking.Finance.Contracts;
 using CoreBanking.Finance.Contracts.V1;
 using Marten.Exceptions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using CoreBanking.Finance.Service;
 using CoreBanking.Finance.Service.Persistence;
 using CoreBanking.Finance.Service.Messaging;
@@ -18,6 +19,7 @@ using Wolverine.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddFinancePersistence(tenants);

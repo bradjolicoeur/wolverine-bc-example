@@ -105,6 +105,24 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         var replayedRevision = Get(afterReplay.RootElement, "revisions").EnumerateArray().Single();
         Assert.Equal(firstIssuedAt, Get(replayedRevision, "issuedAt").GetDateTimeOffset());
 
+        var lateSourceId = Guid.NewGuid();
+        var lateFact = new InterestAccruedV1(
+            "demobank", Guid.NewGuid(), Guid.NewGuid(), account, productId, productVersion,
+            lateSourceId, end, 1.25m, "USD")
+        {
+            RunKey = $"test:late:{lateSourceId:D}",
+            BasisBalance = 65m
+        };
+        await PublishAccrualReceiptAsync(
+            "CoreBanking.Contracts.V1.InterestAccruedV1", lateFact, lateFact.CorrelationId);
+        using var freshAfterLateFact = await WaitForFreshTrialBalanceAsync(identity, auditor);
+        using var unchangedPeriod = await WaitForPeriodAsync(identity, auditor, periodId);
+        Assert.Equal(closed.RootElement.GetRawText(), unchangedPeriod.RootElement.GetRawText());
+        using var unchangedStatement = await WaitForStatementAsync(
+            identity, auditor, account, statementId, revisionCount: 1);
+        Assert.Equal(firstRevision.GetRawText(),
+            Get(unchangedStatement.RootElement, "revisions").EnumerateArray().Single().GetRawText());
+
         const string correctionReason = "Corrected statement after reconciliation";
         using var reissue = await identity.SendFinanceAsync(HttpMethod.Post, "/api/finance/statements/reissue", ops,
             new ReissueStatementV1("demobank", Guid.NewGuid(), statementId, correctionReason));
@@ -118,6 +136,17 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         Assert.Equal(1, Get(revisions[1], "replacesRevision").GetInt32());
         Assert.Equal(correctionReason, Get(revisions[1], "correctionReason").GetString());
         AssertRevisionWatermarks(corrected.RootElement, revisions[1]);
+        Assert.Equal(firstRevision.GetRawText(), revisions[0].GetRawText());
+        var lateLine = Assert.Single(Get(revisions[1], "lines").EnumerateArray(),
+            line => Get(line, "sourceEventId").GetGuid() == lateSourceId);
+        Assert.Equal(end, DateOnly.Parse(Get(lateLine, "businessDate").GetString()!));
+        Assert.Equal(1.25m, Get(lateLine, "amount").GetDecimal());
+        Assert.Equal("deposit-liability", Get(lateLine, "account").GetString());
+        Assert.Equal("USD", Get(lateLine, "currency").GetString());
+        Assert.True(Get(revisions[1], "eventWatermark").GetInt64() >
+                    Get(revisions[0], "eventWatermark").GetInt64());
+        Assert.True(Get(revisions[1], "projectionWatermark").GetInt64() >
+                    Get(revisions[0], "projectionWatermark").GetInt64());
 
         using var hiddenStatement = await identity.SendFinanceAsync(
             HttpMethod.Get, $"/api/finance/accounts/{account:D}/statements/{statementId:D}", harborAuditor);

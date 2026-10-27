@@ -20,6 +20,7 @@ public static class TriggerEndOfDayEndpoint
         BankTenantRegistry tenants,
         FinanceJobsIdentityProvider serviceIdentity,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var tenantId = tenants.ResolveTenant(http.User);
@@ -39,7 +40,7 @@ public static class TriggerEndOfDayEndpoint
         var jobId = Guid.NewGuid();
         var correlationId = messages.CorrelationId ?? http.TraceIdentifier;
         await messages.PublishAsync(new EndOfDayRunRequested(
-            jobId, tenantId, DateTimeOffset.UtcNow, service.ClientId, service.SubjectId, service.Issuer,
+            jobId, tenantId, timeProvider.GetUtcNow(), service.ClientId, service.SubjectId, service.Issuer,
             actor, subject, issuer!), new DeliveryOptions
         {
             TenantId = tenantId,

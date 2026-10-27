@@ -36,6 +36,7 @@ public static class GetStatementEndpoint
         HttpContext http,
         BankTenantRegistry tenants,
         IDocumentStore store,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var tenantId = tenants.ResolveTenant(http.User);
@@ -53,7 +54,7 @@ public static class GetStatementEndpoint
             .Where(row => row.ShardName.StartsWith(nameof(StatementReadModel), StringComparison.Ordinal))
             .MaxBy(row => row.Sequence);
         double? age = progress?.LastUpdated is { } updatedAt
-            ? Math.Max(0, (DateTimeOffset.UtcNow - updatedAt).TotalSeconds)
+            ? Math.Max(0, (timeProvider.GetUtcNow() - updatedAt).TotalSeconds)
             : null;
 
         return Results.Ok(new GetStatementResponse(

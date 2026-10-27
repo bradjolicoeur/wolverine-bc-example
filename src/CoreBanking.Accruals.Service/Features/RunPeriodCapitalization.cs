@@ -13,6 +13,7 @@ public static class RunPeriodCapitalizationHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var expectedKey = $"{command.TenantId}:{command.BusinessDate:yyyy-MM-dd}:MonthEnd:calc-v{command.CalculationVersion}";
@@ -37,10 +38,11 @@ public static class RunPeriodCapitalizationHandler
         var computedRequests = new List<CapitalizationRequested>();
         if (batch is null)
         {
+            var now = timeProvider.GetUtcNow();
             ApplyAudit(session, envelope, command.RunKey, command.CorrelationId);
             stream.AppendOne(new CapitalizationBatchStarted(
                 command.TenantId, batchId, command.CorrelationId, command.BusinessDate, command.RunKey,
-                command.TimeZoneId, command.CalculationVersion, DateTimeOffset.UtcNow));
+                command.TimeZoneId, command.CalculationVersion, now));
             var accounts = await session.Query<AccrualAccountSnapshot>()
                 .Where(account => account.Status != "Closed" && account.OpeningBusinessDate <= command.BusinessDate)
                 .ToListAsync(cancellationToken);
@@ -67,13 +69,13 @@ public static class RunPeriodCapitalizationHandler
                     command.BusinessDate, outstanding, account.Currency, command.CalculationVersion,
                     basis, terms.DayCountConvention, terms.RoundingPolicy,
                     latest?.SourceEventTimestamp ?? account.OpenedAt, latest?.SourceStreamVersion,
-                    DateTimeOffset.UtcNow);
+                    now);
                 stream.AppendOne(request);
                 computedRequests.Add(request);
             }
             var currencies = AccrualDemoPolicy.SupportedCurrencies;
             stream.AppendOne(new CapitalizationRequestsCheckpointed(
-                batchId, DateTimeOffset.UtcNow, computedRequests.Count)
+                batchId, now, computedRequests.Count)
             {
                 Currencies = currencies
             });

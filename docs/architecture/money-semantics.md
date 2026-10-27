@@ -37,6 +37,32 @@ that policy but does not add a dedicated correction endpoint; compensating
 postings use the ordinary posting flow until a separately authorized correction
 workflow is designed.
 
+## Accruals, closed periods, and statement corrections
+
+Accrual schedules take their bank business date and stable run key from the
+scheduler occurrence in the configured bank time zone, not from the time a
+delayed message is handled. A completed accrual date is immutable: a late
+account input is recorded once with its original business date and source
+metadata, but does not rewrite, reopen, or recalculate that completed batch.
+The late fact may affect later as-of accrual calculations; this example does
+not automatically route it into the next open period or reject a legitimate
+delivered fact.
+
+Finance likewise records a delivered late source fact with its original
+business date and actual posting time. It does not change an accounting
+period's close event or its event/projection watermarks, and it cannot alter a
+statement revision already issued from an earlier snapshot. After Finance
+projections include the later fact, an authorized, reason-coded statement
+reissue is required to capture a fresh snapshot and watermarks. The old
+revision remains unchanged; only the new revision can show the late fact when
+its business date is within that statement period.
+
+Accruals and Finance use the injectable .NET `TimeProvider` for domain
+operation timestamps, with the system clock as the service default. This clock
+does not control scheduler occurrence identity or Marten's persisted event
+`Timestamp`; Marten continues to assign its recorded timestamp during
+persistence.
+
 ## Account lifecycle
 
 Freeze is allowed from Open or Dormant; unfreeze is allowed only from Frozen.

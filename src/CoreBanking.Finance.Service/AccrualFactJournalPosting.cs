@@ -57,6 +57,7 @@ public static class AccrualFactJournalPosting
         IDocumentSession session,
         BankTenantRegistry tenants,
         ILogger<GLJournalTransaction> logger,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ValidateContext(fact, envelope, tenants);
@@ -90,7 +91,7 @@ public static class AccrualFactJournalPosting
             fact.AccountId,
             fact.Currency,
             lines,
-            DateTimeOffset.UtcNow,
+            timeProvider.GetUtcNow(),
             fact.ProductId,
             fact.ProductVersion,
             fact.BusinessDate,

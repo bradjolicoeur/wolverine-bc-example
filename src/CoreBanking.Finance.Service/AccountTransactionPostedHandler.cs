@@ -22,6 +22,7 @@ public static class AccountTransactionPostedHandler
         IDocumentSession session,
         BankTenantRegistry tenants,
         ILogger<GLJournalTransaction> logger,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ValidateContext(message, envelope, tenants);
@@ -57,7 +58,7 @@ public static class AccountTransactionPostedHandler
             message.AccountId,
             message.Currency,
             lines,
-            DateTimeOffset.UtcNow,
+            timeProvider.GetUtcNow(),
             message.ProductId,
             message.ProductVersion,
             message.BusinessDate,

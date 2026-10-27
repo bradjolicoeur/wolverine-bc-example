@@ -5,6 +5,7 @@ using CoreBanking.Accruals.Service.Persistence;
 using CoreBanking.Accruals.Service;
 using CoreBanking.ServiceDefaults;
 using JasperFx.MultiTenancy;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Wolverine;
 using Wolverine.CritterWatch;
@@ -17,6 +18,7 @@ using Marten.Exceptions;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddAccrualsPersistence(tenants);

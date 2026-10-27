@@ -27,6 +27,7 @@ public static class GetTrialBalanceEndpoint
         HttpContext http,
         BankTenantRegistry tenants,
         IDocumentStore store,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var tenantId = tenants.ResolveTenant(http.User);
@@ -46,7 +47,7 @@ public static class GetTrialBalanceEndpoint
         var currentPosition = statistics.EventCount == 0 ? 0 : statistics.EventSequenceNumber;
         var projectionPosition = progress?.Sequence ?? 0;
         double? progressAge = progress?.LastUpdated is { } updatedAt
-            ? Math.Max(0, (DateTimeOffset.UtcNow - updatedAt).TotalSeconds)
+            ? Math.Max(0, (timeProvider.GetUtcNow() - updatedAt).TotalSeconds)
             : null;
         var lines = balance?.Balances
             .OrderBy(currency => currency.Key, StringComparer.Ordinal)

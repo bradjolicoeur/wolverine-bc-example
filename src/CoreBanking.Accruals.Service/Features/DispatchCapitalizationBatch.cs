@@ -19,6 +19,7 @@ public static class DispatchCapitalizationBatchHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (session.TenantId != command.TenantId || envelope.TenantId != command.TenantId)
@@ -31,6 +32,7 @@ public static class DispatchCapitalizationBatchHandler
 
         async Task CompleteBatch()
         {
+            var now = timeProvider.GetUtcNow();
             var currencies = batch.Currencies.Length > 0
                 ? batch.Currencies
                 : AccrualDemoPolicy.SupportedCurrencies;
@@ -46,8 +48,8 @@ public static class DispatchCapitalizationBatchHandler
             session.SetHeader("service_actor_id", "accruals-service");
             session.SetHeader("service_issuer", "rabbitmq");
             if (!batch.Applied)
-                stream.AppendOne(new CapitalizationBatchApplied(DateTimeOffset.UtcNow));
-            stream.AppendOne(new PeriodCapitalizationCompletionPublished(batch.Id, DateTimeOffset.UtcNow));
+                stream.AppendOne(new CapitalizationBatchApplied(now));
+            stream.AppendOne(new PeriodCapitalizationCompletionPublished(batch.Id, now));
 
             foreach (var currency in currencies)
             {

@@ -105,6 +105,7 @@ public static class StatementIssuance
         IDocumentStore store,
         CoreBanking.ServiceDefaults.BankTenantRegistry tenants,
         IMessageContext context,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ValidateCommand(message.TenantId, message.CorrelationId, message.StatementId, envelope, tenants, context.TenantId);
@@ -130,11 +131,9 @@ public static class StatementIssuance
         var snapshot = await BuildSnapshotAsync(
             session, store, message.TenantId, message.AccountId, message.ProductId, message.ProductVersion,
             message.PeriodStart, message.PeriodEnd, cancellationToken);
-        var issuedAt = DateTimeOffset.UtcNow;
-        var issued = new StatementRevisionIssuedEvent(
+        var issued = CreateRevisionEvent(
             message.TenantId, message.StatementId, message.AccountId, message.ProductId, message.ProductVersion,
-            snapshot.Currency, message.PeriodStart, message.PeriodEnd, 1, null, null, issuedAt, snapshot.EventWatermark,
-            snapshot.ProjectionWatermark, snapshot.Lines);
+            snapshot.Currency, message.PeriodStart, message.PeriodEnd, 1, null, null, snapshot, timeProvider);
         await PublishAvailableAsync(message, issued, context);
         SetAudit(session, message.CorrelationId, envelope);
         return MartenOps.StartStream<StatementArtifact>(message.StatementId, issued);
@@ -147,6 +146,7 @@ public static class StatementIssuance
         IDocumentStore store,
         CoreBanking.ServiceDefaults.BankTenantRegistry tenants,
         IMessageContext context,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ValidateCommand(message.TenantId, message.CorrelationId, message.StatementId, envelope, tenants, context.TenantId);
@@ -164,14 +164,32 @@ public static class StatementIssuance
         var snapshot = await BuildSnapshotAsync(
             session, store, message.TenantId, artifact.AccountId, artifact.ProductId, artifact.ProductVersion,
             artifact.PeriodStart, artifact.PeriodEnd, cancellationToken);
-        var issued = new StatementRevisionIssuedEvent(
+        var issued = CreateRevisionEvent(
             message.TenantId, message.StatementId, artifact.AccountId, artifact.ProductId, artifact.ProductVersion,
-            snapshot.Currency, artifact.PeriodStart, artifact.PeriodEnd, artifact.CurrentRevision + 1, artifact.CurrentRevision,
-            message.Reason, DateTimeOffset.UtcNow, snapshot.EventWatermark, snapshot.ProjectionWatermark, snapshot.Lines);
+            snapshot.Currency, artifact.PeriodStart, artifact.PeriodEnd, artifact.CurrentRevision + 1,
+            artifact.CurrentRevision, message.Reason, snapshot, timeProvider);
         await PublishAvailableAsync(message, issued, context);
         SetAudit(session, message.CorrelationId, envelope);
         session.Events.Append(message.StatementId, issued);
     }
+
+    public static StatementRevisionIssuedEvent CreateRevisionEvent(
+        string tenantId,
+        Guid statementId,
+        Guid accountId,
+        Guid productId,
+        int productVersion,
+        string currency,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        int revision,
+        int? replacesRevision,
+        string? correctionReason,
+        (long EventWatermark, long ProjectionWatermark, string Currency, StatementJournalLine[] Lines) snapshot,
+        TimeProvider timeProvider) =>
+        new(tenantId, statementId, accountId, productId, productVersion, currency, periodStart, periodEnd,
+            revision, replacesRevision, correctionReason, timeProvider.GetUtcNow(), snapshot.EventWatermark,
+            snapshot.ProjectionWatermark, snapshot.Lines);
 
     private static async Task PublishAvailableAsync(
         IssueStatementV1 message, StatementRevisionIssuedEvent issued, IMessageContext context) =>

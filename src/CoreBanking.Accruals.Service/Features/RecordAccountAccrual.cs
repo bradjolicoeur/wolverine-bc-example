@@ -14,6 +14,7 @@ public static class RecordAccountAccrualHandler
         IDocumentSession session,
         IMessageContext messages,
         CoreBanking.ServiceDefaults.BankTenantRegistry tenants,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         AccountEventContext.Validate(message, envelope, tenants);
@@ -40,7 +41,7 @@ public static class RecordAccountAccrualHandler
 
         if (message.AccrualType == "InterestCapitalized")
         {
-            await AcknowledgeCapitalization(message, envelope, session, messages, cancellationToken);
+            await AcknowledgeCapitalization(message, envelope, session, messages, timeProvider, cancellationToken);
             return;
         }
 
@@ -52,9 +53,10 @@ public static class RecordAccountAccrualHandler
             batch.RunKey != message.RunKey || batch.BusinessDate != message.BusinessDate)
             throw new InvalidOperationException("Account accrual acknowledgement does not match its durable calculation result.");
 
+        var now = timeProvider.GetUtcNow();
         ApplyAudit(session, envelope, message.OperationKey, message.CorrelationId);
         if (!batch.AcknowledgedSourceEventIds.Contains(message.SourceEventId))
-            stream.AppendOne(new AccrualPostingAcknowledged(message.AccountId, message.SourceEventId, DateTimeOffset.UtcNow));
+            stream.AppendOne(new AccrualPostingAcknowledged(message.AccountId, message.SourceEventId, now));
 
         if (message.AccrualType == "InterestAccrued")
         {
@@ -100,8 +102,8 @@ public static class RecordAccountAccrualHandler
         if (allAcknowledged && !batch.CompletionPublished)
         {
             if (!batch.Posted)
-                stream.AppendOne(new AccrualBatchPosted(DateTimeOffset.UtcNow));
-            stream.AppendOne(new DailyAccrualCompletionPublished(batch.Id, DateTimeOffset.UtcNow));
+                stream.AppendOne(new AccrualBatchPosted(now));
+            stream.AppendOne(new DailyAccrualCompletionPublished(batch.Id, now));
             var currency = batch.Results.Select(result => result.Currency).Distinct(StringComparer.Ordinal).Single();
             if (currency != batch.Currency)
                 throw new InvalidOperationException("Daily accrual results contain a currency different from the batch currency.");
@@ -123,6 +125,7 @@ public static class RecordAccountAccrualHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var stream = await session.Events.FetchForWriting<CapitalizationBatch>(message.AccrualRunId, cancellationToken);
@@ -133,17 +136,18 @@ public static class RecordAccountAccrualHandler
             request.BusinessDate != message.BusinessDate || !batch.RequestsCheckpointed)
             throw new InvalidOperationException("Account capitalization acknowledgement does not match its durable request.");
 
+        var now = timeProvider.GetUtcNow();
         ApplyAudit(session, envelope, message.OperationKey, message.CorrelationId);
         if (!batch.AppliedSourceEventIds.Contains(message.SourceEventId))
-            stream.AppendOne(new CapitalizationApplied(message.AccountId, message.SourceEventId, DateTimeOffset.UtcNow));
+            stream.AppendOne(new CapitalizationApplied(message.AccountId, message.SourceEventId, now));
 
         var allApplied = batch.Requests.All(candidate => batch.AppliedSourceEventIds.Contains(candidate.SourceEventId) ||
                                                          candidate.SourceEventId == message.SourceEventId);
         if (!batch.CompletionPublished && allApplied)
         {
             if (!batch.Applied)
-                stream.AppendOne(new CapitalizationBatchApplied(DateTimeOffset.UtcNow));
-            stream.AppendOne(new PeriodCapitalizationCompletionPublished(batch.Id, DateTimeOffset.UtcNow));
+                stream.AppendOne(new CapitalizationBatchApplied(now));
+            stream.AppendOne(new PeriodCapitalizationCompletionPublished(batch.Id, now));
             var currencies = batch.Currencies.Length > 0
                 ? batch.Currencies
                 : AccrualDemoPolicy.SupportedCurrencies;

@@ -23,8 +23,9 @@ public static class FeeAssessedHandler
         IDocumentSession session,
         BankTenantRegistry tenants,
         ILogger<GLJournalTransaction> logger,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        AccrualFactJournalPosting.PostAsync(ToFact(message), envelope, session, tenants, logger, cancellationToken);
+        AccrualFactJournalPosting.PostAsync(ToFact(message), envelope, session, tenants, logger, timeProvider, cancellationToken);
 
     public static AccrualJournalFact ToFact(FeeAssessedV1 message)
     {

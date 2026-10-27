@@ -12,6 +12,7 @@ public static class RunDailyAccrualHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         Validate(command, envelope, session);
@@ -27,11 +28,12 @@ public static class RunDailyAccrualHandler
         var computedResults = new List<AccrualCalculated>();
         if (batch is null)
         {
+            var now = timeProvider.GetUtcNow();
             ApplyAudit(session, envelope, command.RunKey, command.CorrelationId);
             stream.AppendOne(new AccrualBatchStarted(
                 command.TenantId, command.AccrualRunId, command.CorrelationId, command.ProductId,
                 command.ProductVersion, command.BusinessDate, command.RunType, command.RunKey,
-                command.TimeZoneId, command.CalculationVersion, DateTimeOffset.UtcNow)
+                command.TimeZoneId, command.CalculationVersion, now)
             {
                 Currency = command.Currency
             });
@@ -79,7 +81,7 @@ public static class RunDailyAccrualHandler
                 }
             }
             stream.AppendOne(new AccrualBatchCompleted(
-                command.AccrualRunId, DateTimeOffset.UtcNow, computedResults.Count)
+                command.AccrualRunId, now, computedResults.Count)
             {
                 AccountsProcessed = accounts.Count
             });

@@ -20,6 +20,7 @@ public static class IssueStatementHandler
         IDocumentStore store,
         BankTenantRegistry tenants,
         IMessageContext context,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        StatementIssuance.IssueAsync(message, envelope, session, store, tenants, context, cancellationToken);
+        StatementIssuance.IssueAsync(message, envelope, session, store, tenants, context, timeProvider, cancellationToken);
 }

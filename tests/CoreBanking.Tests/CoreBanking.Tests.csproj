@@ -17,6 +17,7 @@
     <ProjectReference Include="../../src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
   </ItemGroup>
   <ItemGroup>

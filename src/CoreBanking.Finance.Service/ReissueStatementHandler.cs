@@ -20,6 +20,7 @@ public static class ReissueStatementHandler
         IDocumentStore store,
         BankTenantRegistry tenants,
         IMessageContext context,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        StatementIssuance.ReissueAsync(message, envelope, session, store, tenants, context, cancellationToken);
+        StatementIssuance.ReissueAsync(message, envelope, session, store, tenants, context, timeProvider, cancellationToken);
 }

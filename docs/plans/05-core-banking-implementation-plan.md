@@ -362,7 +362,7 @@ Tasks:
 - [x] Implement `RunDailyAccrual` batching by tenant/account and persist checkpoint/results before publishing account accrual commands.
 - [x] Add unique accrual operation keys and resume logic for partial batch failure.
 - [x] Record business-effective date and source event timestamp/stream version for accrual inputs and results.
-- [ ] Define late-correction treatment for closed periods and provide an injectable deterministic clock for repeatable schedule/timestamp tests.
+- [x] Define closed-period late-fact treatment and use an injectable `TimeProvider` for repeatable schedule/timestamp behavior; see [E5 late corrections and deterministic time](../validation/e5-late-corrections.md).
 - [x] Add golden tests covering leap day, rounding, product-version selection, partial posting retry, and duplicate daily run.
 
 **E5-S2 — Schedule runs and capitalize period interest.** *As a bank operations scheduler, I want to trigger EOD and month-end jobs at business-calendar cutoffs so that daily accrual and capitalization happen in the correct period.* **Owner:** Platform · **Size:** L

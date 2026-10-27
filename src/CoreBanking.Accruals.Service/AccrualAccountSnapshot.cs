@@ -228,7 +228,7 @@ public static class AccrualDemoPolicy
     public const string DailyCutoff = "17:00 local time";
     public const string Calendar = "Every calendar day; no holiday or business-day adjustment.";
     public const string FeeTreatment = "Each published product fee rule is assessed once per daily run.";
-    public const string LateInputTreatment = "A completed date is immutable; late inputs do not rewrite or reopen it.";
+    public const string LateInputTreatment = "Valid late facts retain their original business date and are not auto-routed; completed accrual batches and close watermarks remain immutable, and a reason-coded reissue after Finance catches up is required for an issued statement to include an in-period fact.";
     public const string CapitalizationTreatment = "Month-end capitalization uses the account's recorded uncapitalized interest.";
     public const string EmptyDailyBatchTreatment = "When a tenant has no eligible accounts, emit one zero-result no-product completion per supported currency.";
     public const string DailyCompletionSemantics = "Daily completion is per product/version batch; a no-product batch represents a tenant date with no eligible accounts.";

@@ -24,6 +24,7 @@ public static class AccountingPeriodCloseHandler
         BankTenantRegistry tenants,
         IMessageContext context,
         ILogger<AccountingPeriod> logger,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ValidateCommand(message, envelope, tenants, context.TenantId);
@@ -113,7 +114,7 @@ public static class AccountingPeriodCloseHandler
         if (trialBalance?.Balances.Any(currency => currency.Value.Values.Sum() != 0) == true)
             throw new InvalidOperationException("Accounting period cannot close because the Finance trial balance is unbalanced.");
 
-        var closedAt = DateTimeOffset.UtcNow;
+        var closedAt = timeProvider.GetUtcNow();
         var closed = new AccountingPeriodClosedEvent(
             message.TenantId, message.PeriodId, message.PeriodStart, message.PeriodEnd, closedAt,
             watermark, trialBalanceProgress.Sequence);

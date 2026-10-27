@@ -12,6 +12,7 @@ public static class StartDailyAccrualHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         Validate(command, envelope, session);
@@ -24,7 +25,7 @@ public static class StartDailyAccrualHandler
         if (accounts.Count == 0)
         {
             foreach (var currency in AccrualDemoPolicy.SupportedCurrencies)
-                await CompleteEmptyDailyRun(command, envelope, session, messages, currency, cancellationToken);
+                await CompleteEmptyDailyRun(command, envelope, session, messages, currency, timeProvider, cancellationToken);
             return;
         }
 
@@ -61,6 +62,7 @@ public static class StartDailyAccrualHandler
         IDocumentSession session,
         IMessageContext messages,
         string currency,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var runKey = $"{command.RunKey}:empty:currency-{currency}";
@@ -77,20 +79,21 @@ public static class StartDailyAccrualHandler
         var batch = stream.Aggregate;
         if (batch is null)
         {
+            var now = timeProvider.GetUtcNow();
             ApplyAudit(session, envelope, runKey, command.CorrelationId);
             stream.AppendOne(new AccrualBatchStarted(
                 command.TenantId, runId, command.CorrelationId, Guid.Empty, 0, command.BusinessDate,
                 "DailyEmpty", runKey, command.TimeZoneId, command.CalculationVersion,
-                DateTimeOffset.UtcNow)
+                now)
             {
                 Currency = currency
             });
-            stream.AppendOne(new AccrualBatchCompleted(runId, DateTimeOffset.UtcNow, 0)
+            stream.AppendOne(new AccrualBatchCompleted(runId, now, 0)
             {
                 AccountsProcessed = 0
             });
-            stream.AppendOne(new DailyAccrualCompletionPublished(runId, DateTimeOffset.UtcNow));
-            stream.AppendOne(new AccrualBatchPosted(DateTimeOffset.UtcNow));
+            stream.AppendOne(new DailyAccrualCompletionPublished(runId, now));
+            stream.AppendOne(new AccrualBatchPosted(now));
         }
         else if (batch.RunKey != runKey || batch.BusinessDate != command.BusinessDate ||
                  batch.ProductId != Guid.Empty || batch.ProductVersion != 0 || batch.Currency != currency)
@@ -103,9 +106,10 @@ public static class StartDailyAccrualHandler
         }
         else
         {
-            stream.AppendOne(new DailyAccrualCompletionPublished(runId, DateTimeOffset.UtcNow));
+            var now = timeProvider.GetUtcNow();
+            stream.AppendOne(new DailyAccrualCompletionPublished(runId, now));
             if (!batch.Posted)
-                stream.AppendOne(new AccrualBatchPosted(DateTimeOffset.UtcNow));
+                stream.AppendOne(new AccrualBatchPosted(now));
         }
 
         await messages.PublishAsync(new DailyAccrualCompletedV1(

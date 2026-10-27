@@ -22,6 +22,7 @@ public static class DispatchAccrualBatchHandler
         Envelope envelope,
         IDocumentSession session,
         IMessageContext messages,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (session.TenantId != command.TenantId || envelope.TenantId != command.TenantId)
@@ -37,10 +38,11 @@ public static class DispatchAccrualBatchHandler
         {
             if (batch.CompletionPublished) return;
 
+            var now = timeProvider.GetUtcNow();
             ApplyAudit(session, envelope, command.RunKey, command.CorrelationId);
             if (!batch.Posted)
-                stream.AppendOne(new AccrualBatchPosted(DateTimeOffset.UtcNow));
-            stream.AppendOne(new DailyAccrualCompletionPublished(command.AccrualRunId, DateTimeOffset.UtcNow));
+                stream.AppendOne(new AccrualBatchPosted(now));
+            stream.AppendOne(new DailyAccrualCompletionPublished(command.AccrualRunId, now));
             await messages.PublishAsync(new DailyAccrualCompletedV1(
                 command.TenantId, command.CorrelationId, command.AccrualRunId, batch.ProductId,
                 batch.ProductVersion, command.BusinessDate,
