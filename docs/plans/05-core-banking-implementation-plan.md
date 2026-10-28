@@ -477,6 +477,11 @@ Tasks:
 
 **Status: partially complete — restart acceptance remains open.** E8-S2 targeted evidence and remaining restart/licensed-action limits: [E8 validation](../validation/e8-critterwatch.md#e8-s2-operations-and-failure-recovery).
 
+2026-10-28 restart probe: the fixture-owned Finance inbox and in-flight database
+wait were observed, but Aspire's resource-specific stop command returned failure.
+No stopped/restarted service or post-restart recovery was verified. The
+experimental failing test was removed; see the [restart blocker evidence](../validation/e8-critterwatch.md#in-flight-restart-probe-2026-10-28).
+
 ### E9 — Testing strategy and CI
 
 **E9-S1 — Domain and HTTP tests.** *As a maintainer, I want fast tests for domain invariants and endpoints so that regressions are caught before infrastructure tests.* **Owner:** Tester · **Size:** L

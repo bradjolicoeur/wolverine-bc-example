@@ -188,3 +188,78 @@ This does not test a service restart during an in-flight job, a persistent
 outage exhausting retries, CritterWatch's paid replay/discard actions, or a
 license-gated console screen. Those remain outside the verified demo. The
 read-only console and keyless limitations documented under E8-S1 still apply.
+
+### In-flight restart probe (2026-10-28)
+
+**Blocked; restart acceptance remains open.** `AspireFixture` owns a
+`DistributedApplication` and disposes that entire application after its
+serialized collection, but has no existing resource-specific restart helper.
+The installed Aspire Hosting **13.6.1** API exposes
+`ResourceCommandService.ExecuteCommandAsync(resourceId, commandName, token)`
+and `ResourceNotificationService.WaitForResourceAsync(...)`. These allow a
+test to request stop/start for its own `finance-service`, without issuing
+shell kills, touching user-owned processes, or restarting Postgres/RabbitMQ.
+The existing `AccrualScheduleRestartTests` instead restarts an in-process
+schedule-only probe host with an isolated schema; it does not restart the
+banking service or demonstrate Account/GL effects.
+
+A bounded experimental test used those resource-specific APIs with the
+following sequence:
+
+1. Confirm Podman had no containers and ports 15888, 18080–18083 and
+   18085–18087 had no listeners; start the ordinary test-owned Aspire fixture.
+2. Open a test-owned PostgreSQL transaction in `finance-demobank` and take
+   `LOCK TABLE mt_events IN SHARE MODE`. This blocks event writes without
+   changing schemas, inserting synthetic stored events, or blocking durable
+   inbox commits.
+3. Open one synthetic account through the normal authenticated API, capturing
+   its genuine broker envelope through the existing `DurabilityProbe`.
+4. Assert that exact envelope id exists in `wolverine_incoming_envelopes` with
+   status other than `Handled`, and that `pg_blocking_pids` reports a database
+   operation blocked by this test connection. Assert no Finance event has
+   committed for the account. These pre-stop assertions passed.
+5. Request `KnownResourceCommands.StopCommand` for the fixture's
+   `finance-service`. Aspire returned `Success=false` with
+   `Failed to stop resource 'finance-service-aetdgzex'.`
+   The test failed at this command-result assertion; it did **not** establish
+   an `Exited` state, start a replacement service, or verify post-restart
+   effects/projection completion. The generated resource suffix is incidental,
+   not a stable operator identifier.
+6. Release the test-owned lock in `finally` and let normal fixture disposal
+   clean up. Afterwards `podman ps -a` was empty and all checked ports were
+   clear. No external processes/containers were stopped.
+
+Commands actually run for this probe:
+
+```bash
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity quiet -p:NoWarn=NU1507
+
+env -u DemoFaults__Enabled "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~FinanceServiceRestartTests' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+```
+
+The final probe build succeeded with **0 errors, 1 existing `ASPIRE010`
+warning**. The first compile also surfaced three existing Accruals nullable
+warnings and two obsolete-API warnings in the experiment; the latter were
+corrected before the final build. The runtime selector failed **1/1**
+(`PendingFinanceInboxSurvivesServiceRestartWithoutDuplicateAccountOrJournal`,
+about 25 seconds; about 59 seconds including fixture lifecycle).
+
+The failing experimental test was removed rather than adding a failing or
+skipped regression to the suite. That selector documents the attempted
+experiment, not a currently available test. Existing retry/replay tests remain
+unchanged and do not count as restart evidence.
+
+The available command result does not explain why stopping failed. Further
+work needs bounded, sanitized Aspire/DCP lifecycle diagnostics establishing
+whether this pinned harness can stop a database-blocked service, followed by
+a successful isolated stop/start against unchanged message/event stores.
+Required acceptance evidence remains the same pending envelope id before and
+after a confirmed stopped state, eventual handled state, exactly one Account
+effect and one balanced GL journal after recovery and duplicate delivery, and
+completed projection watermarks. Do not work around the failed lifecycle
+command by killing external processes or adding production fault/shutdown
+endpoints. No production code, fixture-wide lifecycle behavior, or dependencies
+were changed for this probe.
