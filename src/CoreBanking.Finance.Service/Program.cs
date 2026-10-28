@@ -20,6 +20,9 @@ using Wolverine.Http;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+var demoFaultSwitch = new DevelopmentFaultSwitch(DevelopmentFaultSwitch.IsEnabled(
+    builder.Environment.EnvironmentName, builder.Configuration.GetValue<bool>("DemoFaults:Enabled")));
+builder.Services.AddSingleton(demoFaultSwitch);
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddFinancePersistence(tenants);
@@ -38,6 +41,9 @@ builder.Host.UseWolverine(options =>
     options.EnableRelayOfUserName = true;
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedBankTenantException>().MoveToErrorQueue();
+    options.Policies.OnException<DevelopmentDemoFaultException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
@@ -115,6 +121,23 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
+if (demoFaultSwitch.Enabled)
+{
+    app.MapPost("/api/dev/faults/eod", (
+        HttpContext http,
+        BankTenantRegistry bankTenants,
+        DevelopmentFaultSwitch faults) =>
+    {
+        var tenantId = bankTenants.ResolveTenant(http.User);
+        if (tenantId is null) return Results.Forbid();
+        return faults.Arm(tenantId)
+            ? Results.Accepted(value: new { armed = true, target = "next EOD request for this bank" })
+            : Results.Conflict(new { error = "A development fault is already armed." });
+    })
+        .RequireAuthorization(BankAuthentication.Policies.Operations);
+    app.MapGet("/api/dev/faults/eod", (DevelopmentFaultSwitch faults) =>
+        Results.Ok(faults.State())).RequireAuthorization(BankAuthentication.Policies.Operations);
+}
 if (app.Environment.IsDevelopment())
 {
     app.MapGetJournalDiagnosticsEndpoint();

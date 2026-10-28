@@ -13,6 +13,8 @@ public sealed record RunDailyAccrualRequest(
     string RunKey,
     int CalculationVersion = 1);
 
+public sealed record ArmDailyAccrualFaultRequest(DateOnly BusinessDate);
+
 public sealed record RunDailyAccrualResponse(string RunKey, string Status);
 
 public static class RunDailyAccrualEndpoint

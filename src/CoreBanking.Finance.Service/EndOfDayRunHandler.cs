@@ -14,9 +14,16 @@ public static class EndOfDayRunHandler
 
     public static async Task<IStartStream?> Handle(
         EndOfDayRunRequested message, Envelope envelope, IDocumentSession session,
-        BankTenantRegistry tenants, CancellationToken cancellationToken)
+        BankTenantRegistry tenants, DevelopmentFaultSwitch demoFaultSwitch,
+        ILogger logger, CancellationToken cancellationToken)
     {
         ValidateContext(message, envelope, tenants, session.TenantId, envelope.TenantId);
+        if (demoFaultSwitch.TryConsume(message.TenantId))
+        {
+            logger.LogWarning("Development-only EOD fault injected once; the durable message will use the configured retry policy.");
+            throw new DevelopmentDemoFaultException();
+        }
+
         var existing = await session.Events.AggregateStreamAsync<EndOfDayRun>(message.JobId, token: cancellationToken);
         if (existing is not null) return null;
 

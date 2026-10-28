@@ -19,6 +19,9 @@ using Marten.Exceptions;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+var demoFaultSwitch = new DevelopmentFaultSwitch(DevelopmentFaultSwitch.IsEnabled(
+    builder.Environment.EnvironmentName, builder.Configuration.GetValue<bool>("DemoFaults:Enabled")));
+builder.Services.AddSingleton(demoFaultSwitch);
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddAccrualsPersistence(tenants);
@@ -37,6 +40,9 @@ builder.Host.UseWolverine(options =>
     options.Policies.UseDurableLocalQueues();
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedAccountEventException>().MoveToErrorQueue();
+    options.Policies.OnException<DevelopmentDemoFaultException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
@@ -101,6 +107,27 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
+if (demoFaultSwitch.Enabled)
+{
+    app.MapPost("/api/dev/faults/accruals/daily", (
+        ArmDailyAccrualFaultRequest request,
+        HttpContext http,
+        BankTenantRegistry bankTenants,
+        DevelopmentFaultSwitch faults) =>
+    {
+        var tenantId = bankTenants.ResolveTenant(http.User);
+        if (tenantId is null) return Results.Forbid();
+        if (request.BusinessDate == default)
+            return Results.BadRequest(new { error = "Provide an explicit business date." });
+
+        var target = $"{tenantId}:{request.BusinessDate:yyyy-MM-dd}:Daily:calc-v1";
+        return faults.Arm(target)
+            ? Results.Accepted(value: new { armed = true, target = "next matching daily accrual" })
+            : Results.Conflict(new { error = "A development fault is already armed." });
+    }).RequireAuthorization(BankAuthentication.Policies.Operations);
+    app.MapGet("/api/dev/faults/accruals/daily", (DevelopmentFaultSwitch faults) =>
+        Results.Ok(faults.State())).RequireAuthorization(BankAuthentication.Policies.Operations);
+}
 app.MapWolverineEndpoints(options =>
 {
     options.RequireAuthorizeOnAll();

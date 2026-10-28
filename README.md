@@ -423,6 +423,75 @@ calculation version. Repeating it is idempotent; a different key cannot silently
 recalculate a completed date/product batch. Delivery and projections are
 asynchronous, so allow them to catch up before inspecting Finance.
 
+### Development-only failure/recovery walkthrough
+
+The repeatable one-shot faults are disabled by default. To expose the protected
+controls, start the local AppHost with `DemoFaults__Enabled=true` in a
+Development environment. Do not enable this switch in a shared or production
+deployment:
+
+```sh
+DemoFaults__Enabled=true PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet run --project src/CoreBanking.AppHost
+```
+
+With an `ops` token for `demobank` in `OPS_TOKEN`, arm one failure for the next
+EOD request for that bank, then submit the regular EOD request:
+
+```sh
+curl --fail --silent --show-error -X POST http://localhost:18082/api/dev/faults/eod \
+  -H "Authorization: Bearer $OPS_TOKEN"
+curl --fail --silent --show-error -X POST http://localhost:18082/api/ops/eod \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"tenantId":"demobank"}'
+```
+
+Poll `GET /api/ops/eod/{jobId}` from the `202` response until it returns the
+persisted run. `GET /api/dev/faults/eod` shows the one-shot counter. The
+development log records the injected failure without logging the job, tenant,
+actor, or financial data; Wolverine retries the durable `finance.eod` message
+with bounded cooldowns. The EOD endpoint currently records an accepted job
+audit event; it does **not** orchestrate accruals or expose a multi-step EOD
+workflow status.
+
+For an existing synthetic account and an explicit valid business date, arm the
+matching daily run before submitting it. The control is tenant/date/run-key
+scoped, so a recurring run or another bank's job cannot consume it:
+
+```sh
+BUSINESS_DATE=2026-10-27
+curl --fail --silent --show-error -X POST \
+  http://localhost:18087/api/dev/faults/accruals/daily \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"businessDate\":\"$BUSINESS_DATE\"}"
+curl --fail --silent --show-error -X POST \
+  http://localhost:18087/api/tenants/demobank/accruals/daily \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"businessDate\":\"$BUSINESS_DATE\",\"timeZoneId\":\"America/New_York\",\"runKey\":\"demobank:$BUSINESS_DATE:Daily:calc-v1\",\"calculationVersion\":1}"
+```
+
+The synthetic account must be open by that date and have an effective product
+with a positive accrual. The fault is injected before the handler writes batch
+events; the same durable message then retries. Confirm the batch is posted in
+the Accruals event store, the account transaction appears in
+`GET /api/accounts/{accountId}/transactions`, and the Finance trial-balance
+response reports `isCurrent: true` with projection position at or beyond its
+target. Re-submit the identical daily run key to exercise idempotent replay;
+the account accrual and Finance GL journal must remain single effects.
+
+The `finance-service` and `accruals-service` Aspire health checks report
+process/readiness, not Rabbit listener state. In CritterWatch, distinguish the
+`CoreBanking.Finance.Service` / `rabbitmq://queue/finance` control identity
+from the business listener `finance.eod`; likewise distinguish
+`CoreBanking.Accruals.Service` / `rabbitmq://queue/accruals` from its Rabbit
+listener `accruals.account-events`. HTTP-triggered daily accrual also uses
+Wolverine durable local processing, not a Rabbit listener. Rabbit consumer
+state, Wolverine backlog/dead letters, Marten event streams, and projection
+watermarks are separate observations. Rabbit-native dead-lettering is
+disabled; durable Wolverine errors live in PostgreSQL. The one-shot retry
+should end with completed events and no error-queue replay requirement. Do not
+use or claim CritterWatch's license-gated replay actions for this walkthrough.
+
 | Method and route | Authorization | Purpose / response |
 | --- | --- | --- |
 | `POST /api/tenants/{tenantId}/accruals/daily` (`18087`) | `ops` in that bank | Explicit `businessDate`, `timeZoneId`, stable `runKey`, `calculationVersion`; **202** queued |

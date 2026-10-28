@@ -1,5 +1,6 @@
 using CoreBanking.Accruals.Contracts.V1;
 using CoreBanking.Accruals.Service;
+using CoreBanking.ServiceDefaults;
 using Marten;
 using Wolverine;
 
@@ -13,9 +14,17 @@ public static class StartDailyAccrualHandler
         IDocumentSession session,
         IMessageContext messages,
         TimeProvider timeProvider,
+        DevelopmentFaultSwitch demoFaultSwitch,
+        ILogger logger,
         CancellationToken cancellationToken)
     {
         Validate(command, envelope, session);
+        if (demoFaultSwitch.TryConsume(command.RunKey))
+        {
+            logger.LogWarning("Development-only daily accrual fault injected once; the durable message will use the configured retry policy.");
+            throw new DevelopmentDemoFaultException();
+        }
+
         var accounts = await session.Query<AccrualAccountSnapshot>()
             .Where(account => account.OpeningBusinessDate <= command.BusinessDate &&
                               account.Terms != null &&

@@ -1,4 +1,7 @@
-# E8-S1 CritterWatch validation
+# E8 CritterWatch validation and recovery demo
+
+This document preserves the E8-S1 compatibility and runtime evidence below,
+then records the E8-S2 development-only retry demo.
 
 ## Compatibility comparison
 
@@ -41,3 +44,147 @@ env -u JASPERFX__LICENSEKEY PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=
 The focused selector passed **4/4** tests: two isolated license-configuration tests and two console/telemetry smoke tests. The test-project build succeeded.
 
 `NU1507` is the repository's existing central-package/multiple-source restore warning. The AppHost also emits the existing `ASPIRE010` warning because its CLI bundle is disabled. E8-S1 validation is limited to these focused tests; the full suite and licensed actions were not run.
+
+## E8-S2 operations and failure recovery
+
+### Stable identities and observability boundaries
+
+| Surface | Stable identifier | What it establishes |
+| --- | --- | --- |
+| Aspire resource | `finance-service`, `accruals-service` | Process/resource state and configured `/health` probe; not message-consumer health |
+| CritterWatch service identity | `CoreBanking.Finance.Service`, `CoreBanking.Accruals.Service` | Service telemetry and service-to-control-queue registration |
+| CritterWatch control URI | `rabbitmq://queue/finance`, `rabbitmq://queue/accruals` | Telemetry/control queue identity; not the business queue name |
+| Finance Rabbit listener | `finance.eod` | Durable EOD command inbox; retry is applied to this queued request |
+| Accruals Rabbit listener | `accruals.account-events` | Accounts event consumer; the manual daily-run command is durable local processing, not this Rabbit listener |
+| Wolverine error storage | `wolverine_dead_letters` in the relevant Finance/Accruals message store | Durable failed envelopes after retry exhaustion; Rabbit native DLX is disabled |
+| Business event stores | `finance-demobank`, `accruals-demobank`, `accounts-demobank` | EOD audit, accrual batch, account accrual and GL journal events |
+| Projection/API state | Finance `GET /api/finance/trial-balance`; Accounts `GET /api/accounts/{id}/transactions` | Projection positions, freshness, and projected synthetic postings |
+
+Expected inspection surfaces are the CritterWatch service inventory
+(`GET /api/critterwatch/services`, which E8-S1 queried), the Aspire-linked
+RabbitMQ management Queues/Consumers view, Wolverine backlog/error storage, the
+CritterWatch Event Store Explorer (synthetic data only), and the service APIs
+for business events/projection watermarks. E8-S1 did not establish active
+consumer details from the keyless CritterWatch management API or inspect
+tenant-scoped event payloads/projection views through Event Store Explorer.
+Use Rabbit management for listener state and the tested service APIs/Postgres
+event/error tables for those remaining checks; do not claim a screen reports
+state that was not verified.
+
+Verify Wolverine backlog/error storage and Marten event/projection state
+independently: a green HTTP health probe does not mean a Rabbit listener is
+consuming, an empty Rabbit queue does not prove Wolverine has no durable
+errors, and a caught-up projection is not a CritterWatch service-health claim.
+
+The service/control identifiers and database names are stable in E8-S1. The
+`finance.eod` and `accruals.account-events` business-queue names come from the
+service listener configuration; `finance` and `accruals` are the CritterWatch
+control URIs. The demo does not fabricate queue metrics or claim that a
+license-gated dead-letter action was exercised.
+
+### Fault controls and deterministic retry
+
+`DemoFaults:Enabled` defaults to `false` in AppHost configuration. AppHost only
+passes the opt-in to Finance and Accruals when AppHost itself is running in
+Development; each service independently checks its environment and the same
+explicit option. The controls are mapped only in Development, require the
+bank-scoped `ops` policy, and accept a single in-memory one-shot fault. Finance
+scopes its fault to the authenticated bank's next EOD request. Accruals scopes
+its fault to a requested bank/date's stable daily run key. An already-armed
+fault cannot be re-armed; process restart clears the in-memory arm and returns
+the switch to its safe, disarmed state.
+
+With an `ops` token, the protected controls are:
+
+- `POST /api/dev/faults/eod`, then `GET /api/dev/faults/eod` for switch state.
+- `POST /api/dev/faults/accruals/daily` with `{"businessDate":"YYYY-MM-DD"}`,
+  then `GET /api/dev/faults/accruals/daily` for switch state.
+
+Without both the Development environment and `DemoFaults__Enabled=true`, these
+routes are not mapped. In non-Development they cannot be enabled by setting the
+configuration value alone. The handler logs only a generic one-shot fault
+message; no account, amount, job id, tenant, actor or credential is logged.
+`DevelopmentDemoFaultException` has a bounded Wolverine cooldown retry policy
+and then moves to durable error storage if all retries are exhausted. The demo
+throws once before a business write and expects the same durable request to
+retry successfully.
+
+The EOD request returns **202** immediately. Its GET endpoint becomes available
+once `EndOfDayRunStarted` is committed; this is an accepted-job audit record,
+not the progress state of a multi-step daily close. The Accruals HTTP daily-run
+request is separate. Its batch event stream, the one account accrual event,
+one balanced GL journal, the projected account transaction and a current
+Finance trial balance are the evidence for successful completion. A repeated
+stable daily run key is idempotent; this does not depend on a CritterWatch
+replay action.
+
+### Targeted validation
+
+Check the fixed Aspire ports and Podman state are free before running this
+selector; the Aspire collection owns those singleton resources while the test
+runs. Do not interrupt an existing AppHost. With local Podman available:
+
+The final successful build and test commands actually executed were:
+
+```bash
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity minimal -p:NoWarn=NU1507
+
+env DemoFaults__Enabled=true "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects|FullyQualifiedName~DevelopmentFaultRoutesRequireTheExplicitOptIn|FullyQualifiedName~DailyRunsUseImmutableProductVersionsActualDayCountAndRoundingAndReplayOnce' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+
+env -u DemoFaults__Enabled "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~DevelopmentFaultRoutesRequireTheExplicitOptIn' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+```
+
+The enabled selector passed **9/9** tests:
+
+| Test | Cases | Evidence |
+| --- | ---: | --- |
+| `DevelopmentFaultSwitchTests.Fault_switch_requires_development_and_explicit_configuration` | 4 | Development enabled/disabled, Production enabled, Staging enabled |
+| `DevelopmentFaultSwitchTests.Disabled_fault_switch_cannot_be_armed_or_consumed` | 1 | Disabled switch cannot inject |
+| `DevelopmentFaultSwitchTests.Fault_switch_is_scoped_and_consumed_once` | 1 | Target scoping and one-shot consumption |
+| `AccrualBatchTests.DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects` | 1 | Real Aspire EOD/accrual retry, single effects and projection completion |
+| `AccrualBatchTests.DailyRunsUseImmutableProductVersionsActualDayCountAndRoundingAndReplayOnce` | 1 | Existing real Aspire stable-key replay/idempotency test |
+| `AccrualBatchTests.DevelopmentFaultRoutesRequireTheExplicitOptIn` | 1 | Enabled routes reject anonymous GETs with 401; does not itself test role/tenant authorization |
+
+Each fault counter advanced exactly once; EOD
+and accrual state completed; the account projection and Finance trial-balance
+projection caught up; the account accrual and GL journal each had one event.
+The disabled selector passed **1/1** Aspire test and checks both Development
+fault routes are absent with the AppHost's default configuration. The existing
+`AccrualBatchTests.DailyRunsUseImmutableProductVersionsActualDayCountAndRoundingAndReplayOnce`
+scenario verifies stable-key rerun does not add account or Finance events.
+The targeted test-project build completed with **0 errors** and one existing
+`ASPIRE010` warning (CLI bundle disabled). Both Aspire runs started with the
+fixed ports and Podman resources free; after each fixture shutdown, `podman ps
+-a` was empty and the checked ports were clear.
+
+An earlier enabled selector also passed **7/7**, before the route-visibility
+case and existing stable-key replay case were added to the final selector:
+
+```bash
+env DemoFaults__Enabled=true "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+```
+
+The same build command above was used during compile/fix iterations; those
+initial failures were corrected before successful validation. An initial
+attempt at the 7-case command used unquoted `PATH=/opt/podman/bin:$PATH` and
+failed in `env` before any tests ran; the quoted command above succeeded.
+These are not additional distinct tests beyond the final nine.
+
+**E8-S2 remains partially complete:** the plan leaves its restart acceptance
+and restart-verification task open. Evidence needed is an isolated,
+fixture-owned in-flight service restart with the same durable stores, eventual
+completion, and single Account/GL effects after recovery.
+
+This does not test a service restart during an in-flight job, a persistent
+outage exhausting retries, CritterWatch's paid replay/discard actions, or a
+license-gated console screen. Those remain outside the verified demo. The
+read-only console and keyless limitations documented under E8-S1 still apply.

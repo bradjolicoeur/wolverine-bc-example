@@ -44,6 +44,13 @@ Contract assemblies reference only this kernel and WolverineFx for the public `[
 | Finance operator | `IssueStatementV1`, `ReissueStatementV1` | `finance.statements` | Finance Service | Implemented; immutable revision stream and asynchronous read model |
 | Finance Service | `StatementAvailableV1`, `AccountingPeriodClosedV1` | `finance.events` | Bank client / interested contexts | Implemented publisher; no consumer binding currently configured |
 
+`EndOfDayRunRequested` currently creates a single Finance event-stream audit
+record for an accepted job; it is not an end-to-end scheduler or an accrual
+orchestrator. Daily accrual is a separate explicit HTTP request handled by
+Accruals. For operations walkthroughs, use each service's durable state and
+projection watermarks rather than treating the EOD audit record as overall
+workflow progress.
+
 ### Accrual recurring schedules
 
 Accruals registers one daily recurring message and one month-end-candidate

@@ -124,6 +124,110 @@ public sealed class AccrualBatchTests(AspireFixture fixture)
             await durability.CountAsync("finance-demobank", "mt_events", version2SourceEventId));
     }
 
+    [Fact]
+    public async Task DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects()
+    {
+        var identity = new IdentityProbe(fixture);
+        var ops = await identity.TokenAsync("demobank", "ops");
+        var auditor = await identity.TokenAsync("demobank", "auditor");
+        var teller = await identity.TokenAsync("demobank", "teller");
+        using var accruals = fixture.Application.CreateHttpClient("accruals-service");
+        await using var products = new ProductProbe(fixture);
+        await using var durability = new DurabilityProbe(fixture);
+
+        var financeFaultsBefore = await ReadFaultCountAsync(fixture.Finance, "/api/dev/faults/eod", ops);
+        await ArmFinanceFaultAsync(identity, ops);
+        using var eodAccepted = await identity.SendFinanceAsync(
+            HttpMethod.Post, "/api/ops/eod", ops, new { tenantId = "demobank" });
+        Assert.Equal(HttpStatusCode.Accepted, eodAccepted.StatusCode);
+        using var acceptedBody = await JsonDocument.ParseAsync(
+            await eodAccepted.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+        var jobId = Property(acceptedBody.RootElement, "jobId").GetGuid();
+
+        await DurabilityProbe.UntilAsync(async () =>
+            await ReadFaultCountAsync(fixture.Finance, "/api/dev/faults/eod", ops) == financeFaultsBefore + 1,
+            "Finance injected the armed EOD failure");
+        await DurabilityProbe.UntilAsync(async () =>
+            await EventCountAsync("finance-demobank", jobId) == 1,
+            "EOD durable retry committed one run event");
+        using (var read = await identity.SendFinanceAsync(HttpMethod.Get, $"/api/ops/eod/{jobId:D}", ops))
+        {
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            using var run = await JsonDocument.ParseAsync(
+                await read.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+            Assert.Equal(jobId, Property(run.RootElement, "jobId").GetGuid());
+        }
+        Assert.Single(EventsOfType(await ReadEventsAsync("finance-demobank", jobId), "end_of_day_run_started"));
+
+        var product = await products.CreatePublishedAsync("demobank", ops, LeapDay,
+            new ProductTerms("USD", 0.00365m, [], "Actual365", "AwayFromZero"));
+        var accountId = await OpenAccountAsync(identity, teller, product.ProductId, product.ProductVersion, LeapDay);
+        var accrualsFaultsBefore = await ReadFaultCountAsync(
+            accruals, "/api/dev/faults/accruals/daily", ops);
+        using (var arm = new HttpRequestMessage(HttpMethod.Post, "/api/dev/faults/accruals/daily")
+        {
+            Content = JsonContent.Create(new { businessDate = LeapDay })
+        })
+        {
+            arm.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ops);
+            using var response = await accruals.SendAsync(arm, Cancellation);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        }
+
+        await RequestDailyAsync("demobank", ops, LeapDay);
+        await DurabilityProbe.UntilAsync(async () =>
+            await ReadFaultCountAsync(accruals, "/api/dev/faults/accruals/daily", ops) == accrualsFaultsBefore + 1,
+            "Accruals injected the armed daily-run failure");
+
+        var runKey = ProductRunKey("demobank", LeapDay, product.ProductId, product.ProductVersion, "USD");
+        var batchEvents = await WaitForBatchPostedAsync(AccrualStreamId(runKey), "accruals-demobank");
+        var calculation = Assert.Single(EventsOfType(batchEvents, "accrual_calculated"));
+        Assert.Equal(accountId, Property(EventData(calculation), "accountId").GetGuid());
+        Assert.Equal(0.01m, Property(EventData(calculation), "amount").GetDecimal());
+        var sourceEventId = Property(EventData(calculation), "sourceEventId").GetGuid();
+
+        await WaitForAccountTransactionAsync(teller, accountId, "InterestAccrued", LeapDay, 0.01m);
+        await WaitForFinanceJournalAsync(sourceEventId);
+        var accountEvents = await ReadEventsAsync("accounts-demobank", accountId);
+        Assert.Single(EventsOfType(accountEvents, "account_accrual_posted"));
+        Assert.Equal(1, await EventCountAsync("finance-demobank", sourceEventId));
+
+        JsonDocument? currentBalance = null;
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            using var response = await identity.SendFinanceAsync(
+                HttpMethod.Get, "/api/finance/trial-balance", auditor);
+            if (response.StatusCode != HttpStatusCode.OK) return false;
+            var body = await response.Content.ReadAsStringAsync(Cancellation);
+            using var parsed = JsonDocument.Parse(body);
+            if (!Property(parsed.RootElement, "isCurrent").GetBoolean() ||
+                Property(parsed.RootElement, "projectionPosition").GetInt64() <
+                Property(parsed.RootElement, "projectionTargetPosition").GetInt64())
+                return false;
+
+            currentBalance?.Dispose();
+            currentBalance = JsonDocument.Parse(body);
+            return true;
+        }, "Finance trial-balance projection caught up after retry");
+        Assert.True(Property(currentBalance!.RootElement, "eventStorePosition").GetInt64() > 0);
+        currentBalance.Dispose();
+    }
+
+    [Fact]
+    public async Task DevelopmentFaultRoutesRequireTheExplicitOptIn()
+    {
+        var explicitlyEnabled = string.Equals(
+            Environment.GetEnvironmentVariable("DemoFaults__Enabled"), "true", StringComparison.OrdinalIgnoreCase);
+        using var accruals = fixture.Application.CreateHttpClient("accruals-service");
+        var expected = explicitlyEnabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound;
+
+        using var financeResponse = await fixture.Finance.GetAsync("/api/dev/faults/eod", Cancellation);
+        using var accrualsResponse = await accruals.GetAsync("/api/dev/faults/accruals/daily", Cancellation);
+
+        Assert.Equal(expected, financeResponse.StatusCode);
+        Assert.Equal(expected, accrualsResponse.StatusCode);
+    }
+
     private async Task<Guid> OpenAccountAsync(
         IdentityProbe identity,
         string teller,
@@ -173,6 +277,23 @@ public sealed class AccrualBatchTests(AspireFixture fixture)
         var responseBody = await response.Content.ReadAsStringAsync(Cancellation);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted,
             $"Daily accrual request returned {(int)response.StatusCode} ({response.StatusCode}): {responseBody}");
+    }
+
+    private static async Task<int> ReadFaultCountAsync(HttpClient client, string path, string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.SendAsync(request, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var state = await JsonDocument.ParseAsync(
+            await response.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+        return Property(state.RootElement, "injectedCount").GetInt32();
+    }
+
+    private static async Task ArmFinanceFaultAsync(IdentityProbe identity, string opsToken)
+    {
+        using var response = await identity.SendFinanceAsync(HttpMethod.Post, "/api/dev/faults/eod", opsToken);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     }
 
     private async Task<JsonElement[]> WaitForBatchPostedAsync(Guid streamId, string resource)

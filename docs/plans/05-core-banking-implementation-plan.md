@@ -466,12 +466,16 @@ Runtime observations and package comparison: [E8 CritterWatch validation](../val
 
 Acceptance criteria:
 - Demo clearly distinguishes service health, Rabbit listener health, backlog/error queues and event-store/projection state.
-- Recovery after restart/replay is visible and does not duplicate account/GL effects.
+- [x] Recovery after bounded retry and stable-run-key replay is visible and does not duplicate account/GL effects.
+- [ ] Recovery after an in-flight service restart is visible and does not duplicate account/GL effects; not yet verified.
 
 Tasks:
-- [ ] Add Development-only fault switches to Accruals/Finance with explicit safe defaults.
-- [ ] Add demo assertions for EOD progress, failure, retry/replay and projection completion.
-- [ ] Capture stable service/queue identifiers and expected CritterWatch screens in demo notes.
+- [x] Add Development-only fault switches to Accruals/Finance with explicit safe defaults; both require `DemoFaults:Enabled=true`, an actual Development environment, and an authorized `ops` request to arm a tenant/date-scoped one-shot fault.
+- [x] Add demo assertions for EOD accepted-to-recorded progress, induced failure, bounded durable retry, account/GL single effects and Finance projection completion; existing stable-run-key replay test asserts no duplicate Account/Finance effects.
+- [x] Capture stable service/queue identifiers and expected CritterWatch service, Rabbit consumer, durable backlog/error, event-store and projection views in [E8 validation](../validation/e8-critterwatch.md).
+- [ ] Verify in-flight service restart recovery in an isolated runtime: preserve a pending durable request, restart only the fixture-owned service against the same message/event stores, and assert eventual completion plus unchanged single Account/GL effects. Current evidence covers retry and stable-key replay only, not service restart.
+
+**Status: partially complete — restart acceptance remains open.** E8-S2 targeted evidence and remaining restart/licensed-action limits: [E8 validation](../validation/e8-critterwatch.md#e8-s2-operations-and-failure-recovery).
 
 ### E9 — Testing strategy and CI
 

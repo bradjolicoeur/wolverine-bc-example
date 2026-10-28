@@ -72,6 +72,8 @@ var accounts = builder.AddProject<Projects.CoreBanking_Accounts_Api>("accounts-a
 var finance = builder.AddProject<Projects.CoreBanking_Finance_Service>("finance-service")
     .WithHttpEndpoint(port: 18082, name: "http")
     .WithHttpHealthCheck("/health")
+    .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName)
     .WithReference(financeMaster).WithReference(financeRabbit, connectionName: "rabbitmq")
     .WithEnvironment("ServiceProvenance__BrokerUserId", "finance-service")
     .WaitFor(financeMaster).WaitFor(rabbit).WaitFor(console);
@@ -101,6 +103,15 @@ var accruals = builder.AddProject<Projects.CoreBanking_Accruals_Service>("accrua
     .WithEnvironment("ServiceProvenance__BrokerUserId", "accruals-service")
     .WithReference(keycloak)
     .WaitFor(accrualsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
+
+var demoFaultsConfigured = bool.TryParse(builder.Configuration["DemoFaults:Enabled"], out var configured) && configured;
+var demoFaultsEnabled = DevelopmentFaultSwitch.IsEnabled(
+    builder.Environment.EnvironmentName, demoFaultsConfigured);
+if (demoFaultsEnabled)
+{
+    finance.WithEnvironment("DemoFaults__Enabled", "true");
+    accruals.WithEnvironment("DemoFaults__Enabled", "true");
+}
 
 var licenseEnvironment = CoreBanking.AppHost.CritterWatchLicenseKeyPropagation.GetEnvironmentOverride(builder.Configuration);
 if (licenseEnvironment is { } licenseOverride)
