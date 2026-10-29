@@ -497,23 +497,31 @@ Tasks:
   - [x] Pin Alba 8.5.3 and prove real production Accounts read-route discovery/`AccountRead` policy metadata, anonymous `401` with an authentication challenge on unscoped and tenant-scoped URLs, and an unknown-route `404` without a `WWW-Authenticate` header in an infrastructure-free test-owned host. Full startup, authenticated access, tenant mismatch handling and broader error responses remain open. [Targeted validation](../validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
 - [x] Exercise JWT validation and endpoint authorization for both banks using valid tokens and invalid expired, wrong-audience, unknown-issuer and mismatched-tenant tokens, plus cross-bank requests; never use production signing keys. `IdentityTokenTests` uses Keycloak-issued tokens for wrong-audience/expiry and tenant-claim cases, an ephemeral locally generated RSA key for the untrusted issuer, and valid teller tokens for cross-bank denials; `AccessPolicyTests` covers all five roles in both realms. These are Aspire integration tests, not deterministic offline JWT fixtures. See [E11 identity validation](../validation/e11-identity.md#final-e11-validation-2026-10-20) for the recorded live run.
 - [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
-- [ ] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs.
+- [x] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs. Existing successful test evidence is mapped in [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
+  - [x] Product versions and account snapshots stay immutable; party eligibility gates opening; lifecycle transitions enforce state and close rules. [E2](../validation/e2-party.md#final-acceptance-evidence-2026-10-20) · [E3](../validation/e3-products.md#validation-evidence) · [E4](../validation/e4-accounts.md#evidence).
+  - [x] Accrual rounding and journal balance are exercised, including rejection without persisted side effects. [E5](../validation/e5-late-corrections.md#evidence) · [E6](../validation/e6-finance-recovery.md#targeted-validation) · [E9 focused validation](../validation/e9-domain-tests.md#validation--2026-10-28).
+  - [x] Account recorded-time replay distinguishes persisted event time from backdated business date; Finance projection lag/recovery and rebuild are exercised against both tenant databases. [E4](../validation/e4-accounts.md#evidence) · [E6](../validation/e6-finance-recovery.md#e6-s2-captured-statement-snapshots-and-independent-lag).
   - [x] Add fast Finance aggregate tests for supported currencies, multi-line journal balance, sub-cent rejection, invalid line/identity/timestamp guards, rejection without state mutation, and legacy source-identity replay compatibility. [Targeted validation](../validation/e9-domain-tests.md).
   - [x] Add direct ProductTerms fee-rule tests for the inclusive 100-rule/64-character boundaries and rejection of excess rules, overlong codes, sub-cent amounts, and null rule collections. [Targeted validation](../validation/e9-domain-tests.md#product-terms-validation--2026-10-29).
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
+  - [x] Injected-clock behavior and occurrence-derived business dates have deterministic focused coverage. [E5](../validation/e5-late-corrections.md#evidence).
+  - [x] Existing tenant-scoped suites use fixture-provisioned banks and synthetic party, product, account and journal inputs; recorded runs are linked in the [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
+  - [ ] Verify a shared deterministic fixture/data-builder and credential-safety contract across the complete E9 test corpus.
   - [x] Use fixed synthetic IDs, timestamps, business dates and journal inputs for the Finance aggregate slice; no wall-clock reads, external services or credentials.
   - [x] Use a fixed business date and synthetic ProductTerms/fee-rule values for the product invariant slice; no infrastructure, external services or credentials.
 
-E9-S1 remains partial: the Finance and product fee-rule domain slices above run
-in the existing `CoreBanking.Tests` project without its Aspire fixture. A narrow
-Alba host additionally proves anonymous denial on the real Accounts read
-endpoints, not full production startup or authenticated tenant access. These
-isolated slices do not validate JWTs; existing Aspire `IdentityTokenTests` and
-`AccessPolicyTests` cover JWT validation and endpoint authorization for both
-banks, with two successful cold full-suite runs recorded under E11. The adjacent
-automated browser-login/token-validation integration-test item remains open,
-as do Marten timestamp replay and projection lag/rebuild behavior. The broader
-multi-domain coverage remains open; E9-S2 is unchanged.
+E9-S1 remains partial. The domain behavior named above is already covered by
+successful existing E2–E6 Aspire runs plus the focused E9 Finance/ProductTerms
+tests; this evidence does not make the broad fast-unit-test requirement
+complete. A narrow Alba host proves anonymous denial on the real Accounts read
+endpoints, not full production startup, authenticated access, or tenant-mismatch
+handling. Existing Aspire `IdentityTokenTests` and `AccessPolicyTests` cover
+JWT validation and endpoint authorization for both banks, with two successful
+cold full-suite runs recorded under E11. The automated browser-login test, the
+shared fixture/data-builder and credential-safety contract, and broader
+infrastructure-free per-context domain tests remain open. Timestamp replay and
+Finance projection lag/rebuild are substantiated by E4/E6 evidence, not open.
+E9-S2 is unchanged.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 

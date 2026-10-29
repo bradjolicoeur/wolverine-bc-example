@@ -66,6 +66,31 @@ count/code-length boundaries and rejection of over-limit, sub-cent, and null
 fee-rule inputs. The build emitted 16 existing NU1507 package-source warnings
 and no errors. `git diff --check` passed.
 
+## Existing domain coverage audit
+
+The E9-S1 domain scenarios below were already implemented and have successful
+execution evidence in the listed validation records. The counts are historical
+recorded results, not runs from this audit; suites overlap and must not be
+summed. No tests, Aspire resources, browser, or AppHost were started for this
+review.
+
+| E9-S1 behavior | Candidate coverage and result | Recorded evidence |
+| --- | --- | --- |
+| Product immutability and account terms snapshots | `ProductCatalogTests` and `ProductAccountOpeningTests`; two cold runs, **155/155 each** | [E3 products](e3-products.md#validation-evidence) |
+| Party eligibility gating | `PartyOnboardingTests.OnlySameTenantEligiblePartyCanOpenAnAccount` checks missing, unknown, ineligible, and foreign-tenant parties as well as successful same-tenant eligible opening; two cold runs, **127/127 each** | [E2 party](e2-party.md#final-acceptance-evidence-2026-10-20) |
+| Account lifecycle and transaction precision | `AccountTransactionTests` covers state transitions, prohibited actions, close preconditions, and excess precision; two cold runs, **165/165 each** | [E4 accounts](e4-accounts.md#evidence) |
+| Accrual rounding and immutable product terms | `AccrualBatchTests.DailyRunsUseImmutableProductVersionsActualDayCountAndRoundingAndReplayOnce`; **1/1**. The E3 full-suite runs also cover product rounding validation. | [E5 deterministic time/accrual](e5-late-corrections.md#evidence) · [E3 products](e3-products.md#validation-evidence) |
+| Journal balance and rejection without writes | `FinanceInvariantTests.JournalRequiresBalancedLines`, `FinanceJournalRecoveryTests.PostingPipelineRejectsAnUnbalancedJournalWithoutPersistingAnySideEffects`, and `GLJournalInvariantTests`; recorded focused E9 run, **28/28**, and E6 Finance invariants, **10/10** | [E9 focused validation](#validation--2026-10-28) · [E6 targeted validation](e6-finance-recovery.md#targeted-validation) |
+| Recorded-time replay versus business-effective date | `AccountTransactionTests.RecordedTimestampReplayUsesEventTimeRatherThanBusinessDateAndRejectsInvalidTimestamps` and related backdated-posting cases; included in the E4 **165/165** cold runs | [E4 accounts](e4-accounts.md#evidence) |
+| Tenant-specific Finance projection lag, recovery and rebuild | `FinanceJournalRecoveryTests` and its `.Statements` partial cover per-tenant rebuilds and independently stopped/recovered trial-balance and statement projections; combined targeted run **8/8**, including both tenant-specific lag cases and rebuild/posting cases | [E6 lag/rebuild evidence](e6-finance-recovery.md#e6-s2-captured-statement-snapshots-and-independent-lag) |
+| Deterministic clock and synthetic tenant inputs | `AccrualAndFinanceClockTests` uses a fixed occurrence and manual `TimeProvider`; clock/calendar selector **14/14**. The E2–E6 records document fixture-provisioned tenants and synthetic Party, Product, Account, Accrual, and Finance inputs. | [E5 deterministic time](e5-late-corrections.md#evidence) · [E2](e2-party.md#final-acceptance-evidence-2026-10-20) · [E3](e3-products.md#validation-evidence) · [E4](e4-accounts.md#evidence) · [E6](e6-finance-recovery.md#evidence) |
+
+This substantiates the listed behavior, not a claim that every rule has a fast,
+infrastructure-free unit test. The ProductTerms and Finance aggregate slices
+above are fast/direct; most cited domain scenarios run in the serialized
+Aspire fixture. A corpus-wide deterministic fixture/data-builder and
+credential-safety contract is not established by these records.
+
 ## Not proved
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or
@@ -82,11 +107,11 @@ are infrastructure-backed integration tests, not deterministic offline JWT
 fixtures. This supports only the E9-S1 JWT/endpoint sub-checkbox. The adjacent
 E9-S1 browser-facing login/token-validation integration-test checkbox remains
 open; the E11 record documents a manual browser flow, not an automated
-regression test. Marten timestamp replay and projection lag/rebuild behavior
-also remain open. Merely preserving business/source/posting metadata in memory
-does not prove a temporal query or projection. Other domains' core rules and
-the broad E9-S1 checklist remain open. E9-S2 and the E8 restart-recovery blocker
-are unchanged.
+regression test. Account recorded-time replay and Finance tenant projection
+lag/rebuild are separately substantiated by the E4/E6 integration records
+above; the statement test is not a parameterized as-of statement API or
+historical recorded-time statement query. The broad fast-unit-test requirement
+remains open. E9-S2 and the E8 restart-recovery blocker are unchanged.
 
 ## Alba HTTP validation — 2026-10-29
 
