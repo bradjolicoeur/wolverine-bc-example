@@ -531,7 +531,7 @@ Acceptance criteria:
 - Cross-tenant tests prove same account identifiers map to isolated databases.
 
 Tasks:
-- [ ] Add Wolverine tracked-session tests for `AccountOpened` to Finance and duplicate source-event handling.
+- [ ] Add Wolverine tracked-session tests for `AccountOpened` to Finance and duplicate source-event handling. [Isolated-host feasibility assessment](../validation/e9-domain-tests.md#e9-s2-tracked-session-feasibility--2026-10-29): production handling requires Marten/PostgreSQL; an infrastructure-free host cannot verify persisted source-event idempotency.
 - [x] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
 - [x] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
 - [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.

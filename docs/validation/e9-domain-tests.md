@@ -173,3 +173,69 @@ authenticated responses, tenant-claim/path mismatch decisions, JWT validation,
 browser login, realm discovery, persistence, timestamp replay, projection
 lag/rebuild or restart recovery. The parent Alba checklist item remains open
 for broader HTTP coverage; E9-S2 is unchanged.
+
+## E9-S2 tracked-session feasibility — 2026-10-29
+
+**Outcome: blocked under the no-external-resources constraint.** No tracked-session
+test was added, built or run; the E9-S2 task remains unchecked. This is a source
+assessment, not new runtime evidence.
+
+### Production execution and storage prerequisites
+
+- `CoreBanking.Accounts.Contracts.AccountOpened` is the integration contract.
+  `AccountOpenedHandler.Before` and `Handle` validate tenant, publisher, human
+  actor, authenticated service, party identity and immutable product terms.
+  Execution requires `Envelope`, `BankTenantRegistry`, `IMessageContext` for
+  `Before`, a tenant-specific Marten `IDocumentSession`, logging and cancellation.
+- `Handle` calls
+  `session.Events.AggregateStreamAsync<GLJournalTransaction>(message.AccountId)`.
+  An existing stream returns `null`; otherwise it sets session audit metadata
+  and returns `GLJournalPosting.StartStream(posted)`. That method validates the
+  journal and returns `MartenOps.StartStream<GLJournalTransaction>` as an
+  `IStartStream` persistence action. The account ID is both the journal stream
+  identity and the opening fact's source event ID.
+- The legitimate duplicate assertion therefore needs a committed first stream,
+  a second delivery with a distinct envelope ID, and a fresh storage read proving
+  exactly one journal event/stream and unchanged audit metadata. Tracking message
+  completion alone does not establish that result.
+- Finance `Persistence/MartenConfiguration.cs` registers PostgreSQL tenant
+  databases, startup schema application, async projections and
+  `IntegrateWithWolverine` with a Finance master connection.
+  `Program.cs` applies `AutoApplyTransactions()` and configures Rabbit durable
+  endpoints. A narrow test host could omit Rabbit, Keycloak, HTTP and projections,
+  but it still needs real Marten/PostgreSQL for this handler's read and write.
+  Keeping the production durable messaging setup also requires its Wolverine
+  storage/resources; in-memory transport is not in-memory Marten persistence.
+
+### Why the existing isolated-host seam is insufficient
+
+`AccountAuthorizationHttpTests` legitimately uses an isolated Alba/Wolverine host
+because anonymous authorization rejects requests **before** persistence.
+Its throwing `IQuerySession` registration cannot support Finance handling.
+Replacing `IDocumentSession`, the event-store aggregate lookup or the
+`IStartStream` action with a dictionary/mock would replace the very persisted
+duplicate guard and transaction behavior that this requirement needs to test.
+Switching stores would require production API/architecture changes, not a bounded
+test of the current Marten handler.
+
+`FinanceJournalRecoveryTests.FinanceTestHarness` is already broker-free and uses
+test-owned schemas, but obtains three real Finance database connections from
+`AspireFixture`; it is not an infrastructure-free fixture. The existing
+`BrokerDurabilityTests.DuplicateSourceEventWithDifferentEnvelopeIdsPostsExactlyOneFinanceJournal`
+already verifies real broker duplicate handling and unchanged persisted events.
+It is not a tracked-session test and was not duplicated here.
+
+### Remaining work
+
+When infrastructure execution is permitted, add a database-backed, test-owned
+host discovering the actual `AccountOpenedHandler`, use Wolverine
+`TrackActivity()` / `ExecuteAndWaitAsync` around distinct-envelope deliveries,
+and verify committed stream state independently. Explicitly supply the trusted
+post-ingress tenant/audit envelope context: a local delivery does not execute
+`BankTenantEnvelopeMapper`, whose `authenticated_service_id` derives from the
+Rabbit publisher's `UserId`. Such a test can cover the handler/storage flow,
+not broker authentication, durable inbox/outbox, retry or error replay.
+
+No AppHost, container, database, broker, Keycloak or browser was started,
+stopped or contacted for this assessment. Only this record and the open plan
+item were edited; `git diff --check` passed.
