@@ -70,11 +70,23 @@ and no errors. `git diff --check` passed.
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or
 authorization; the bounded HTTP validation below covers only anonymous denial.
-Neither slice validates JWTs, browser login, realm discovery, persistence, Marten timestamp replay, tenant
-database isolation, projection lag/rebuild, or restart recovery. Merely
-preserving business/source/posting metadata in memory does not prove a temporal
-query or projection. Other domains' core rules and the broad E9-S1 checklist
-remain open. E9-S2 and the E8 restart-recovery blocker are unchanged.
+Neither these isolated domain slices nor the bounded Alba test validates JWTs;
+Alba covers anonymous denial only. Existing Aspire
+`IdentityTokenTests` and `AccessPolicyTests` separately cover both-bank JWT
+validation and endpoint authorization. The E11 validation record documents
+their live evidence: two consecutive cold full-suite runs passed **102/102**,
+including both realms' negative-token cases and the access matrix. The Aspire
+tests use Keycloak-issued tokens for wrong-audience, expiry and tenant-claim
+cases, plus a locally generated ephemeral RSA key for the unknown issuer; they
+are infrastructure-backed integration tests, not deterministic offline JWT
+fixtures. This supports only the E9-S1 JWT/endpoint sub-checkbox. The adjacent
+E9-S1 browser-facing login/token-validation integration-test checkbox remains
+open; the E11 record documents a manual browser flow, not an automated
+regression test. Marten timestamp replay and projection lag/rebuild behavior
+also remain open. Merely preserving business/source/posting metadata in memory
+does not prove a temporal query or projection. Other domains' core rules and
+the broad E9-S1 checklist remain open. E9-S2 and the E8 restart-recovery blocker
+are unchanged.
 
 ## Alba HTTP validation — 2026-10-29
 

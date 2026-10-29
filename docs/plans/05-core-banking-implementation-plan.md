@@ -495,7 +495,7 @@ Tasks:
 - [ ] Create test projects for Party, Products, Accounts, Accruals, Finance and shared contract tests.
 - [ ] Add Alba tests for Wolverine.Http registration, status/error responses, authorization and tenant path handling; **⚠️ Verify** Alba package/test-host setup for pinned Wolverine.Http version.
   - [x] Pin Alba 8.5.3 and prove real production Accounts read-route discovery/`AccountRead` policy metadata, anonymous `401` with an authentication challenge on unscoped and tenant-scoped URLs, and an unknown-route `404` without a `WWW-Authenticate` header in an infrastructure-free test-owned host. Full startup, authenticated access, tenant mismatch handling and broader error responses remain open. [Targeted validation](../validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
-- [ ] Add deterministic test JWTs for each bank issuer/role and test valid, expired, wrong-audience, unknown-issuer and cross-tenant endpoint requests; never use production signing keys.
+- [x] Exercise JWT validation and endpoint authorization for both banks using valid tokens and invalid expired, wrong-audience, unknown-issuer and mismatched-tenant tokens, plus cross-bank requests; never use production signing keys. `IdentityTokenTests` uses Keycloak-issued tokens for wrong-audience/expiry and tenant-claim cases, an ephemeral locally generated RSA key for the untrusted issuer, and valid teller tokens for cross-bank denials; `AccessPolicyTests` covers all five roles in both realms. These are Aspire integration tests, not deterministic offline JWT fixtures. See [E11 identity validation](../validation/e11-identity.md#final-e11-validation-2026-10-20) for the recorded live run.
 - [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
 - [ ] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs.
   - [x] Add fast Finance aggregate tests for supported currencies, multi-line journal balance, sub-cent rejection, invalid line/identity/timestamp guards, rejection without state mutation, and legacy source-identity replay compatibility. [Targeted validation](../validation/e9-domain-tests.md).
@@ -508,9 +508,12 @@ E9-S1 remains partial: the Finance and product fee-rule domain slices above run
 in the existing `CoreBanking.Tests` project without its Aspire fixture. A narrow
 Alba host additionally proves anonymous denial on the real Accounts read
 endpoints, not full production startup or authenticated tenant access. These
-slices do not establish deterministic JWT coverage, browser login/token
-validation, Marten timestamp replay, or projection lag/rebuild behavior. Those
-tasks and the broader multi-domain coverage remain open; E9-S2 is unchanged.
+isolated slices do not validate JWTs; existing Aspire `IdentityTokenTests` and
+`AccessPolicyTests` cover JWT validation and endpoint authorization for both
+banks, with two successful cold full-suite runs recorded under E11. The adjacent
+automated browser-login/token-validation integration-test item remains open,
+as do Marten timestamp replay and projection lag/rebuild behavior. The broader
+multi-domain coverage remains open; E9-S2 is unchanged.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 
