@@ -585,7 +585,8 @@ Tasks:
 - [ ] Validate every walkthrough from a clean AppHost start, including actual request/response, event, and projection evidence.
 - [ ] Runtime-validate EOD/accrual and failure/recovery behavior without duplicate postings.
 - [ ] Capture verified CritterWatch navigation steps.
-- [ ] Complete the sign-in/authorization walkthrough: seeded bank users, teller/customer/ops/auditor policy demonstrations, a forbidden cross-tenant request, and service-identity EOD workflow; document identities as disposable local-only values.
+- [x] Add the [response-gated sign-in/authorization requests](../../scripts/demo/04-sign-in-and-authorization.http) and [presenter notes](../../scripts/demo/04-sign-in-and-authorization.md); statically checked against routes, policies, README role matrix, and seeded roles only. No requests were run and policy behavior is not claimed as runtime-proven.
+- [ ] Validate the role matrix, customer-owned-account behavior, cross-tenant denial, and EOD service-identity audit against a clean AppHost start; retain runtime evidence separately.
 
 ## Definition of Done
 

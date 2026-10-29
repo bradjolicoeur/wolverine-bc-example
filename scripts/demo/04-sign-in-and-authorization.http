@@ -1,0 +1,61 @@
+# Read 04-sign-in-and-authorization.md first.
+# Send requests manually, one at a time. Never use "Send All".
+# Required inherited process environment; keep all token values private:
+# DEMO_DEMOBANK_TELLER_TOKEN, DEMO_DEMOBANK_CUSTOMER_TOKEN,
+# DEMO_DEMOBANK_OPS_TOKEN, DEMO_DEMOBANK_AUDITOR_TOKEN,
+# DEMO_HARBORCU_TELLER_TOKEN, DEMO_ACCOUNT_ID.
+# Optional, only after preparing an account owned by customer1:
+# DEMO_CUSTOMER_OWNED_ACCOUNT_ID.
+# No login/token-issuance request is included.
+@demobankTellerToken = {{$processEnv DEMO_DEMOBANK_TELLER_TOKEN}}
+@demobankCustomerToken = {{$processEnv DEMO_DEMOBANK_CUSTOMER_TOKEN}}
+@demobankOpsToken = {{$processEnv DEMO_DEMOBANK_OPS_TOKEN}}
+@demobankAuditorToken = {{$processEnv DEMO_DEMOBANK_AUDITOR_TOKEN}}
+@harborcuTellerToken = {{$processEnv DEMO_HARBORCU_TELLER_TOKEN}}
+@demoAccountId = {{$processEnv DEMO_ACCOUNT_ID}}
+@customerOwnedAccountId = {{$processEnv DEMO_CUSTOMER_OWNED_ACCOUNT_ID}}
+@accountsBase = http://localhost:18081
+@financeBase = http://localhost:18082
+@tenant = demobank
+
+### 1. Unauthenticated baseline: omit Authorization intentionally.
+# Require 401. This request has no token and makes no business change.
+GET {{accountsBase}}/api/tenants/{{tenant}}/accounts/{{demoAccountId}}
+
+### 2. Teller can read an existing account in the teller's own bank.
+# Require 200. DEMO_ACCOUNT_ID must identify an existing demobank account.
+GET {{accountsBase}}/api/tenants/{{tenant}}/accounts/{{demoAccountId}}
+Authorization: Bearer {{demobankTellerToken}}
+
+### 3. Teller is not an auditor: the Finance trial-balance route is auditor-only.
+# Require 403. This is a read-only role check.
+GET {{financeBase}}/api/finance/trial-balance
+Authorization: Bearer {{demobankTellerToken}}
+
+### 4. Customer is not an auditor: the same route is forbidden.
+# Require 403. This is a read-only role check.
+GET {{financeBase}}/api/finance/trial-balance
+Authorization: Bearer {{demobankCustomerToken}}
+
+### 5. Auditor can read the bank's Finance trial balance.
+# Require 200 and tenantId="demobank". isCurrent describes projection freshness,
+# not whether the auditor policy worked.
+GET {{financeBase}}/api/finance/trial-balance
+Authorization: Bearer {{demobankAuditorToken}}
+
+### 6. Ops can read an existing account in the ops user's own bank.
+# Require 200. DEMO_ACCOUNT_ID must identify an existing demobank account.
+GET {{accountsBase}}/api/tenants/{{tenant}}/accounts/{{demoAccountId}}
+Authorization: Bearer {{demobankOpsToken}}
+
+### 7. Optional customer ownership check; send only with the prerequisite in the notes.
+# Require 200 only when this existing account's stored partyId matches the
+# validated customer token's party_id. 404 means absent OR not owned; it does
+# not, by itself, prove an ownership denial.
+GET {{accountsBase}}/api/tenants/{{tenant}}/accounts/{{customerOwnedAccountId}}
+Authorization: Bearer {{demobankCustomerToken}}
+
+### 8. A valid HarborCU teller token cannot read a named Demo Bank account route.
+# Require 403. The tenant route mismatch is rejected before account lookup.
+GET {{accountsBase}}/api/tenants/demobank/accounts/{{demoAccountId}}
+Authorization: Bearer {{harborcuTellerToken}}
