@@ -1,8 +1,8 @@
-# E9-S1 — Finance journal domain tests
+# E9-S1 — Finance journal and Product terms domain tests
 
 ## Scope and existing coverage
 
-This bounded slice adds fast domain tests in the existing `CoreBanking.Tests`
+These bounded slices add fast domain tests in the existing `CoreBanking.Tests`
 project, not a new test project or a new infrastructure fixture.
 `FinanceInvariantTests` already checks balanced versus unbalanced journals and
 Finance envelope provenance. `FinanceJournalRecoveryTests` and
@@ -24,11 +24,16 @@ they are not Alba scenarios.
 - A new posting requires a nonempty source event ID, while legacy aggregate
   replay intentionally falls back to the account ID.
 
-All new inputs are synthetic and fixed: no random IDs, wall-clock reads, sleeps,
-signing keys, credentials, network calls or commercial services are required.
-The selected classes are outside `AspireCollection`; running this selector does
-not start an AppHost, container, browser, Keycloak, broker or database. No
-user-owned resources were stopped or modified.
+`ProductTermsInvariantTests` directly exercises the production
+`ProductTerms.IsValid` rule for fee constraints not covered by the existing
+HTTP product tests: exactly 100 rules and a 64-character code are accepted;
+101 rules, a 65-character code, a sub-cent amount, and a null rule collection
+are rejected.
+
+The selected classes are outside `AspireCollection`; these checks require no
+external services, credentials or fixed waits and do not start an AppHost,
+container, browser, Keycloak, broker or database. No user-owned resources were
+stopped or modified.
 
 ## Validation — 2026-10-28
 
@@ -47,6 +52,19 @@ dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-res
 Result: **28 passed, 0 failed, 0 skipped**, comprising 18 new journal cases and
 10 existing Finance invariant cases. The build emitted the repository's NU1507
 multiple-package-source warnings. `git diff --check` passed.
+
+## Product terms validation — 2026-10-29
+
+Focused run (exit 0):
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~ProductTermsInvariantTests' --verbosity minimal
+```
+
+Result: **5 passed, 0 failed, 0 skipped**. This covers the inclusive fee-rule
+count/code-length boundaries and rejection of over-limit, sub-cent, and null
+fee-rule inputs. The build emitted 16 existing NU1507 package-source warnings
+and no errors. `git diff --check` passed.
 
 ## Not proved
 

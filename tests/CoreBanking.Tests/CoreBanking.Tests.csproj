@@ -19,6 +19,7 @@
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../realms/*-realm.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
