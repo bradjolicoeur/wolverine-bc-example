@@ -64,6 +64,9 @@ production credentials. AppHost parameter defaults live in its `appsettings.json
 override them with `dotnet user-secrets set --project src/CoreBanking.AppHost
 'Parameters:keycloak-admin-password' '<your-local-value>'` (similarly for
 `postgres-password`, `rabbitmq-password`, `keycloak-admin-username`).
+See the [authorization matrix](#synthetic-account-to-journal-demo) for role
+permissions and [E11 identity fixtures](docs/validation/e11-identity.md) for
+the complete realm fixture inventory.
 
 | Identity | Local password/secret | Role/use |
 | --- | --- | --- |
@@ -641,7 +644,8 @@ and remains limited to `USD` in this synthetic slice.
 - CritterWatch read-only monitoring starts without a license. Set optional
   `JASPERFX__LICENSEKEY` in your environment for licensed actions; do not commit it.
 
-Versions are centrally pinned in `Directory.Packages.props`: Aspire **13.6.1**,
+Versions are centrally pinned in [`Directory.Packages.props`](Directory.Packages.props)
+and the SDK is pinned in [`global.json`](global.json): Aspire **13.6.1**,
 Keycloak hosting/authentication **13.6.1-preview.1.26506.6**, Wolverine **6.51.1**,
 Marten **9.50.3**, explicit `WolverineFx.RuntimeCompilation` **6.51.1**, CritterWatch/Wolverine.CritterWatch **1.0.1**, OpenTelemetry
 **1.20.0**. MessagePack **2.5.307** is transitively pinned to avoid the advisory
@@ -655,6 +659,11 @@ both `realms/demobank-realm.json` and `realms/harborcu-realm.json`. Keycloak sta
 only and **skips an already-existing realm**; it is not reconciliation. This is
 why no Keycloak data volume is used. Do not add persistent volumes without an
 explicit reset/migration strategy; fixtures contain local-only credentials.
+
+To rotate a fixture password, edit its realm export and restart the AppHost
+cleanly so Keycloak imports into fresh disposable realm storage; changing an
+export does not update a realm that already exists. The same clean stop/start
+discards local realm data. No in-place realm update or migration is provided.
 
 If the AppHost was forcibly terminated, use `podman ps -a` (or Docker equivalent)
 to identify this AppHost's containers, then `podman rm -f <specific-container-id>`.

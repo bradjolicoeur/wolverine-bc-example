@@ -547,12 +547,22 @@ Acceptance criteria:
 - Setup never requires a real vendor credential.
 
 Tasks:
-- [ ] Add repo `README.md` quick start with `dotnet run --project src/CoreBanking.AppHost` and expected URLs/resources.
+- [x] Add repo `README.md` quick start with `dotnet run --project src/CoreBanking.AppHost` and expected URLs/resources.
+  - [x] SDK/container prerequisites, direct AppHost command, dashboard and service URLs are documented in [Prerequisites and run](../../README.md#prerequisites-and-run).
+  - [x] Implemented context/service ownership is mapped in the [context map](../architecture/core-banking-context-map.md#contexts-and-ownership).
 - [x] Add [`docs/architecture/core-banking-context-map.md`](../architecture/core-banking-context-map.md) matching the implemented service, tenant, broker and hosting boundaries.
-- [ ] Verify/update [`docs/architecture/messaging.md`](../architecture/messaging.md) against implemented queues and contracts.
-- [ ] Document `global.json`/package pins, tenant provisioning, migrations and reset/cleanup workflow.
-- [ ] Add explicit synthetic-only/no-regulatory-compliance disclaimer, optional `JASPERFX__LICENSEKEY` guidance, and a demo-only credential/role matrix with instructions to rotate/remove local realm data.
-- [ ] Explain Keycloak initial import semantics (top-level exports only, existing realm skipped, no reconciliation) and disposable volume reset/update procedure.
+- [x] Verify/update [`docs/architecture/messaging.md`](../architecture/messaging.md) against implemented queues and contracts.
+  - [x] Contract owners and producer/consumer routes are enumerated in the [matrix](../architecture/messaging.md#producerconsumer-matrix) and [topology](../architecture/messaging.md#exchange-and-queue-topology); checked against all five context `Program.cs` configurations.
+  - [x] Exception-specific retry/error-queue wording now matches the [Accounts](../../src/CoreBanking.Accounts.Api/Program.cs), [Finance](../../src/CoreBanking.Finance.Service/Program.cs), [Accruals](../../src/CoreBanking.Accruals.Service/Program.cs), [Party](../../src/CoreBanking.Party.Api/Program.cs), and [Products](../../src/CoreBanking.Products.Service/Program.cs) policies; the guide does not claim EOD orchestrates Accruals.
+- [x] Document `global.json`/package pins, tenant provisioning, migrations and reset/cleanup workflow.
+  - [x] SDK and central package pins are linked from the [README resource seams](../../README.md#resource-and-implementation-seams) to [`global.json`](../../global.json) and [`Directory.Packages.props`](../../Directory.Packages.props).
+  - [x] The shared two-bank registry, per-context databases and static provisioning boundary are documented in [tenant provisioning](../../README.md#two-bank-tenancy-and-local-provisioning) and the [context map](../architecture/core-banking-context-map.md#persistence-and-tenant-boundary).
+  - [x] Startup schema/message-storage setup and safe, specific-container cleanup are documented in [resource seams](../../README.md#resource-and-implementation-seams) and [reset and cleanup](../../README.md#reset-and-cleanup).
+- [x] Add explicit synthetic-only/no-regulatory-compliance disclaimer, optional `JASPERFX__LICENSEKEY` guidance, and a demo-only credential/role matrix with instructions to rotate/remove local realm data.
+  - [x] Synthetic-only and no-compliance guarantees appear in the [README introduction](../../README.md); keyless read-only monitoring and optional license configuration are in [resource seams](../../README.md#resource-and-implementation-seams).
+  - [x] Public disposable identities, role permissions and the detailed fixture inventory are linked from [local-only identities](../../README.md#local-only-identities) and the [authorization matrix](../../README.md#synthetic-account-to-journal-demo); password rotation and local realm-data removal are described in [reset and cleanup](../../README.md#reset-and-cleanup).
+- [x] Explain Keycloak initial import semantics (top-level exports only, existing realm skipped, no reconciliation) and disposable volume reset/update procedure.
+  - [x] Import scope, existing-realm skip/no-reconciliation behavior, and the clean disposable reset/update flow are documented in [reset and cleanup](../../README.md#reset-and-cleanup) and match the AppHost's [realm-import composition](../../src/CoreBanking.AppHost/Program.cs).
 
 **E10-S2 — Deterministic walkthrough scripts.** *As a presenter, I want scripts for onboarding, EOD close and temporal queries so that demos are reproducible.* **Owner:** Docs · **Size:** M
 

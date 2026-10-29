@@ -13,8 +13,8 @@ All projects below live under `src/`; their root namespace equals their assembly
 | Bounded context | Contracts assembly | Published events (owned facts) | Consumed commands (owned requests) |
 |---|---|---|---|
 | Party & Onboarding | `CoreBanking.Party.Contracts` | `PartyEligibleV1`, `PartyIneligibleV1` | `StartOnboardingV1` (contract-only; not currently routed) |
-| Product Catalog | `CoreBanking.Products.Contracts` | `ProductVersionPublishedV1`, `ProductRetiredV1` | `PublishProductVersionV1` |
-| Deposit Accounts | `CoreBanking.Accounts.Contracts` | `AccountOpened`, `AccountTransactionPostedV1`, `AccountLifecycleChangedV1`, `AccountAccrualPostedV1`; `AccountFrozenV1`, `AccrualRequestedV1`, and `AccrualBasisChangedV1` are defined but not currently routed | `OpenDepositAccountV1`, `PostAccountTransactionV1`, `PostAccountAccrualV1`, `CapitalizeInterestV1` |
+| Product Catalog | `CoreBanking.Products.Contracts` | `ProductVersionPublishedV1`, `ProductRetiredV1` | `PublishProductVersionV1` (contract-only; not currently routed) |
+| Deposit Accounts | `CoreBanking.Accounts.Contracts` | `AccountOpened`, `AccountTransactionPostedV1`, `AccountLifecycleChangedV1`, `AccountAccrualPostedV1`; `AccountFrozenV1`, `AccrualRequestedV1`, and `AccrualBasisChangedV1` are defined but not currently routed | `OpenDepositAccountV1` and `PostAccountTransactionV1` (contract-only; not currently routed), `PostAccountAccrualV1`, `CapitalizeInterestV1` |
 | Interest & Fees | `CoreBanking.Accruals.Contracts` | `InterestAccruedV1`, `FeeAssessedV1`, `DailyAccrualCompletedV1`, `PeriodCapitalizationCompletedV1` | `RunDailyAccrualV1` |
 | General Ledger & Statements | `CoreBanking.Finance.Contracts` | `AccountingPeriodClosedV1`, `StatementAvailableV1` | `CloseAccountingPeriodV1`, `IssueStatementV1`, `ReissueStatementV1`, `EndOfDayRunRequested` |
 
@@ -24,14 +24,20 @@ Contract assemblies reference only this kernel and WolverineFx for the public `[
 
 `EndOfDayRunRequested` is the existing broker-routed Finance job command (`finance.eod`) and is explicitly owned by Finance.Contracts, even though its current sender is Finance's operations endpoint. Its `EndOfDayRunStarted` persistence event stays in Finance.Service. `RejectedBankEnvelope`, account/GL persistence events, and local HTTP request/response types also stay in their services: they are not public integration contracts.
 
+Contract ownership does not imply a delivery route. `StartOnboardingV1`,
+`PublishProductVersionV1`, `OpenDepositAccountV1`, and
+`PostAccountTransactionV1` are contract-only today. The Products and Accounts
+HTTP APIs use service-local messages instead; the matrix below distinguishes
+those local paths from broker-routed contracts.
+
 ### Producer/consumer matrix
 
 | Producer | Message | Exchange / queue | Consumer | Status |
 |---|---|---|---|---|
-| Bank clerk | local `RegisterParty` / `RunSyntheticKyc` (`StartOnboardingV1` is not routed) | Party API HTTP endpoint → durable local `kyc` queue | Party API | Implemented; tenant-scoped synthetic workflow |
-| Product operator | `PublishProductVersionV1` | Products Service HTTP endpoint → local handler | Products Service | Implemented; no broker hop |
-| Bank client | `OpenDepositAccountV1`, `PostAccountTransactionV1` | Accounts API HTTP endpoints → local handlers | Accounts API | Implemented; no broker hop |
-| Accruals scheduler / operations | `RunDailyAccrualV1` | durable local scheduling and batch dispatch in Accruals Service | Accruals Service | Implemented; explicit New York business date and stable run keys |
+| Bank clerk | `RegisterParty` HTTP request; Party handler publishes local `RunSyntheticKyc` (`StartOnboardingV1` is not routed) | Party API endpoint → durable local `kyc` queue | Party API | Implemented; tenant-scoped synthetic workflow |
+| Product operator | service-local `PublishProductVersion` command; handler publishes `ProductVersionPublishedV1` after commit | Products Service HTTP endpoint → local handler | Products Service | Implemented; no inbound broker command |
+| Bank client | Accounts HTTP requests and service-local handlers; public open/transaction command contracts are not routed | Accounts API HTTP endpoints → local handlers | Accounts API | Implemented; no broker hop |
+| Accruals scheduler / operations | recurring `ScheduledBankDay` or HTTP `StartDailyAccrual`; handlers dispatch per-product `RunDailyAccrualV1` | durable local scheduling and queues in Accruals Service | Accruals Service | Implemented; explicit New York business date and stable run keys |
 | Accruals Service | `PostAccountAccrualV1`, `CapitalizeInterestV1` | `accounts.accruals` | Accounts API | Implemented; durable outbox/inbox and publisher/tenant validation |
 | Accounts API | `AccountOpened` | `accounts.events` → `finance.account-opened` | Finance Service | Implemented; durable outbox/inbox |
 | Accounts API | `AccountTransactionPostedV1` | `accounts.events` → `finance.account-transactions` | Finance Service | Implemented; durable outbox/inbox |
@@ -92,6 +98,21 @@ Wolverine envelope metadata is authoritative for tenant, correlation, and actor 
 
 ## Delivery, errors and idempotency
 
-Accounts and Finance currently configure balanced Wolverine durability, durable inbox/outbox/local queue policies, automatic transaction application, and disable native Rabbit dead-letter queueing. Finance routes unknown or rejected tenant exceptions to Wolverine's error queue. The broader retry/error policy is still being implemented under E7-S2: configure bounded retries for transient failures, then retain exhausted messages in the Wolverine error queue for operator inspection and replay. Avoid describing Rabbit native DLX as universally incompatible; disabling it is this sample's explicit policy, following Fleet.RabbitMq.
+All five context services configure Wolverine durability, durable inbox/outbox
+processing, automatic transaction application, and disable native RabbitMQ
+dead-letter queueing. Party's `kyc` queue and Accruals' local queues are durable.
+Retries are exception-specific, not a blanket policy: selected database,
+timeout, and concurrency exceptions retry with 50/200/500 ms cooldowns before
+moving to Wolverine's error queue. Finance additionally retries its configured
+development fault and existing-stream collision; Accruals retries its configured
+development fault. Unknown-tenant and rejected-envelope policies move directly
+to the error queue. These policies are configured in each service's
+[Accounts](../../src/CoreBanking.Accounts.Api/Program.cs),
+[Finance](../../src/CoreBanking.Finance.Service/Program.cs),
+[Accruals](../../src/CoreBanking.Accruals.Service/Program.cs),
+[Party](../../src/CoreBanking.Party.Api/Program.cs), and
+[Products](../../src/CoreBanking.Products.Service/Program.cs) `Program.cs`. Native RabbitMQ
+dead-lettering is disabled as this sample's explicit policy; this does not assert
+that RabbitMQ dead-letter exchanges are universally incompatible with Wolverine.
 
 Use stable idempotency keys at each boundary: `(tenant, command id/operation key)` for commands; `SourceEventId` for facts posted into Accounts/Finance; `(tenant, business date, accrual run id, product version)` for accrual batches; and `(tenant, account, statement id, period start, period end)` for statement issuance. A consumer records its idempotency result in the same local transaction as its state change. Redelivery/replay must not create duplicate postings, interest, fees, or statements. A Wolverine inbox deduplicates transport deliveries but does not replace business-level source-event keys.
