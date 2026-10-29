@@ -1,0 +1,109 @@
+# VS Code REST Client requests. Read 01-open-account.md before sending.
+# Send ONE request at a time; stop on unexpected responses. Never "Send All".
+# Required inherited process environment (no credentials belong in this file):
+# DEMO_TELLER_TOKEN: demobank teller1 access token; DEMO_OPS_TOKEN: demobank ops1.
+# DEMO_RUN_ID: non-secret, unique printable ASCII namespace, e.g. e10-s2-local01.
+# Keep the run ID AND bodies unchanged for replay; use a new ID for a new demo.
+# No login request here: token responses must not be printed/saved with the demo.
+@tellerToken = {{$processEnv DEMO_TELLER_TOKEN}}
+@opsToken = {{$processEnv DEMO_OPS_TOKEN}}
+@runId = {{$processEnv DEMO_RUN_ID}}
+@partyBase = http://localhost:18085
+@productsBase = http://localhost:18086
+@accountsBase = http://localhost:18081
+@financeBase = http://localhost:18082
+@tenant = demobank
+@businessDate = 2026-10-20
+
+### 1. Register fictional Party and start local KYC automatically.
+# 201: partyId, onboardingCaseId (also on identical replay).
+# @name registerParty
+POST {{partyBase}}/api/tenants/{{tenant}}/parties
+Authorization: Bearer {{tellerToken}}
+Content-Type: application/json
+Idempotency-Key: {{runId}}-party
+
+{
+  "syntheticName": "SYNTHETIC E10 onboarding example",
+  "syntheticDocument": "DEMO-APPROVE-E10"
+}
+
+### 2. Bounded gate: re-send at most 10 times / 60 seconds, whichever comes first.
+# 404 or 200 Pending may precede 200 Eligible / SYNTHETIC_APPROVED.
+# Stop on Ineligible, unexpected status, or exhausted budget. See notes.
+GET {{partyBase}}/api/tenants/{{tenant}}/parties/{{registerParty.response.body.$.partyId}}/onboarding
+Authorization: Bearer {{tellerToken}}
+
+### 3. Draft a run-specific product (ops, not teller).
+# 201: productId; identical key/name replay returns the same productId.
+# @name draftProduct
+POST {{productsBase}}/api/tenants/{{tenant}}/products
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+Idempotency-Key: {{runId}}-product
+
+{
+  "name": "SYNTHETIC E10 Savings"
+}
+
+### 4. Inspect event-sourced product before defining terms (also the replay gate).
+# 200: new draft has versions=[] and retired=false.
+# On replay, verify exact version-1 terms below and skip step 5 if already defined.
+GET {{productsBase}}/api/tenants/{{tenant}}/products/{{draftProduct.response.body.$.productId}}
+Authorization: Bearer {{opsToken}}
+
+### 5. Define once, ONLY when step 4 has versions=[].
+# 201: productId, productVersion=1. NOT idempotent: repeating returns 409.
+POST {{productsBase}}/api/tenants/{{tenant}}/products/{{draftProduct.response.body.$.productId}}/versions
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+
+{
+  "effectiveFrom": "2026-01-01",
+  "currency": "USD",
+  "annualInterestRate": 0.025,
+  "feeRules": [{"code": "MONTHLY", "amount": 0}],
+  "dayCountConvention": "Actual365",
+  "roundingPolicy": "ToEven"
+}
+
+### 6. Publish version 1; 200 on first publication AND identical replay.
+POST {{productsBase}}/api/tenants/{{tenant}}/products/{{draftProduct.response.body.$.productId}}/versions/1/publish
+Authorization: Bearer {{opsToken}}
+
+### 7. Bounded gate: at most 10 reads / 60 seconds; inspect THIS product's entry.
+# 200 array may initially omit it. Require productId, productVersion=1,
+# published=true, retired=false, and terms matching step 5 before proceeding.
+# This catalog gate does NOT prove Accounts has consumed its broker event.
+GET {{productsBase}}/api/tenants/{{tenant}}/products?asOf={{businessDate}}
+Authorization: Bearer {{tellerToken}}
+
+### 8. Open synthetic account as teller. 201: {"id":"<account-guid>"}.
+# @name openAccount
+# Only the TWO eligibility-propagation 400 errors in the notes are retryable.
+# At most 10 attempts / 60 seconds; preserve key/body. All other errors: STOP.
+POST {{accountsBase}}/api/tenants/{{tenant}}/accounts
+Authorization: Bearer {{tellerToken}}
+Content-Type: application/json
+Idempotency-Key: {{runId}}-account
+
+{
+  "openingAmount": 125.50,
+  "currency": "USD",
+  "partyId": "{{registerParty.response.body.$.partyId}}",
+  "productId": "{{draftProduct.response.body.$.productId}}",
+  "productVersion": 1,
+  "asOf": "{{businessDate}}"
+}
+
+### 9. Bounded balance gate: at most 10 reads / 60 seconds.
+# 404 may precede 200. Fresh, untouched account: USD/Open, currentBalance and
+# availableBalance=125.50, heldAmount=0, streamVersion=1, projectionPosition>0.
+GET {{accountsBase}}/api/accounts/{{openAccount.response.body.$.id}}/balance
+Authorization: Bearer {{tellerToken}}
+
+### 10. Bounded Finance gate: at most 10 reads / 60 seconds; ops only.
+# 404 may precede 200; journal/account IDs equal opening response id.
+# USD lines: synthetic-cash +125.50, deposit-liability -125.50 (sum zero).
+GET {{financeBase}}/diagnostics/tenants/{{tenant}}/journals/{{openAccount.response.body.$.id}}
+Authorization: Bearer {{opsToken}}

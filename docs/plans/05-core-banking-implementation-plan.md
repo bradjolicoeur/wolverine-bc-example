@@ -572,7 +572,8 @@ Acceptance criteria:
 - Reset/re-run produces the same logical outcomes without duplicate postings.
 
 Tasks:
-- [ ] Add `scripts/demo/01-open-account` requests (curl/http file or checked-in safe data) and expected result notes.
+- [x] Add [`scripts/demo/01-open-account.http`](../../scripts/demo/01-open-account.http) requests and [expected result notes](../../scripts/demo/01-open-account.md).
+  - Statically checked only; not executed because the shared AppHost is running/active and requests require live identity/services. Clean-start walkthrough validation remains unchecked below.
 - [ ] Add `scripts/demo/02-end-of-day` and `03-as-of-and-recovery` with deterministic clock/batch keys.
 - [ ] Add `scripts/demo/reset` guidance for synthetic databases; avoid destructive commands outside named dev resources.
 - [ ] Validate every walkthrough from a clean AppHost start and capture CritterWatch navigation steps.

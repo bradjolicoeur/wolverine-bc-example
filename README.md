@@ -205,6 +205,12 @@ only**. See [E3 API and validation](docs/validation/e3-products.md).
 
 ## Synthetic Party onboarding demo (non-production)
 
+For a response-gated Party → Products → Accounts sequence with separate teller
+and ops tokens, bounded polling, replay keys and expected journal/balance
+results, use the [first-account walkthrough](scripts/demo/01-open-account.md)
+and its [safe `.http` requests](scripts/demo/01-open-account.http).
+This E10-S2 slice is statically checked, not yet live-executed.
+
 Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
 only names beginning `SYNTHETIC ` and documents beginning `DEMO-`; do not send real
 PII or identity evidence. `DEMO-APPROVE-…` deterministically approves; any other
