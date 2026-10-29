@@ -12,6 +12,15 @@
 
 | Name | Role | Charter | Status |
 |------|------|---------|--------|
+| Architect | Lead / Solution Architect | `.squad/agents/architect/charter.md` | 🏗️ Active |
+| Backend | Wolverine/Marten Developer | `.squad/agents/backend/charter.md` | 🔧 Active |
+| Tester | QA Engineer | `.squad/agents/tester/charter.md` | 🧪 Active |
+| Platform | Platform / Infra Engineer | `.squad/agents/platform/charter.md` | ⚙️ Active |
+| Docs | Technical Writer | `.squad/agents/docs/charter.md` | 📝 Active |
+| Scribe | Session Logger | `.squad/agents/scribe/charter.md` | 📋 Silent |
+| Ralph | Work Monitor | `.squad/agents/ralph/charter.md` | 🔄 Monitor |
+| Rai | RAI Reviewer | `.squad/agents/Rai/charter.md` | 🛡️ Background |
+| Fact Checker | Fact Checker | `.squad/agents/fact-checker/charter.md` | 🔍 Verifier |
 
 
 ## Coding Agent
@@ -49,5 +58,7 @@
 
 ## Project Context
 
-- **Project:** wolverine-bc-example
+- **Owner:** Brad Jolicoeur
+- **Stack:** .NET 10, C#, Wolverine, Marten/PostgreSQL, RabbitMQ, .NET Aspire, CritterWatch, Keycloak
+- **Description:** Aspire-hosted, synthetic local-only multi-tenant banking sample demonstrating bounded contexts and HTTP, messaging, tenancy, and event sourcing.
 - **Created:** 2026-10-19

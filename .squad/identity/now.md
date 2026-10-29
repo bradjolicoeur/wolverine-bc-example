@@ -1,3 +1,3 @@
 # Now
 
-E4 done (Deposit Accounts lifecycle and sub-ledger). Next: E5 Interest & Fees and E6 General Ledger / Statements (parallel after E4).
+E8-S2 retry/replay demo is committed (`9dbd90c`); in-flight service restart recovery remains unverified and is documented as blocked (`e56d445`). E9-S1 is in progress: Finance/Product domain invariants, isolated Alba authorization coverage, and existing two-bank JWT coverage are recorded in commits `4d6dc76`, `8b8a3f8`, `a9b916a`, and `66d3ad1`. Next: assess a safe automated browser-login regression test; keep browser/AppHost work isolated and preserve the open restart and broader E9-S1 gaps.
