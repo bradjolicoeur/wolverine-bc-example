@@ -497,7 +497,15 @@ Tasks:
 - [ ] Add deterministic test JWTs for each bank issuer/role and test valid, expired, wrong-audience, unknown-issuer and cross-tenant endpoint requests; never use production signing keys.
 - [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
 - [ ] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs.
+  - [x] Add fast Finance aggregate tests for supported currencies, multi-line journal balance, sub-cent rejection, invalid line/identity/timestamp guards, rejection without state mutation, and legacy source-identity replay compatibility. [Targeted validation](../validation/e9-domain-tests.md).
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
+  - [x] Use fixed synthetic IDs, timestamps, business dates and journal inputs for the Finance aggregate slice; no wall-clock reads, external services or credentials.
+
+E9-S1 remains partial: the Finance domain slice above runs in the existing
+`CoreBanking.Tests` project without its Aspire fixture. It does not establish
+Alba hosting, deterministic JWT coverage, browser login/token validation,
+Marten timestamp replay, or projection lag/rebuild behavior. Those tasks and
+the broader multi-domain coverage remain open; E9-S2 is unchanged.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 
