@@ -574,7 +574,10 @@ Acceptance criteria:
 Tasks:
 - [x] Add [`scripts/demo/01-open-account.http`](../../scripts/demo/01-open-account.http) requests and [expected result notes](../../scripts/demo/01-open-account.md).
   - Statically checked only; not executed because the shared AppHost is running/active and requests require live identity/services. Clean-start walkthrough validation remains unchecked below.
-- [ ] Add `scripts/demo/02-end-of-day` and `03-as-of-and-recovery` with deterministic clock/batch keys.
+- [x] Add [`scripts/demo/02-end-of-day.http`](../../scripts/demo/02-end-of-day.http) and [response-gated EOD/accrual notes](../../scripts/demo/02-end-of-day.md) separating Finance job acceptance/audit from the Accruals daily run and its projection evidence.
+  - Statically checked only; not executed because the shared AppHost is active. This is not a clean-start validation.
+- [ ] Add a month-end capitalization/close walkthrough; keep it open until prerequisite receipts and projection gates can be demonstrated deterministically.
+- [ ] Add `scripts/demo/03-as-of-and-recovery` with recorded-time queries and failure/recovery evidence.
 - [ ] Add `scripts/demo/reset` guidance for synthetic databases; avoid destructive commands outside named dev resources.
 - [ ] Validate every walkthrough from a clean AppHost start and capture CritterWatch navigation steps.
 - [ ] Include sign-in with seeded bank users, teller/customer/ops/auditor policy demonstrations, forbidden cross-tenant request, and service-identity EOD workflow; document credentials as disposable local-only values.
