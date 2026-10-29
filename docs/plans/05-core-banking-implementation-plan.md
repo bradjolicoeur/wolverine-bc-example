@@ -494,6 +494,7 @@ Acceptance criteria:
 Tasks:
 - [ ] Create test projects for Party, Products, Accounts, Accruals, Finance and shared contract tests.
 - [ ] Add Alba tests for Wolverine.Http registration, status/error responses, authorization and tenant path handling; **⚠️ Verify** Alba package/test-host setup for pinned Wolverine.Http version.
+  - [x] Pin Alba 8.5.3 and prove real production Accounts read-route discovery/`AccountRead` policy metadata, anonymous `401` with an authentication challenge on unscoped and tenant-scoped URLs, and an unknown-route `404` without a `WWW-Authenticate` header in an infrastructure-free test-owned host. Full startup, authenticated access, tenant mismatch handling and broader error responses remain open. [Targeted validation](../validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
 - [ ] Add deterministic test JWTs for each bank issuer/role and test valid, expired, wrong-audience, unknown-issuer and cross-tenant endpoint requests; never use production signing keys.
 - [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
 - [ ] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs.
@@ -504,8 +505,10 @@ Tasks:
   - [x] Use a fixed business date and synthetic ProductTerms/fee-rule values for the product invariant slice; no infrastructure, external services or credentials.
 
 E9-S1 remains partial: the Finance and product fee-rule domain slices above run
-in the existing `CoreBanking.Tests` project without its Aspire fixture. They do
-not establish Alba hosting, deterministic JWT coverage, browser login/token
+in the existing `CoreBanking.Tests` project without its Aspire fixture. A narrow
+Alba host additionally proves anonymous denial on the real Accounts read
+endpoints, not full production startup or authenticated tenant access. These
+slices do not establish deterministic JWT coverage, browser login/token
 validation, Marten timestamp replay, or projection lag/rebuild behavior. Those
 tasks and the broader multi-domain coverage remain open; E9-S2 is unchanged.
 

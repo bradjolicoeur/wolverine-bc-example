@@ -18,7 +18,24 @@ Fast identity registry checks can run without containers:
 dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --filter FullyQualifiedName~BankTenantRegistryTests
 ```
 
-An Alba project is deferred: the Accounts startup currently requires live database/broker connections before host construction, then initializes Marten resources and Wolverine transport on startup. A supported test-host override seam should replace those registrations and authentication before adding an isolated Alba host. No service source is changed by these tests.
+`AccountAuthorizationHttpTests` uses Alba 8.5.3 with a test-owned in-memory host,
+outside the Aspire collection. It discovers the production Wolverine.HTTP
+`GetAccountEndpoint` and `GetTenantAccountEndpoint` types and uses the production
+`AddBankAuthentication` registration. Anonymous reads must return `401` with the
+expected `WWW-Authenticate: Bearer` header, match the real route and retain its `AccountRead` policy.
+An unknown-route control must return `404` without a `WWW-Authenticate` header. Persistence
+resolution and identity-discovery HTTP calls fail immediately if attempted.
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~AccountAuthorizationHttpTests' --verbosity quiet
+```
+
+This narrow host does **not** execute Accounts `Program`, register Marten,
+RabbitMQ, realm readiness, or resource setup. Accounts' full startup still
+requires live database/broker configuration; its startup wiring is not proved
+by these tests. No production service source is changed. These tests require
+no AppHost, fixed ports, credentials, database, broker, identity provider, or
+fixed waits. See [E9 validation](../../docs/validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
 
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 

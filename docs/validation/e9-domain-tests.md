@@ -1,4 +1,4 @@
-# E9-S1 — Finance journal and Product terms domain tests
+# E9-S1 — Domain tests and isolated Accounts HTTP authorization
 
 ## Scope and existing coverage
 
@@ -68,9 +68,71 @@ and no errors. `git diff --check` passed.
 
 ## Not proved
 
-This run does not validate HTTP routing, Alba hosting, authorization, JWTs,
-browser login, realm discovery, persistence, Marten timestamp replay, tenant
+The domain-only runs above do not validate HTTP routing, Alba hosting or
+authorization; the bounded HTTP validation below covers only anonymous denial.
+Neither slice validates JWTs, browser login, realm discovery, persistence, Marten timestamp replay, tenant
 database isolation, projection lag/rebuild, or restart recovery. Merely
 preserving business/source/posting metadata in memory does not prove a temporal
 query or projection. Other domains' core rules and the broad E9-S1 checklist
 remain open. E9-S2 and the E8 restart-recovery blocker are unchanged.
+
+## Alba HTTP validation — 2026-10-29
+
+`AccountAuthorizationHttpTests` adds three infrastructure-free cases using
+Alba **8.5.3** with the existing Wolverine.HTTP **6.51.1** packages:
+
+- Anonymous GETs on `/api/accounts/{id}` and
+  `/api/tenants/demobank/accounts/{id}` return **401** and exactly one
+  `WWW-Authenticate: Bearer` header. Each response must have the expected
+  matched `RouteEndpoint` and production `AccountRead` authorization metadata.
+- An unknown URL returns **404** without a `WWW-Authenticate` header, guarding against
+  a blanket authorization/fallback response masquerading as endpoint coverage.
+
+### Bootstrapping seam and safety boundary
+
+Accounts `Program` eagerly requires all tenant database and broker configuration.
+`AddAccountsPersistence` also registers startup schema application, resource
+setup, the async daemon and Wolverine persistence. `Program` adds RabbitMQ
+provisioning/listeners and realm readiness. None is needed to test an anonymous
+request rejected before endpoint execution, and none is run here.
+
+Instead, `AlbaHost.For(WebApplicationBuilder, configureRoutes)` starts an
+in-memory TestServer using only the two **actual production endpoint types**
+discovered from their production assembly. No endpoint method/route clone or
+authentication stub is introduced. The host calls production
+`AddBankAuthentication` against a synthetic HTTPS `.invalid` issuer, then uses
+the same authorization middleware, `RequireAuthorizeOnAll` and canonical tenant
+claim convention as Accounts. Wolverine runs in `MediatorOnly` mode with
+message-handler discovery disabled and HTTP discovery restricted to those two
+read endpoints.
+
+`IQuerySession` is registered with a throwing factory: any accidental persistence
+resolution fails the request. The JWT backchannel likewise throws rather than
+making discovery/signing-key HTTP calls. Configuration sources are cleared, and
+the host never registers database connections, broker transports, resource setup
+or realm-readiness hosted services. The class uses its own shared xUnit fixture,
+not `AspireCollection`. No AppHost, fixed port, external service, fixed wait,
+schema operation or browser interaction is involved. Production code is unchanged.
+
+### Exact validation
+
+After adding the package references, the first targeted `dotnet test` restored
+Alba successfully but found a missing HTTP extension-method import; it was
+corrected before the successful runs.
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~AccountAuthorizationHttpTests' --verbosity quiet
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccountAuthorizationHttpTests' --verbosity quiet
+git diff --check
+```
+
+Result: **3 passed, 0 failed, 0 skipped**. The build emits the existing **16 NU1507**
+multiple-package-source warnings (`nuget.org`, `jasperfx`), with no compile errors
+or other package warnings. The no-build repeat passes. `git diff --check` passes.
+
+This proves isolated Alba hosting, Wolverine endpoint discovery and anonymous
+authorization challenges, **not** the production `Program` registration/startup,
+authenticated responses, tenant-claim/path mismatch decisions, JWT validation,
+browser login, realm discovery, persistence, timestamp replay, projection
+lag/rebuild or restart recovery. The parent Alba checklist item remains open
+for broader HTTP coverage; E9-S2 is unchanged.
