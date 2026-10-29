@@ -565,6 +565,17 @@ lookup and can otherwise stall the listener. All normal messages retain native
 wire metadata and per-bank durable inbox/outbox semantics. Broker publisher trust
 remains the local shared-credential boundary described above, not signed delegation.
 
+## Tests and CI
+
+[Core Banking CI](.github/workflows/core-banking-ci.yml) restores and builds
+`CoreBanking.slnx` with the SDK pinned by `global.json`, runs contracts and
+infrastructure-free unit/Alba tests separately, then runs the full Aspire suite
+(including AppHost smoke tests) on an isolated Ubuntu Docker runner. No repository
+secrets or commercial license are required. The job is bounded to 45 minutes.
+See the [test guide and CI evidence](tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2)
+for commands, test selectors, timeout limits and report locations.
+The workflow is configured; its GitHub Actions execution has not yet been verified.
+
 ## Code conventions
 
 Use one HTTP endpoint or message handler per file (vertical slices). Keep its

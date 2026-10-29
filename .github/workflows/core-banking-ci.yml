@@ -1,0 +1,81 @@
+name: Core Banking CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+
+      - name: Restore solution from public feeds
+        timeout-minutes: 10
+        run: >-
+          dotnet restore CoreBanking.slnx
+          --source https://api.nuget.org/v3/index.json
+          --source https://packages.jasperfx.net/nuget/v3/index.json
+
+      - name: Build solution
+        timeout-minutes: 10
+        run: dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+
+      - name: Fast contract tests (no AppHost)
+        timeout-minutes: 5
+        run: >-
+          dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj
+          --configuration Release --no-build --no-restore
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=contracts.trx"
+          --results-directory TestResults/contracts
+          -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Fast isolated unit and Alba tests (no AppHost)
+        timeout-minutes: 5
+        run: >-
+          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj
+          --configuration Release --no-build --no-restore
+          --filter 'FullyQualifiedName~BankTenantRegistryTests|FullyQualifiedName~TenantProvisioningTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~GLJournalInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~AccrualAndFinanceClockTests|FullyQualifiedName~AccrualScheduleTests|FullyQualifiedName~PartyRealmFixtureTests|FullyQualifiedName~CritterWatchConfigurationTests|FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~AccountAuthorizationHttpTests'
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=isolated.trx"
+          --results-directory TestResults/isolated
+          -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Verify Docker is ready
+        run: docker info --format '{{.ServerVersion}}'
+
+      # One unfiltered invocation shares the serialized fixture, including PlatformSmokeTests.
+      - name: Full Aspire integration suite and AppHost smoke
+        timeout-minutes: 25
+        run: >-
+          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj
+          --configuration Release --no-build --no-restore
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=aspire.trx"
+          --results-directory TestResults/aspire
+          -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Retain test reports, including on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: core-banking-test-results
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+          retention-days: 7

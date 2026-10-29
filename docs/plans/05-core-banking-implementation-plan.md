@@ -521,7 +521,7 @@ cold full-suite runs recorded under E11. The automated browser-login test, the
 shared fixture/data-builder and credential-safety contract, and broader
 infrastructure-free per-context domain tests remain open. Timestamp replay and
 Finance projection lag/rebuild are substantiated by E4/E6 evidence, not open.
-E9-S2 is unchanged.
+E9-S2 CI configuration is recorded below; its tracked-session gap remains open.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 
@@ -535,7 +535,7 @@ Tasks:
 - [x] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
 - [x] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
 - [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
-- [ ] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime.
+- [x] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime. [Workflow and static validation evidence](../../tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2). Configured only: GitHub Actions execution awaits push/PR; this does not close the tracked-session test or E8 restart-recovery gap.
 
 ### E10 — Documentation and scripted demo
 

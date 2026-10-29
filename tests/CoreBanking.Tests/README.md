@@ -39,6 +39,80 @@ fixed waits. See [E9 validation](../../docs/validation/e9-domain-tests.md#alba-h
 
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
+## Continuous integration (E9-S2)
+
+[Core Banking CI](../../.github/workflows/core-banking-ci.yml) runs on pull
+requests, pushes to `main`, and manual dispatch with only `contents: read`
+repository permission. It uses SHA-pinned checkout, SDK setup and test-report
+upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
+(currently `10.0.401`); the repository's `latestFeature` roll-forward policy
+remains unchanged.
+
+A single `ubuntu-24.04` GitHub-hosted job restores and builds the whole solution,
+then executes the following sequential stages:
+
+1. All `CoreBanking.Contracts.Tests` (no infrastructure).
+2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
+   `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
+   `ProductTermsInvariantTests`, `AccrualAndFinanceClockTests`,
+   `AccrualScheduleTests`, `PartyRealmFixtureTests`,
+   `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and
+   `AccountAuthorizationHttpTests` (isolated Alba HTTP host). None uses the Aspire
+   collection. Update the selector when adding infrastructure-free test classes.
+3. Docker readiness, then the **unfiltered** `CoreBanking.Tests` suite, including
+   `PlatformSmokeTests` for health, issuer/authentication, read-only keyless
+   CritterWatch startup and monitored service registrations. This intentionally
+   reruns the isolated tests and uses one serialized Aspire fixture for all
+   integration cases; it does not launch a second AppHost for smoke tests.
+
+The runner uses Docker by default: no Podman path/runtime overrides, external
+services, repository secrets or `JASPERFX__LICENSEKEY` are configured. AppHost and
+realm settings remain the existing public, synthetic local-only fixtures. Fixed
+issuer/service ports belong solely to this runner; never run the full suite
+alongside a local/shared AppHost.
+
+Restore explicitly uses the public `nuget.org` and JasperFx feeds (needed for the
+CritterWatch packages), so it does not depend on a developer's user NuGet config:
+
+```sh
+dotnet restore CoreBanking.slnx \
+  --source https://api.nuget.org/v3/index.json \
+  --source https://packages.jasperfx.net/nuget/v3/index.json
+dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+```
+
+The exact test commands and fast filter are in the workflow. Every test invocation
+uses `--configuration Release --no-build --no-restore`, normal console test
+logging, a separate TRX report and `RunConfiguration.TreatNoTestsAsError=true`.
+Failures propagate normally; there is no `continue-on-error` or retry masking.
+The overall job timeout is **45 minutes**; restore/build each allow 10 minutes,
+each fast stage 5 minutes, and the full Aspire stage 25 minutes. The overall
+deadline also bounds setup and cleanup if several stages consume their limits.
+Console output is available in the named Actions steps. TRX files under
+`TestResults/{contracts,isolated,aspire}` are uploaded even after test failures
+as `core-banking-test-results`, retained for seven days; a failure before tests
+may leave no reports. No raw AppHost logs, tokens or memory dumps are uploaded.
+
+### Configuration validation — 2026-10-29
+
+This closes only the E9-S2 **CI commands/workflow** task. GitHub Actions has **not**
+been executed; its first run awaits a push/PR (or dispatch after publication).
+Local validation:
+
+```sh
+ruby -r yaml -e 'YAML.safe_load(File.read(".github/workflows/core-banking-ci.yml"), permitted_classes: [], permitted_symbols: [], aliases: false); puts "YAML syntax OK"'
+git diff --check
+```
+
+Both passed. A Ruby-YAML-to-JSON/Python static check also passed: `bash -n` on all
+six `run` steps; expected triggers/permissions, SHA-pinned actions, SDK and timeout
+settings; three test stages; all 11 fast selectors matching the non-Aspire test
+class inventory; the unfiltered full suite including `PlatformSmokeTests`; and
+failure/report configuration. These are configuration checks, **not** workflow
+execution or fresh test-pass evidence. No AppHost or container was started or stopped.
+The E9-S2 tracked-session test remains open, E9-S1 remains partial, and the E8-S2
+restart-recovery acceptance gap is unchanged.
+
 
 ## Verified E0 result (2026-10-19)
 
