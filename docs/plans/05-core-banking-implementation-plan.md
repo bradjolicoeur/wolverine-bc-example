@@ -548,7 +548,8 @@ Acceptance criteria:
 
 Tasks:
 - [ ] Add repo `README.md` quick start with `dotnet run --project src/CoreBanking.AppHost` and expected URLs/resources.
-- [ ] Add `docs/architecture/core-banking-context-map.md` and `docs/architecture/messaging.md` matching implemented queues/contracts.
+- [x] Add [`docs/architecture/core-banking-context-map.md`](../architecture/core-banking-context-map.md) matching the implemented service, tenant, broker and hosting boundaries.
+- [ ] Verify/update [`docs/architecture/messaging.md`](../architecture/messaging.md) against implemented queues and contracts.
 - [ ] Document `global.json`/package pins, tenant provisioning, migrations and reset/cleanup workflow.
 - [ ] Add explicit synthetic-only/no-regulatory-compliance disclaimer, optional `JASPERFX__LICENSEKEY` guidance, and a demo-only credential/role matrix with instructions to rotate/remove local realm data.
 - [ ] Explain Keycloak initial import semantics (top-level exports only, existing realm skipped, no reconciliation) and disposable volume reset/update procedure.

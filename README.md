@@ -588,7 +588,9 @@ five contexts are Party, Products, Accounts, Accruals and Finance (including
 statements). `CoreBanking.Contracts.Abstractions` is a message-free kernel for
 serialization and metadata only; internal messages remain in their service.
 This supersedes the shared `CoreBanking.Contracts` convention. See the
-[ownership table and producer/consumer matrix](docs/architecture/messaging.md).
+[context map](docs/architecture/core-banking-context-map.md) for service and
+infrastructure boundaries, and the [ownership table and producer/consumer
+matrix](docs/architecture/messaging.md) for contract routing.
 
 Accounts slices include `Features/OpenAccount.cs`, `GetAccount.cs`, `Ping.cs`
 and separate `OpenTenantAccount.cs` / `GetTenantAccount.cs` scoped endpoints.
