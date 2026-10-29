@@ -1,0 +1,112 @@
+# Read scripts/demo/03-as-of-and-recovery.md first.
+# Send requests manually, one at a time. Never use "Send All".
+# Required inherited process environment; keep all token values private:
+# DEMO_TELLER_TOKEN, DEMO_OPS_TOKEN, DEMO_AUDITOR_TOKEN, DEMO_ACCOUNT_ID,
+# DEMO_AS_OF_TIMESTAMP, DEMO_AS_OF_DEPOSIT_KEY, DEMO_RECOVERY_DATE.
+@tellerToken = {{$processEnv DEMO_TELLER_TOKEN}}
+@opsToken = {{$processEnv DEMO_OPS_TOKEN}}
+@auditorToken = {{$processEnv DEMO_AUDITOR_TOKEN}}
+@accountId = {{$processEnv DEMO_ACCOUNT_ID}}
+@asOfTimestamp = {{$processEnv DEMO_AS_OF_TIMESTAMP}}
+@depositKey = {{$processEnv DEMO_AS_OF_DEPOSIT_KEY}}
+@recoveryDate = {{$processEnv DEMO_RECOVERY_DATE}}
+@accountsBase = http://localhost:18081
+@accrualsBase = http://localhost:18087
+@financeBase = http://localhost:18082
+@tenant = demobank
+@businessDate = 2026-10-28
+@recoveryRunKey = {{tenant}}:{{recoveryDate}}:Daily:calc-v1
+@depositAmount = 1.00
+
+### 1. Record the current projection baseline.
+# Bounded gate: at most 10 reads / 60 seconds. Save balance and ProjectionPosition.
+GET {{accountsBase}}/api/accounts/{{accountId}}/balance
+Authorization: Bearer {{tellerToken}}
+
+### 2. Read the same account at the recorded-time boundary, before the deposit.
+# Require 200. Confirm CurrentBalance matches step 1 and EventWatermark matches
+# the current projection's ProjectionPosition. Stop if the account history is
+# not fully included by DEMO_AS_OF_TIMESTAMP.
+GET {{accountsBase}}/api/accounts/{{accountId}}/balance?asOfTimestamp={{asOfTimestamp}}
+Authorization: Bearer {{tellerToken}}
+
+### 3. Append one synthetic deposit after the recorded-time boundary.
+# Use a fresh idempotency key. Identical replay returns the original transaction;
+# do not reuse this key with another account, amount, currency, or business date.
+POST {{accountsBase}}/api/accounts/{{accountId}}/deposits
+Authorization: Bearer {{tellerToken}}
+Idempotency-Key: {{depositKey}}
+Content-Type: application/json
+
+{
+  "amount": {{depositAmount}},
+  "currency": "USD",
+  "businessDate": "{{businessDate}}"
+}
+
+### 4. The same recorded-time query must still exclude the later deposit.
+# Require 200 and the same balance/EventWatermark as step 2.
+GET {{accountsBase}}/api/accounts/{{accountId}}/balance?asOfTimestamp={{asOfTimestamp}}
+Authorization: Bearer {{tellerToken}}
+
+### 5. Bounded gate: at most 10 reads / 60 seconds for the account projection.
+# Require CurrentBalance = step 1 balance + 1.00 and an advanced ProjectionPosition.
+GET {{accountsBase}}/api/accounts/{{accountId}}/balance
+Authorization: Bearer {{tellerToken}}
+
+### 6. Optional retry demonstration: inspect the Development-only switch.
+# Do not send this section unless the local AppHost was deliberately started in
+# Development with DemoFaults:Enabled=true. Require Enabled=true and Armed=false.
+GET {{accrualsBase}}/api/dev/faults/accruals/daily
+Authorization: Bearer {{opsToken}}
+
+### 7. Explicitly arm exactly one fault for the next matching stable run key.
+# Ops-only. Require 202. This is a separate arming request, not the daily run.
+POST {{accrualsBase}}/api/dev/faults/accruals/daily
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+
+{
+  "businessDate": "{{recoveryDate}}"
+}
+
+### 8. Verify the one-shot fault is armed before submitting work.
+# Require 200 with Enabled=true and Armed=true.
+GET {{accrualsBase}}/api/dev/faults/accruals/daily
+Authorization: Bearer {{opsToken}}
+
+### 9. Submit the exact stable business key targeted by step 7, once.
+# Require 202 with the computed stable run key and status="queued".
+# Wolverine retries the same durable request after the one injected exception.
+POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+
+{
+  "businessDate": "{{recoveryDate}}",
+  "timeZoneId": "America/New_York",
+  "runKey": "{{recoveryRunKey}}",
+  "calculationVersion": 1
+}
+
+### 10. Bounded gate: at most 10 reads / 60 seconds for fault consumption.
+# Require Armed=false and InjectedCount increased by exactly one from step 6.
+# This proves consumption, not completion; use the notes' business/projection gates.
+GET {{accrualsBase}}/api/dev/faults/accruals/daily
+Authorization: Bearer {{opsToken}}
+
+### 11. Bounded gate: at most 10 reads / 60 seconds for the account accrual.
+# Find this account's interest transaction for the run key and business date;
+# capture its sourceEventId privately as DEMO_ACCRUAL_SOURCE_EVENT_ID.
+GET {{accountsBase}}/api/accounts/{{accountId}}/transactions
+Authorization: Bearer {{tellerToken}}
+
+### 12. Bounded gate: at most 10 reads / 60 seconds for the Finance journal.
+# A 404 may precede 200 while Finance consumes the account accrual fact.
+GET {{financeBase}}/diagnostics/tenants/{{tenant}}/journals/{{$processEnv DEMO_ACCRUAL_SOURCE_EVENT_ID}}
+Authorization: Bearer {{opsToken}}
+
+### 13. Bounded gate: at most 10 reads / 60 seconds for Finance projection freshness.
+# Require 200 and isCurrent=true; compare projectionPosition to projectionTargetPosition.
+GET {{financeBase}}/api/finance/trial-balance
+Authorization: Bearer {{auditorToken}}
