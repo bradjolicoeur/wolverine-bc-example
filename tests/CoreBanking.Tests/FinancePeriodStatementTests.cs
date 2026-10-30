@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CoreBanking.Accruals.Contracts;
 using CoreBanking.Accruals.Contracts.V1;
 using CoreBanking.Finance.Contracts.V1;
 using Npgsql;
@@ -23,26 +24,26 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         var auditor = await identity.TokenAsync("demobank", "auditor");
         var account = await identity.OpenAsync("demobank", await identity.TokenAsync("demobank", "teller"),
             new { openingAmount = 40m, currency = "USD" });
-        var periodId = Guid.NewGuid();
-        var (start, end) = CurrentMonthEndPeriod();
+        var (start, end, periodId) = await UnusedMonthEndPeriodAsync(identity, auditor);
+        var products = await OpeningProductsAsync(identity, end);
 
-        var failedCount = await DeadLetterCountAsync(identity);
-        await QueueCloseAsync(identity, ops, periodId, start, end);
-        await WaitForDeadLetterIncreaseAsync(identity, failedCount);
+        await AssertCloseRejectedAsync(identity, ops, periodId, start, end, products.Count == 0
+            ? "empty-batch completion for every supported currency"
+            : "daily accrual completion for every opened product and currency");
         await AssertPeriodNotFoundAsync(identity, auditor, periodId);
 
-        var products = await OpeningProductsAsync(identity, end);
         await PublishDailyReceiptsAsync(products, end);
 
-        failedCount = await DeadLetterCountAsync(identity);
-        await QueueCloseAsync(identity, ops, periodId, start, end);
-        await WaitForDeadLetterIncreaseAsync(identity, failedCount);
+        var invalidReceiptId = await PublishInvalidCapitalizationReceiptAsync(periodId, end);
+        await WaitForRejectedCapitalizationReceiptAsync(identity, invalidReceiptId);
+        await AssertCloseRejectedAsync(identity, ops, periodId, start, end,
+            "month-end capitalization completion for every expected currency");
         await AssertPeriodNotFoundAsync(identity, auditor, periodId);
 
         using var freshTrialBalance = await WaitForFreshTrialBalanceAsync(identity, auditor);
         AssertFreshTrialBalance(freshTrialBalance.RootElement);
 
-        await PublishCapitalizationReceiptsAsync(periodId, products.Select(product => product.Currency).Distinct());
+        await PublishCapitalizationReceiptsAsync(periodId, end, ExpectedCapitalizationCurrencies(products));
         await QueueCloseAsync(identity, ops, periodId, start, end);
         using var closed = await WaitForPeriodAsync(identity, auditor, periodId);
 
@@ -71,12 +72,11 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         var account = await identity.OpenAsync("demobank", teller,
             new { openingAmount = 65m, currency = "USD" });
         var (productId, productVersion, _) = await OpeningProductAsync(identity, account);
-        var (start, end) = CurrentMonthEndPeriod();
-        var periodId = Guid.NewGuid();
+        var (start, end, periodId) = await UnusedMonthEndPeriodAsync(identity, auditor);
 
-        await PublishDailyReceiptsAsync(await OpeningProductsAsync(identity, end), end);
-        await PublishCapitalizationReceiptsAsync(periodId,
-            (await OpeningProductsAsync(identity, end)).Select(product => product.Currency).Distinct());
+        var products = await OpeningProductsAsync(identity, end);
+        await PublishDailyReceiptsAsync(products, end);
+        await PublishCapitalizationReceiptsAsync(periodId, end, ExpectedCapitalizationCurrencies(products));
         using var freshTrialBalance = await WaitForFreshTrialBalanceAsync(identity, auditor);
         AssertFreshTrialBalance(freshTrialBalance.RootElement);
         await QueueCloseAsync(identity, ops, periodId, start, end);
@@ -284,8 +284,25 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
             Get(data, "currency").GetString()!);
     }
 
-    private async Task PublishDailyReceiptsAsync(IEnumerable<OpeningProduct> products, DateOnly businessDate)
+    private async Task PublishDailyReceiptsAsync(IReadOnlyCollection<OpeningProduct> products, DateOnly businessDate)
     {
+        if (products.Count == 0)
+        {
+            foreach (var currency in SupportedCurrencies)
+            {
+                var runId = Guid.NewGuid();
+                var empty = new DailyAccrualCompletedV1(
+                    "demobank", Guid.NewGuid(), runId, Guid.Empty, 0, businessDate, 0, 0m, 0m, currency)
+                {
+                    RunKey = $"test:{runId:D}:empty:currency-{currency}",
+                    CalculationVersion = 1
+                };
+                await PublishAccrualReceiptAsync(
+                    "CoreBanking.Contracts.V1.DailyAccrualCompletedV1", empty, empty.CorrelationId);
+            }
+            return;
+        }
+
         foreach (var product in products)
         {
             var runId = Guid.NewGuid();
@@ -301,23 +318,126 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         }
     }
 
-    private async Task PublishCapitalizationReceiptsAsync(Guid periodId, IEnumerable<string> currencies)
+    private async Task PublishCapitalizationReceiptsAsync(
+        Guid periodId, DateOnly businessDate, IEnumerable<string> currencies)
     {
+        var rootRunKey = PeriodCapitalizationIdentity.RootRunKey(
+            "demobank", businessDate, PeriodCapitalizationIdentity.CalculationVersion);
+        Assert.Equal(PeriodCapitalizationIdentity.PeriodId(rootRunKey), periodId);
+        var correlationId = AccrualIdentity.StableGuid(rootRunKey);
         foreach (var currency in currencies)
         {
-            var correlationId = Guid.NewGuid();
-            var message = new PeriodCapitalizationCompletedV1(
-                "demobank", correlationId, periodId, CurrentMonthEndPeriod().End, 0, 0m, currency)
-            {
-                RunKey = $"test:{periodId:D}:currency-{currency}",
-                CalculationVersion = 1
-            };
+            var message = PeriodCapitalizationIdentity.CreateCompletion(
+                "demobank", correlationId, rootRunKey, businessDate, 0, 0m, currency,
+                PeriodCapitalizationIdentity.CalculationVersion);
             await PublishAccrualReceiptAsync(
                 "CoreBanking.Contracts.V1.PeriodCapitalizationCompletedV1", message, correlationId);
         }
     }
 
+    private async Task<Guid> PublishInvalidCapitalizationReceiptAsync(Guid periodId, DateOnly businessDate)
+    {
+        var rootRunKey = PeriodCapitalizationIdentity.RootRunKey(
+            "demobank", businessDate, PeriodCapitalizationIdentity.CalculationVersion);
+        Assert.Equal(PeriodCapitalizationIdentity.PeriodId(rootRunKey), periodId);
+        var correlationId = AccrualIdentity.StableGuid(rootRunKey);
+        var invalidMessage = PeriodCapitalizationIdentity.CreateCompletion(
+            "demobank", correlationId, rootRunKey, businessDate, 0, 0m, "USD",
+            PeriodCapitalizationIdentity.CalculationVersion) with
+        {
+            PeriodId = AccrualIdentity.StableGuid($"{rootRunKey}:invalid-period")
+        };
+        return await QueueAccrualReceiptAsync(
+            "CoreBanking.Contracts.V1.PeriodCapitalizationCompletedV1", invalidMessage, correlationId);
+    }
+
+    private static Guid CurrentMonthEndPeriodId(DateOnly businessDate) =>
+        PeriodCapitalizationIdentity.PeriodId(PeriodCapitalizationIdentity.RootRunKey(
+            "demobank", businessDate, PeriodCapitalizationIdentity.CalculationVersion));
+
+    private static readonly string[] SupportedCurrencies = ["USD", "CAD", "EUR"];
+
+    // Mirrors Finance close: a period before any opened product expects every supported currency.
+    private static IEnumerable<string> ExpectedCapitalizationCurrencies(IReadOnlyCollection<OpeningProduct> products) =>
+        products.Count == 0 ? SupportedCurrencies : products.Select(product => product.Currency).Distinct();
+
+    private const string CloseDeadLettersSql = """
+        select coalesce(jsonb_agg(jsonb_build_object(
+            'id', id, 'exceptionType', exception_type, 'exceptionMessage', exception_message)), '[]'::jsonb)::text
+        from wolverine_dead_letters
+        where message_type like '%CloseAccountingPeriodV1'
+          and position(convert_to(@id::text, 'UTF8') in body) > 0
+        """;
+
+    // The HTTP endpoint does not return the outbox envelope id, so the close envelope is the new
+    // dead letter carrying this run's unique period id.
+    private static async Task AssertCloseRejectedAsync(
+        IdentityProbe identity, string ops, Guid periodId, DateOnly start, DateOnly end, string expectedReason)
+    {
+        var before = (await CloseDeadLettersAsync(identity, periodId)).Select(row => row.Id).ToHashSet();
+        await QueueCloseAsync(identity, ops, periodId, start, end);
+
+        CloseDeadLetter[] added = [];
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            added = (await CloseDeadLettersAsync(identity, periodId))
+                .Where(row => !before.Contains(row.Id)).ToArray();
+            return added.Length > 0;
+        }, $"Finance rejects the close envelope for period {periodId} ({expectedReason})");
+
+        var rejected = Assert.Single(added);
+        Assert.Equal(typeof(InvalidOperationException).FullName, rejected.ExceptionType);
+        Assert.Contains($"Accounting period cannot close until E5 reports {expectedReason}",
+            rejected.ExceptionMessage, StringComparison.Ordinal);
+    }
+
+    private static async Task<CloseDeadLetter[]> CloseDeadLettersAsync(IdentityProbe identity, Guid periodId)
+    {
+        var json = await identity.ScalarAsync("finance-demobank", CloseDeadLettersSql, periodId) as string ?? "[]";
+        return JsonSerializer.Deserialize<CloseDeadLetter[]>(json, JsonOptions) ?? [];
+    }
+
+    private sealed record CloseDeadLetter(Guid Id, string? ExceptionType, string? ExceptionMessage);
+
+    private async Task WaitForRejectedCapitalizationReceiptAsync(IdentityProbe identity, Guid messageId)
+    {
+        string? row = null;
+        await using var durability = new DurabilityProbe(fixture);
+        try
+        {
+            // The accrual mapper clears the tenant before quarantine, so Wolverine stores it in master storage.
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                row = await identity.ScalarAsync("finance-master",
+                    "select to_jsonb(e)::text from wolverine_dead_letters e where id = @id", messageId) as string;
+                return row is not null;
+            }, "Finance quarantines a contract-invalid period capitalization completion");
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException(
+                $"{exception.Message}{Environment.NewLine}{await durability.DescribeDeliveryAsync(messageId)}",
+                exception);
+        }
+
+        using var deadLetter = JsonDocument.Parse(row!);
+        Assert.Equal(messageId, Get(deadLetter.RootElement, "id").GetGuid());
+        Assert.Equal("CoreBanking.Finance.Service.Features.RejectedBankTenantException",
+            Get(deadLetter.RootElement, "exception_type").GetString());
+        Assert.Contains("Invalid period capitalization completion contract.",
+            Get(deadLetter.RootElement, "exception_message").GetString());
+        Assert.Equal(0L, await identity.ScalarAsync("finance-demobank",
+            "select count(*) from wolverine_dead_letters where id = @id", messageId));
+    }
+
     private async Task PublishAccrualReceiptAsync<T>(string type, T message, Guid correlationId)
+    {
+        var id = await QueueAccrualReceiptAsync(type, message, correlationId);
+        await using var durability = new DurabilityProbe(fixture);
+        await durability.WaitForHandledAsync(id);
+    }
+
+    private async Task<Guid> QueueAccrualReceiptAsync<T>(string type, T message, Guid correlationId)
     {
         var captured = new JsonObject
         {
@@ -342,18 +462,9 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
             },
             ["payload"] = JsonSerializer.Serialize(message, JsonOptions)
         };
-        var id = await BrokerPublisher.PublishAsync(fixture, captured,
+        return await BrokerPublisher.PublishAsync(fixture, captured,
             "rabbitmq-accruals", "accruals-service", "finance.accruals", type);
-        await using var durability = new DurabilityProbe(fixture);
-        await durability.WaitForHandledAsync(id);
     }
-
-    private async Task<long> DeadLetterCountAsync(IdentityProbe identity) =>
-        (long)(await identity.ScalarAsync("finance-demobank", "select count(*) from wolverine_dead_letters"))!;
-
-    private async Task WaitForDeadLetterIncreaseAsync(IdentityProbe identity, long previousCount) =>
-        await DurabilityProbe.UntilAsync(async () => await DeadLetterCountAsync(identity) > previousCount,
-            "Finance rejects a period close before the required E5 completion receipts");
 
     private static void AssertFreshTrialBalance(JsonElement response)
     {
@@ -375,11 +486,31 @@ public sealed class FinancePeriodStatementTests(AspireFixture fixture)
         Assert.True(Get(revision, "projectionWatermark").GetInt64() >= Get(revision, "eventWatermark").GetInt64());
     }
 
-    private static (DateOnly Start, DateOnly End) CurrentMonthEndPeriod()
+    // Period identity derives from tenant and month-end date, so each run uses an untouched completed
+    // historical month-end (1-20 years back) to stay repeatable against the shared Aspire stores.
+    private static async Task<(DateOnly Start, DateOnly End, Guid PeriodId)> UnusedMonthEndPeriodAsync(
+        IdentityProbe identity, string auditor)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var end = new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
-        return (end, end);
+        var currentMonth = new DateOnly(today.Year, today.Month, 1);
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var month = currentMonth.AddMonths(-Random.Shared.Next(12, 241));
+            var end = new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+            var periodId = CurrentMonthEndPeriodId(end);
+            using var response = await identity.SendFinanceAsync(
+                HttpMethod.Get, $"/api/finance/periods/{periodId:D}", auditor);
+            if (response.StatusCode != HttpStatusCode.NotFound) continue;
+            var date = end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var priorReceipts = (long)(await identity.ScalarAsync("finance-demobank", $"""
+                select (select count(*) from mt_doc_periodcapitalizationcompletionreceipt
+                        where coalesce(data->>'PeriodId', data->>'periodId') = @id::text) +
+                       (select count(*) from mt_doc_dailyaccrualcompletionreceipt
+                        where coalesce(data->>'BusinessDate', data->>'businessDate') = '{date}')
+                """, periodId))!;
+            if (priorReceipts == 0) return (end, end, periodId);
+        }
+        throw new InvalidOperationException("Could not find an unused historical month-end accounting period for the test run.");
     }
 
     private static JsonElement Get(JsonElement element, string name) =>

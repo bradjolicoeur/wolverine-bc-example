@@ -27,7 +27,8 @@ public static class DispatchCapitalizationBatchHandler
         var stream = await session.Events.FetchForWriting<CapitalizationBatch>(command.BatchId, cancellationToken);
         var batch = stream.Aggregate ?? throw new InvalidOperationException("Capitalization checkpoint is missing.");
         if (!batch.RequestsCheckpointed || batch.RunKey != command.RunKey ||
-            batch.BusinessDate != command.BusinessDate || batch.TenantId != command.TenantId)
+            batch.BusinessDate != command.BusinessDate || batch.TenantId != command.TenantId ||
+            batch.CorrelationId != command.CorrelationId)
             throw new InvalidOperationException("Capitalization requests were not durably checkpointed.");
 
         async Task CompleteBatch()
@@ -54,15 +55,12 @@ public static class DispatchCapitalizationBatchHandler
             foreach (var currency in currencies)
             {
                 var requests = batch.Requests.Where(request => request.Currency == currency).ToList();
-                var runKey = $"{batch.RunKey}:currency-{currency}";
-                await messages.PublishAsync(new PeriodCapitalizationCompletedV1(
-                    command.TenantId, command.CorrelationId, AccrualKeys.StableGuid(runKey),
-                    batch.BusinessDate, requests.Select(request => request.AccountId).Distinct().Count(),
-                    requests.Sum(request => request.Amount), currency)
-                {
-                    RunKey = runKey,
-                    CalculationVersion = batch.CalculationVersion
-                }, ScheduledBankDayHandler.Delivery(command.TenantId, runKey));
+                var completion = PeriodCapitalizationIdentity.CreateCompletion(
+                    batch.TenantId, batch.CorrelationId, batch.RunKey, batch.BusinessDate,
+                    requests.Select(request => request.AccountId).Distinct().Count(),
+                    requests.Sum(request => request.Amount), currency, batch.CalculationVersion);
+                await messages.PublishAsync(
+                    completion, ScheduledBankDayHandler.Delivery(batch.TenantId, completion.RunKey));
             }
         }
 

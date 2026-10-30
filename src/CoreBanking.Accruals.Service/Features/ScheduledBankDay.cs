@@ -1,5 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
+using System.Globalization;
+using CoreBanking.Accruals.Contracts;
+using CoreBanking.Accruals.Contracts.V1;
 using CoreBanking.Accruals.Service;
 using Wolverine;
 
@@ -19,7 +20,8 @@ public sealed record ScheduledBankDay(
     {
         var local = TimeZoneInfo.ConvertTime(occurrence, timeZone);
         var date = DateOnly.FromDateTime(local.DateTime);
-        var key = $"{tenantId}:{date:yyyy-MM-dd}:{runType}:calc-v1";
+        var dateKey = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var key = $"{tenantId}:{dateKey}:{runType}:calc-v1";
         return new ScheduledBankDay(tenantId, AccrualKeys.StableGuid(key), date, timeZone.Id, runType, key, 1);
     }
 }
@@ -42,21 +44,16 @@ public sealed record RunPeriodCapitalization(
 
 public static class AccrualKeys
 {
-    public static Guid StableGuid(string key)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(key))[..16];
-        bytes[7] = (byte)((bytes[7] & 0x0f) | 0x50);
-        bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
-        return new Guid(bytes);
-    }
+    public static Guid StableGuid(string key) => AccrualIdentity.StableGuid(key);
 }
 
 public static class ScheduledBankDayHandler
 {
     public static async Task Handle(ScheduledBankDay message, IMessageContext messages)
     {
+        var dateKey = message.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (message.BusinessDate == default || message.RunKey !=
-            $"{message.TenantId}:{message.BusinessDate:yyyy-MM-dd}:{message.RunType}:calc-v{message.CalculationVersion}" ||
+            $"{message.TenantId}:{dateKey}:{message.RunType}:calc-v{message.CalculationVersion}" ||
             message.TimeZoneId != AccrualDemoPolicy.TimeZoneId || message.CalculationVersion != 1)
             throw new InvalidOperationException("Invalid durable accrual schedule payload.");
         if (message.RunType == "Daily")

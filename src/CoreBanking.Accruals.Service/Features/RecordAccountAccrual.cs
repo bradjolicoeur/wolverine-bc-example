@@ -128,12 +128,15 @@ public static class RecordAccountAccrualHandler
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var stream = await session.Events.FetchForWriting<CapitalizationBatch>(message.AccrualRunId, cancellationToken);
+        // Different accounts acknowledge the same batch concurrently; serialize its completion decision.
+        var stream = await session.Events.FetchForExclusiveWriting<CapitalizationBatch>(message.AccrualRunId, cancellationToken);
         var batch = stream.Aggregate ?? throw new InvalidOperationException("Capitalization checkpoint has not arrived.");
         var request = batch.Requests.SingleOrDefault(candidate => candidate.SourceEventId == message.SourceEventId);
         if (request is null || request.AccountId != message.AccountId || request.OperationKey != message.OperationKey ||
             request.Amount != message.Amount || request.RunKey != message.RunKey ||
-            request.BusinessDate != message.BusinessDate || !batch.RequestsCheckpointed)
+            request.BusinessDate != message.BusinessDate || request.Currency != message.Currency ||
+            request.CalculationVersion != message.CalculationVersion ||
+            message.CorrelationId != batch.CorrelationId || !batch.RequestsCheckpointed)
             throw new InvalidOperationException("Account capitalization acknowledgement does not match its durable request.");
 
         var now = timeProvider.GetUtcNow();
@@ -154,16 +157,12 @@ public static class RecordAccountAccrualHandler
             foreach (var currency in currencies)
             {
                 var requests = batch.Requests.Where(request => request.Currency == currency).ToList();
-                var runKey = $"{batch.RunKey}:currency-{currency}";
-                await messages.PublishAsync(new PeriodCapitalizationCompletedV1(
-                    batch.TenantId, message.CorrelationId,
-                    AccrualKeys.StableGuid(runKey), batch.BusinessDate,
+                var completion = PeriodCapitalizationIdentity.CreateCompletion(
+                    batch.TenantId, batch.CorrelationId, batch.RunKey, batch.BusinessDate,
                     requests.Select(request => request.AccountId).Distinct().Count(),
-                    requests.Sum(request => request.Amount), currency)
-                {
-                    RunKey = runKey,
-                    CalculationVersion = batch.CalculationVersion
-                }, ScheduledBankDayHandler.Delivery(batch.TenantId, runKey));
+                    requests.Sum(request => request.Amount), currency, batch.CalculationVersion);
+                await messages.PublishAsync(
+                    completion, ScheduledBankDayHandler.Delivery(batch.TenantId, completion.RunKey));
             }
         }
     }

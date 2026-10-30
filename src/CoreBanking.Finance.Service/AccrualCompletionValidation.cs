@@ -1,4 +1,5 @@
 using CoreBanking.Accruals.Contracts.V1;
+using CoreBanking.Accruals.Contracts;
 using CoreBanking.ServiceDefaults;
 using Wolverine;
 
@@ -29,12 +30,19 @@ public static class AccrualCompletionValidation
         PeriodCapitalizationCompletedV1 message, Envelope envelope, BankTenantRegistry tenants)
     {
         ValidateEnvelope(envelope, message.TenantId, tenants);
+        var rootRunKey = PeriodCapitalizationIdentity.RootRunKey(
+            message.TenantId, message.BusinessDate, message.CalculationVersion);
         if (message.ContractVersion != 1 || message.PeriodId == Guid.Empty ||
             message.CorrelationId == Guid.Empty || message.BusinessDate == default ||
+            message.BusinessDate.Day != DateTime.DaysInMonth(message.BusinessDate.Year, message.BusinessDate.Month) ||
             message.AccountsCapitalized < 0 || message.TotalCapitalized < 0 ||
+            (message.AccountsCapitalized == 0) != (message.TotalCapitalized == 0) ||
             decimal.Round(message.TotalCapitalized, 2) != message.TotalCapitalized ||
             message.Currency is not ("USD" or "CAD" or "EUR") ||
-            string.IsNullOrWhiteSpace(message.RunKey) || message.CalculationVersion <= 0)
+            message.CalculationVersion != PeriodCapitalizationIdentity.CalculationVersion ||
+            message.PeriodId != AccrualIdentity.StableGuid(rootRunKey) ||
+            message.CorrelationId != AccrualIdentity.StableGuid(rootRunKey) ||
+            message.RunKey != PeriodCapitalizationIdentity.CurrencyRunKey(rootRunKey, message.Currency))
             throw new InvalidOperationException("Invalid period capitalization completion contract.");
     }
 

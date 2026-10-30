@@ -1,4 +1,6 @@
 using CoreBanking.Accounts.Contracts.V1;
+using CoreBanking.Accruals.Contracts;
+using CoreBanking.Accruals.Contracts.V1;
 using CoreBanking.Accruals.Service;
 using CoreBanking.ServiceDefaults;
 using Marten;
@@ -16,11 +18,12 @@ public static class RunPeriodCapitalizationHandler
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var expectedKey = $"{command.TenantId}:{command.BusinessDate:yyyy-MM-dd}:MonthEnd:calc-v{command.CalculationVersion}";
+        var expectedKey = PeriodCapitalizationIdentity.RootRunKey(
+            command.TenantId, command.BusinessDate, command.CalculationVersion);
         if (command.BusinessDate == default ||
             command.BusinessDate.Day != DateTime.DaysInMonth(command.BusinessDate.Year, command.BusinessDate.Month) ||
             command.TimeZoneId != AccrualDemoPolicy.TimeZoneId || command.CalculationVersion != 1 ||
-            command.RunKey != expectedKey || command.CorrelationId == Guid.Empty ||
+            command.RunKey != expectedKey || command.CorrelationId != AccrualIdentity.StableGuid(expectedKey) ||
             envelope.TenantId != command.TenantId || session.TenantId != command.TenantId)
             throw new InvalidOperationException("Capitalization requires a valid tenant-scoped month-end business date and run key.");
 
@@ -35,6 +38,11 @@ public static class RunPeriodCapitalizationHandler
 
         var stream = await session.Events.FetchForWriting<CapitalizationBatch>(batchId, cancellationToken);
         var batch = stream.Aggregate;
+        if (batch is not null &&
+            (batch.Id != batchId || batch.TenantId != command.TenantId || batch.BusinessDate != command.BusinessDate ||
+             batch.RunKey != command.RunKey || batch.CalculationVersion != command.CalculationVersion ||
+             batch.CorrelationId != command.CorrelationId))
+            throw new InvalidOperationException("Capitalization replay conflicts with its existing root run facts.");
         var computedRequests = new List<CapitalizationRequested>();
         if (batch is null)
         {

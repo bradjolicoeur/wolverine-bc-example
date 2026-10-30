@@ -178,6 +178,7 @@ public sealed class CapitalizationBatch
 {
     public Guid Id { get; set; }
     public string TenantId { get; set; } = string.Empty;
+    public Guid CorrelationId { get; set; }
     public DateOnly BusinessDate { get; set; }
     public string RunKey { get; set; } = string.Empty;
     public int CalculationVersion { get; set; }
@@ -193,6 +194,7 @@ public sealed class CapitalizationBatch
     {
         Id = started.BatchId;
         TenantId = started.TenantId;
+        CorrelationId = started.CorrelationId;
         BusinessDate = started.BusinessDate;
         RunKey = started.RunKey;
         CalculationVersion = started.CalculationVersion;

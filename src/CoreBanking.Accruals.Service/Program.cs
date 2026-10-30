@@ -107,6 +107,8 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
+if (app.Environment.IsDevelopment())
+    app.MapDevelopmentMonthEndCapitalizationEndpoint();
 if (demoFaultSwitch.Enabled)
 {
     app.MapPost("/api/dev/faults/accruals/daily", (
