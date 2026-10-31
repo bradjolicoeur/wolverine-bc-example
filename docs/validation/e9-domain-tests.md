@@ -795,3 +795,76 @@ processes on unrelated ports were left untouched. After the interrupted run,
 its test-owned DCP process was stopped by exact PID; Podman had no remaining
 containers or volumes, and the fixed listeners were clear. No volume reset,
 purge or manual volume deletion was performed. `git diff --check` passed.
+
+## Bounded suite diagnosis — 2026-10-31
+
+Follow-up report completed **2026-10-31 18:39 EDT**. No second unfiltered
+341-case run was started. `dotnet test --list-tests` discovered **341 cases
+across 44 test classes**. Bounded Release selectors were used to exercise the
+suspected lifecycle classes, largest classes, and remaining broker, tenant,
+identity and persistence groups. Each completed in **50 seconds to 3 minutes
+7 seconds**, with no selector timeout or stalled active test. These are
+separate fixture runs with overlap, not a substitute for one complete
+unfiltered result:
+
+| Selector group | Result | Elapsed |
+| --- | ---: | ---: |
+| Restart, schema-reapplication and platform lifecycle | 8/8 passed | 1m32s |
+| Party profiles | 39/39 passed | 1m02s |
+| Accrual, finance, schedule, broker and account workflows | 39/40 passed | 2m57s |
+| Account HTTP, token and authorization | 72/74 passed | 2m18s |
+| Party onboarding, tenant isolation, product and account transactions | 54/54 passed | 3m07s |
+| Access policy alone | 12/12 passed | 1m32s |
+| Broker provenance and service identity | 24/24 passed | 1m30s |
+| Service provenance alone | 21/21 passed | 2m00s |
+| HTTP idempotency | 3/3 passed | 50s |
+| Month-end scenario (previous focused result) | 1/1 passed | 17s |
+
+Two independent blockers were reproduced in the combined selectors; neither
+is a stalled case:
+
+- `AccrualBatchTests.DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects`
+  failed immediately because its fault-inspection request received **404**
+  instead of **200**. The AppHost propagates `DemoFaults__Enabled` only when
+  `DemoFaults:Enabled` is explicitly configured; the test invocation did not
+  opt in. The separate `DevelopmentFaultRoutesRequireTheExplicitOptIn` case
+  passed. The full-suite failure remains unresolved.
+- Two `AccessPolicyTests.BankRolesEnforceOwnershipReadOnlyLimitsAndCrossBankDenial`
+  cases failed only in the combined account/auth selector: the whole-database
+  Finance trial-balance snapshot changed by **23** in `synthetic-cash`
+  (USD 19→42 for DemoBank; CAD 206→229 for HarborCU). The same class passed
+  **12/12** alone. Its negative-operation snapshot waits for outboxes and
+  Accounts projections, but not the independent Finance trial-balance
+  projection; each role case also creates accounts before comparing the
+  global snapshot. This is consistent with shared fixture data/projection
+  advancement, not a demonstrated unauthorized write.
+
+The previously recorded `ServiceProvenanceTests` snapshot race was not changed.
+Its earlier focused `demobank` / `forged-header-user-id` reproduction failed,
+but the full class passed **21/21** in its own bounded run. `AccessPolicyTests`
+also passing alone and failing after neighboring account cases is further
+evidence that whole-store snapshot assertions are sensitive to state and
+projection timing across the shared Aspire fixture. It does not identify the
+test that prevented the earlier unfiltered invocation from completing.
+
+The restart/schema/platform selector, which includes
+`FinanceServiceRestartTests.PendingFinanceInboxSurvivesServiceRestartWithoutDuplicateAccountOrJournal`,
+completed all **8/8** tests in 1m32s. It did not hang in startup, restart, or
+fixture teardown. After that run, one extra Release Finance process was still
+listening on an ephemeral localhost port; it started during the selector
+window, but its PID did not match either PID reported by the restart test.
+Ownership therefore could not be established safely, and it was left running.
+It did not use ports `18080–18087` or `15888`. At report time there was no DCP,
+no Podman container or volume, and no listener on those fixed ports. The six
+pre-existing Finance processes recorded above were not touched.
+
+**Diagnosis boundary:** no individual class or lifecycle test reproduced the
+30–40 minute stall, and the stopped full runs left no completed TRX or
+blame-sequence report from which to identify the final active case. The
+strongest verified causes are the two test failures above and snapshot
+sensitivity to shared Aspire state; neither proves the cause of the missing
+full-suite completion. The full regression remains **unverified**, with final
+pass/fail/skip counts unknown. Next useful action is to resolve the explicit
+fault-test opt-in and make the Finance snapshot assertions projection-stable,
+then capture per-test progress/blame output on any future full run. No source
+test was changed, no full suite was repeated, and no commit was made.
