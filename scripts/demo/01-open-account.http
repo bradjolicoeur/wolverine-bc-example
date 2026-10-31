@@ -82,7 +82,7 @@ Authorization: Bearer {{tellerToken}}
 # @name openAccount
 # Only the TWO eligibility-propagation 400 errors in the notes are retryable.
 # At most 10 attempts / 60 seconds; preserve key/body. All other errors: STOP.
-POST {{accountsBase}}/api/tenants/{{tenant}}/accounts
+POST {{accountsBase}}/api/accounts
 Authorization: Bearer {{tellerToken}}
 Content-Type: application/json
 Idempotency-Key: {{runId}}-account
