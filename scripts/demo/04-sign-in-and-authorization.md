@@ -84,5 +84,8 @@ matrix has been proven by these selected requests.
 The request sequence is checked against the routes, policies, README role
 matrix, and local realm fixtures. Its runtime evidence is recorded in
 [the E10 authorization walkthrough validation](../../docs/validation/e10-authorization-walkthrough.md).
-The bearer-token checks do not validate the browser authorization-code/PKCE
-flow or imply that a banking UI exists.
+The report includes a clean-start rerun with a complete pre-start listener,
+process, container, and volume inventory. That evidence covers this documented
+25-request HTTP sequence only; bearer-token checks do not validate the browser
+authorization-code/PKCE flow, the full token-negative/provenance matrix, or
+imply that a banking UI exists.
