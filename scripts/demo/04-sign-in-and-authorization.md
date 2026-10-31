@@ -3,9 +3,8 @@
 Use [the request file](04-sign-in-and-authorization.http) with the VS Code REST
 Client extension. This is a **manual, response-gated role demonstration**, not
 an unattended runner: send one request at a time, inspect its status, and never
-use “Send All”. The file contains no password, token value, or token-issuance
-request. It uses only bearer tokens inherited from the local process
-environment.
+use “Send All”. The file contains no password or token value. It uses only
+short-lived bearer tokens inherited from the local process environment.
 
 ## Before sending
 
@@ -15,40 +14,43 @@ environment.
   requests against a non-local environment.
 - Set short-lived tokens privately in the process environment consumed by the
   REST Client: `DEMO_DEMOBANK_TELLER_TOKEN`,
-  `DEMO_DEMOBANK_CUSTOMER_TOKEN`, `DEMO_DEMOBANK_OPS_TOKEN`,
+  `DEMO_DEMOBANK_CUSTOMER_TOKEN`,
+  `DEMO_DEMOBANK_CUSTOMER_SERVICE_TOKEN`, `DEMO_DEMOBANK_OPS_TOKEN`,
   `DEMO_DEMOBANK_AUDITOR_TOKEN`, and `DEMO_HARBORCU_TELLER_TOKEN`. Obtain them
   only through a private, approved credential-aware flow that does not print or
   save token responses. Do not put credentials in this file, shell history,
   arguments, `.http` environment files, committed settings, request exports,
   logs, or screenshots. Remove the environment values after use.
-- Set `DEMO_ACCOUNT_ID` to an existing synthetic Demo Bank account GUID, such
-  as one created by the [first-account walkthrough](01-open-account.md). The
-  teller and ops account reads (and the unauthenticated/cross-bank controls)
-  expect that route id to exist. The HarborCU request is expected to be
-  rejected from its validated issuer/tenant mismatch before the account is
-  loaded.
-- Optional step 7 needs an existing account whose stored `partyId` equals
-  customer1's seeded `party_id`,
-  `11111111-1111-1111-1111-111111111111`. The realms seed customer identities
-  and ownership claims, **not customer-owned accounts**. If no such account is
-  available, skip step 7; do not present a missing-account response as proof of
-  an ownership denial. The README's synthetic Party-to-Accounts example
-  explains the explicit eligibility and account-opening prerequisites.
-- This script contains no EOD request. The existing
-  [EOD walkthrough](02-end-of-day.md) documents the actual `ops` human-triggered
-  `POST /api/ops/eod`: Finance obtains the realm-specific `finance-jobs`
-  service identity internally and records both that service actor and the
-  initiating ops user. There is no separate public service-identity API.
+- Set `DEMO_ACCOUNT_ID` to an existing synthetic Demo Bank account for the
+  read-policy checks. Set `DEMO_CUSTOMER_OWNED_ACCOUNT_ID` to an existing
+  account whose stored `partyId` equals customer1's seeded `party_id`,
+  `11111111-1111-1111-1111-111111111111`. Set
+  `DEMO_OTHER_PARTY_ACCOUNT_ID` to an existing Demo Bank account with a
+  different stored `partyId`. Step 12 checks this second account with a teller
+  before step 13 interprets the customer's **404** as an ownership denial.
+- The realm fixtures seed customer identities and ownership claims, **not
+  customer-owned accounts**. Create the accounts through the normal Party
+  eligibility, published Product, and teller account-opening flow; do not
+  bypass eligibility or infer ownership from a missing account.
+- Steps 15–18 use deliberately invalid account-opening input and require
+  **403** before any business write. If any response differs, stop. Steps
+  19–22 are read-free authorization checks and must each return **403**.
+- Step 23 is a non-idempotent ops-triggered EOD request. Send it only once,
+  retain its returned `jobId`, then use steps 24–25 to inspect the audit gate.
+  Do not repeat the POST to check progress. Finance obtains and validates the
+  realm-specific `finance-jobs` service identity internally; the script never
+  requests or exposes a service token. The resulting audit record proves job
+  acceptance/provenance, **not** completion of a multi-stage close. The
+  separate [EOD walkthrough](02-end-of-day.md) documents the daily accrual
+  workflow.
 
 The [README identity table](../../README.md#prerequisites-and-run) lists
-selected local users; the linked
-[E11 identity fixture inventory](../../docs/validation/e11-identity.md) has the
-complete realm fixture details. The README's
+selected local users; the [E11 identity fixture inventory](../../docs/validation/e11-identity.md)
+has the complete realm fixture details. The README
 [authorization matrix](../../README.md#synthetic-account-to-journal-demo)
-describes the full policy surface. Both realms seed `customer`, `teller`,
-`customer-service`, `ops`, and `auditor`, along with separate service
-identities. The script demonstrates selected read-only distinctions, not every
-policy or workflow.
+lists the account-read, account-opening, and Finance permissions. These
+requests exercise that documented role slice; they do not prove every
+token-validation, message-provenance, or business-operation policy.
 
 ## Requests and response gates
 
@@ -56,24 +58,31 @@ policy or workflow.
 | --- | --- |
 | 1. No token | **401** from the protected named-bank account route. No `Authorization` header is sent. |
 | 2. Demo Bank teller | **200** for an existing account in the teller's bank. |
-| 3. Demo Bank teller on trial balance | **403** because Finance trial balance requires `auditor`. |
-| 4. Demo Bank customer on trial balance | **403** for the same auditor-only policy. This does not test account ownership. |
-| 5. Demo Bank auditor | **200** from the auditor-only trial-balance route; inspect `tenantId` but treat `isCurrent` only as projection-freshness evidence. |
-| 6. Demo Bank ops | **200** for the existing account; `ops` is an account-read role. |
-| 7. Optional Demo Bank customer | **200** only if the existing account's stored `partyId` equals the validated token `party_id`. **404** also represents an absent account and is not sufficient evidence of a customer ownership denial. |
-| 8. HarborCU teller on the explicit Demo Bank account route | **403** because the validated HarborCU identity does not match route tenant `demobank`; the named-tenant guard runs before the account lookup. |
+| 3. Demo Bank customer-service | **200** for an existing same-bank account; account access is read-only for this role. |
+| 4. Demo Bank ops | **200** for an existing account in the ops user's bank. |
+| 5. Demo Bank auditor | **200** for an existing account in the auditor's bank. |
+| 6–9. Teller, customer, customer-service, and ops on Finance trial balance | **403** for each; the route is auditor-only. |
+| 10. Demo Bank auditor on trial balance | **200**; inspect `tenantId=demobank`. `isCurrent` describes projection freshness, not whether the auditor policy worked. |
+| 11. Demo Bank customer on its owned account | **200** only when the stored account `partyId` equals the validated customer token's `party_id`. |
+| 12–13. Teller existence control, then customer on another party's account | Teller **200** confirms the account exists; customer **404** means the customer cannot read that existing other-party account. The control is essential because the endpoint also returns **404** for an absent account. |
+| 14. HarborCU teller on the explicit Demo Bank account route | **403** because the validated HarborCU identity does not match route tenant `demobank`; the named-tenant guard runs before account lookup. |
+| 15–18. Customer, customer-service, ops, and auditor attempting account opening | **403** for each. The invalid body ensures a policy regression cannot accidentally create an account. Teller account opening is demonstrated by the first-account walkthrough. |
+| 19–22. Teller, customer, customer-service, and auditor attempting EOD | **403** for each; only `ops` may trigger Finance EOD. |
+| 23. Demo Bank ops triggers EOD | **202** with a new `jobId`; send this non-idempotent request only once. |
+| 24. Ops reads the EOD audit record | **200**; verify tenant `demobank`, service actor `finance-jobs` and its Demo Bank issuer, initiating actor `ops1` and its Demo Bank issuer, and distinct non-empty service and human subject IDs. |
+| 25. Auditor reads the ops-only EOD audit route | **403** for the existing job ID. |
 
 Stop on an unexpected status, a different tenant, or a token that is not for
 the role and realm named in that step. A **401** means the request was not
 authenticated; **403** is the expected role or explicit route-tenant denial;
-**404** is resource/ownership ambiguity on the customer account route, not a
-generic substitute for authorization failure. Do not infer that the complete
-authorization matrix has been proven by these selected requests.
+**404** is resource/ownership ambiguity unless step 12 has confirmed that the
+other-party account exists. Do not infer that the complete authorization
+matrix has been proven by these selected requests.
 
 ## Verification boundary
 
-The request sequence and expected statuses were checked statically against the
-routes, policies, README role matrix, and local realm fixtures. No request was
-sent, and no shared AppHost or other runtime was started, reset, or tested.
-Therefore this artifact is **not runtime evidence** for any role policy, token,
-tenant boundary, customer ownership, startup, or end-to-end behavior.
+The request sequence is checked against the routes, policies, README role
+matrix, and local realm fixtures. Its runtime evidence is recorded in
+[the E10 authorization walkthrough validation](../../docs/validation/e10-authorization-walkthrough.md).
+The bearer-token checks do not validate the browser authorization-code/PKCE
+flow or imply that a banking UI exists.
