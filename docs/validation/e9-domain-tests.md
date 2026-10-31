@@ -839,13 +839,14 @@ is a stalled case:
   global snapshot. This is consistent with shared fixture data/projection
   advancement, not a demonstrated unauthorized write.
 
-The previously recorded `ServiceProvenanceTests` snapshot race was not changed.
-Its earlier focused `demobank` / `forged-header-user-id` reproduction failed,
-but the full class passed **21/21** in its own bounded run. `AccessPolicyTests`
-also passing alone and failing after neighboring account cases is further
-evidence that whole-store snapshot assertions are sensitive to state and
-projection timing across the shared Aspire fixture. It does not identify the
-test that prevented the earlier unfiltered invocation from completing.
+At this diagnosis stage, the previously recorded `ServiceProvenanceTests`
+snapshot race had not yet been changed. Its earlier focused `demobank` /
+`forged-header-user-id` reproduction failed, but the full class passed **21/21**
+in its own bounded run. `AccessPolicyTests` also passing alone and failing
+after neighboring account cases is further evidence that whole-store snapshot
+assertions are sensitive to state and projection timing across the shared
+Aspire fixture. It does not identify the test that prevented the earlier
+unfiltered invocation from completing.
 
 The restart/schema/platform selector, which includes
 `FinanceServiceRestartTests.PendingFinanceInboxSurvivesServiceRestartWithoutDuplicateAccountOrJournal`,
@@ -858,13 +859,218 @@ It did not use ports `18080–18087` or `15888`. At report time there was no DCP
 no Podman container or volume, and no listener on those fixed ports. The six
 pre-existing Finance processes recorded above were not touched.
 
-**Diagnosis boundary:** no individual class or lifecycle test reproduced the
-30–40 minute stall, and the stopped full runs left no completed TRX or
-blame-sequence report from which to identify the final active case. The
-strongest verified causes are the two test failures above and snapshot
+**Diagnosis boundary at the time:** no individual class or lifecycle test
+reproduced the 30–40 minute stall, and the stopped full runs left no completed
+TRX or blame-sequence report from which to identify the final active case. The
+strongest verified causes were the two test failures above and snapshot
 sensitivity to shared Aspire state; neither proves the cause of the missing
-full-suite completion. The full regression remains **unverified**, with final
-pass/fail/skip counts unknown. Next useful action is to resolve the explicit
-fault-test opt-in and make the Finance snapshot assertions projection-stable,
-then capture per-test progress/blame output on any future full run. No source
-test was changed, no full suite was repeated, and no commit was made.
+full-suite completion. At that point the full regression remained
+**unverified**, with final pass/fail/skip counts unknown. No source test had yet
+been changed, no full suite had been repeated, and no commit had been made.
+The follow-up implementation and regression results are recorded below.
+
+## Test hardening and regression rerun — 2026-10-31
+
+The test configuration now opts in to development fault routes only for the
+dedicated `AccrualBatchTests` Aspire collection by passing
+`DemoFaults:Enabled=true` to that test AppHost. Its fixture remains serialized
+with the default Aspire collection because they use fixed local ports. All
+other test AppHosts retain the default-off setting; the independent
+`DevelopmentFaultRouteTests` verifies both fault routes return **404** without
+the explicit opt-in.
+
+`IdentityProbe` now settles the Finance trial-balance read model for both banks
+before taking the baseline whole-store snapshot used by
+`AssertDeniedWithoutWritesAsync`. It waits for the authorized Finance API to
+report the correct tenant, `isCurrent=true`, and
+`projectionPosition >= projectionTargetPosition`, after draining outboxes and
+waiting for Accounts balance projections. The post-operation snapshot still
+compares the complete captured store state without waiting or filtering rows,
+so a delayed pre-existing Finance projection cannot be misreported as a write
+from the rejected operation.
+
+The Release test-project build completed with **0 errors** and **18 warnings**
+(including the existing `NU1507` package-source warnings):
+
+```sh
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-restore --verbosity quiet \
+  -consoleloggerparameters:ErrorsOnly
+```
+
+The affected integration selector, including `AccessPolicyTests`,
+`ServiceProvenanceTests`, neighboring account/authentication classes and the
+default-off route regression, passed **78/78**, **0 failed**, **0 skipped**, in
+**3m24s**. The breakdown was `AccessPolicyTests` 12/12,
+`ServiceProvenanceTests` 21/21, `AccountProductionHttpTests` 24/24,
+`AccountTransactionTests` 10/10, `IdentityTokenTests` 10/10, and
+`DevelopmentFaultRouteTests` 1/1. This includes both projection-sensitive
+classes with neighboring account writes in the same fixture run. `AccrualBatchTests`
+ran with its explicitly enabled test fixture and passed **2/2**, **0 failed**,
+**0 skipped**, in **24s**.
+
+The affected-selector command was:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~AccessPolicyTests|FullyQualifiedName~ServiceProvenanceTests|FullyQualifiedName~IdentityTokenTests|FullyQualifiedName~AccountTransactionTests|FullyQualifiedName~AccountProductionHttpTests|FullyQualifiedName~DevelopmentFaultRouteTests' \
+  --logger 'trx;LogFileName=e9-affected.trx' \
+  --results-directory tests/CoreBanking.Tests/TestResults/e9-affected \
+  --verbosity quiet
+```
+
+The explicit-opt-in selector was:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~AccrualBatchTests' \
+  --logger 'trx;LogFileName=e9-demo-faults.trx' \
+  --results-directory tests/CoreBanking.Tests/TestResults/e9-demo-faults \
+  --verbosity quiet
+```
+
+The first selector retained a completed TRX report at
+`tests/CoreBanking.Tests/TestResults/e9-affected/e9-affected.trx`; the second
+at `tests/CoreBanking.Tests/TestResults/e9-demo-faults/e9-demo-faults.trx`.
+
+One full Release run was started at approximately **18:52 EDT** with detailed
+per-test console progress, a TRX logger, and VSTest blame/hang diagnostics
+(10-minute per-test hang limit, no dump). The owned command was stopped at the
+20-minute bound (**20m04s** at the process check before stopping); it had not
+produced a completed TRX or blame sequence. Review of the retained console
+capture below establishes completed cases and HTTP timeout failures, but not
+the precise test active when the stop signal was delivered. The final
+pass/fail/skip counts remain unknown and the unfiltered suite is still
+**unverified**. The test-owned DCP
+processes and containers exited after stopping; ports `18080–18087` and `15888`
+were clear, Podman had no running containers or volumes, and the known
+pre-existing Finance/Aspire processes were left untouched. An unmatched
+Release Finance process remained on an ephemeral localhost port; its ownership
+could not be established safely, so it was also left untouched.
+
+The full-run command used the following results path; the run produced no files
+there before it was stopped, and its empty directory was removed:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --logger 'console;verbosity=detailed' \
+  --logger 'trx;LogFileName=e9-full.trx' \
+  --results-directory tests/CoreBanking.Tests/TestResults/e9-full \
+  --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none \
+  --verbosity quiet
+```
+
+### Retained full-run diagnostic review — 2026-10-31
+
+The command above is the exact full-run command (no credentials occur in its
+arguments). Tool session `1016` retained its console output at:
+
+```text
+/var/folders/b9/yh7rl3952tz64mlbvh3krsw80000gn/T/1793487124771-copilot-tool-output-66429-3fa546fa-f153-4fad-a20b-43562110f3ea.txt
+```
+
+This is a tool-managed capture, not a repository-owned progress file, and it
+was not examined adequately in the initial report. It contains **198 `Passed`
+result lines and 9 `Failed` result lines**, not final suite counts. The adapter
+reported assembly `Starting` at 0.35 seconds; there are no per-test `Started` /
+`Finished` event pairs and no assembly `Finished` record. Completed-test
+progress collection worked, but start-event collection was not configured, so
+the last active case cannot be reconstructed merely from the last result.
+
+The capture proves the default Aspire topology got beyond startup: Party
+profile, audit and identity cases passed; all 21 `ServiceProvenanceTests`
+passed. The Finance restart case passed, reporting **PID 18245 → 19184** and
+successful duplicate/subsequent account processing. The eight isolated
+`FinanceJournalRecoveryTests` cases then passed. The first subsequent failure
+at **6m11s** was
+`AccessPolicyTests.BankRolesEnforceOwnershipReadOnlyLimitsAndCrossBankDenial`
+(`demobank`, `auditor`). All nine failures are **100-second HttpClient
+timeouts** at `IdentityProbe.cs:135` (`Finance.SendAsync` for the
+trial-balance baseline), with the same snapshot stack, approximately every
+1m45s. The last captured failure is (`harborcu`, `ops`) at **20m08s**.
+The elapsed discrepancy from the pre-stop process check reflects activity
+between that check and signal delivery; no completed report was finalized.
+This is evidence of continuing failing test execution, not startup failure
+or a single silent 20-minute test hang. There is no fixture-teardown marker
+before the stop.
+
+The owned command tree stayed alive as wrapper `18119`, dotnet/test runner
+processes `18120–18122`, and test executable **18127**. Owned DCP processes
+`18136/18137` and three containers also remained during execution. After stop,
+the runner exited and DCP/containers subsequently exited. The additional
+orphan Finance process `18247` was not either PID reported by the restart
+case; it remained untouched on port 17758 because ownership was not proved.
+
+No hang collector timeout or sequence output appeared. VSTest's 10-minute
+inactivity deadline is reset by test events; observed failures roughly every
+105 seconds explain why it did not fire. An external stop before reporter
+finalization explains the missing completed TRX; a blame sequence is not
+guaranteed for an externally terminated run. Its absence is not evidence that
+no tests executed.
+
+**Next bounded diagnostic approach, not yet executed:** run the restart,
+isolated Finance recovery, and a single failing AccessPolicy case in that
+explicit order in one fixture; capture case-start/case-finish and fixture
+phase records to a repository-owned progress log with flushes. Check Finance
+`/health` and authenticated trial-balance HTTP immediately after restart and
+after each isolated harness disposal; record Aspire resource PID and endpoint
+mapping, and only owned Finance stacks if the endpoint stops responding.
+The leading hypothesis is stale proxy/endpoint mapping after restart or
+interference from the isolated Finance harness lifecycle; the existing
+evidence does not yet distinguish them. Do not retry the whole suite blindly
+or lengthen timeouts as a fix.
+
+The default fixture now passes **`DemoFaults:Enabled=false` explicitly**, and
+the opted-in fixture passes `true`. A builder assertion verifies the effective
+AppHost configuration (command-line configuration takes precedence over
+ambient environment configuration). Both test-owned Finance and Accruals
+resource environments also explicitly receive that same setting, avoiding
+ambient inheritance independently of AppHost configuration. The default-off
+HTTP test now passes the existing xUnit cancellation token to both requests.
+
+After that review, only these two targeted configuration checks were run;
+**no new full suite or restart/recovery reproduction was started**:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+DemoFaults__Enabled=true \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~DevelopmentFaultRouteTests' \
+  --logger 'console;verbosity=normal' \
+  --logger 'trx;LogFileName=default-off-ambient-true.trx' \
+  --results-directory tests/CoreBanking.Tests/TestResults/e9-fault-configuration \
+  --verbosity quiet
+
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+DemoFaults__Enabled=false \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~DevelopmentFaultDemoRetriesEodAndAccrualWithoutDuplicatingAccountOrLedgerEffects' \
+  --logger 'console;verbosity=normal' \
+  --logger 'trx;LogFileName=opt-in-ambient-false.trx' \
+  --results-directory tests/CoreBanking.Tests/TestResults/e9-fault-configuration \
+  --verbosity quiet
+```
+
+Default-off with inherited `true`: **1/1 passed**, **0 failed**, **0 skipped**,
+**32.80s total runner time**. Dedicated opt-in with inherited `false`:
+**1/1 passed**, **0 failed**, **0 skipped**, **41.28s total runner time**.
+Both produced completed TRX files at the paths above and assembly
+`Starting`/`Finished` markers. The preceding Release test-project build
+succeeded with **0 errors**, **16 NU1507 warnings**. These checks verify
+AppHost configuration precedence and the resulting child HTTP route behavior
+under conflicting ambient values, not the unresolved post-restart HTTP
+timeout.
+
+Final targeted-run cleanup: no test executable or DCP remained, fixed ports
+`18080–18087` / `15888` were clear, and Podman listed no containers or volumes.
+The previously inventoried Finance/Aspire processes, including unmatched PID
+18247, were untouched. No commit, push, shared-resource reset, or `.squad`
+state write was performed. `git diff --check` passed.

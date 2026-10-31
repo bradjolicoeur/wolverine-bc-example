@@ -8,8 +8,8 @@ using Xunit;
 
 namespace CoreBanking.Tests;
 
-[Collection(AspireCollection.Name)]
-public sealed class AccrualBatchTests(AspireFixture fixture)
+[Collection(DemoFaultAspireCollection.Name)]
+public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
 {
     private static readonly DateOnly LeapDay = new(2024, 2, 29);
     private static readonly DateOnly DayAfterLeapDay = new(2024, 3, 1);
@@ -211,21 +211,6 @@ public sealed class AccrualBatchTests(AspireFixture fixture)
         }, "Finance trial-balance projection caught up after retry");
         Assert.True(Property(currentBalance!.RootElement, "eventStorePosition").GetInt64() > 0);
         currentBalance.Dispose();
-    }
-
-    [Fact]
-    public async Task DevelopmentFaultRoutesRequireTheExplicitOptIn()
-    {
-        var explicitlyEnabled = string.Equals(
-            Environment.GetEnvironmentVariable("DemoFaults__Enabled"), "true", StringComparison.OrdinalIgnoreCase);
-        using var accruals = fixture.Application.CreateHttpClient("accruals-service");
-        var expected = explicitlyEnabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound;
-
-        using var financeResponse = await fixture.Finance.GetAsync("/api/dev/faults/eod", Cancellation);
-        using var accrualsResponse = await accruals.GetAsync("/api/dev/faults/accruals/daily", Cancellation);
-
-        Assert.Equal(expected, financeResponse.StatusCode);
-        Assert.Equal(expected, accrualsResponse.StatusCode);
     }
 
     private async Task<Guid> OpenAccountAsync(

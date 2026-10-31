@@ -1,4 +1,5 @@
 using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Xunit;
 
@@ -10,9 +11,16 @@ public sealed class AspireCollection : ICollectionFixture<AspireFixture>
     public const string Name = "Aspire integration";
 }
 
-public sealed class AspireFixture : IAsyncLifetime
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class DemoFaultAspireCollection : ICollectionFixture<DemoFaultAspireFixture>
+{
+    public const string Name = "Aspire demo-fault integration";
+}
+
+public class AspireFixture : IAsyncLifetime
 {
     private DistributedApplication? _application;
+    private readonly bool _demoFaultsEnabled;
 
     public HttpClient Accounts { get; private set; } = null!;
     public HttpClient Products { get; private set; } = null!;
@@ -22,9 +30,26 @@ public sealed class AspireFixture : IAsyncLifetime
     public HttpClient CritterWatch { get; private set; } = null!;
     public DistributedApplication Application => _application!;
 
+    public AspireFixture() : this(demoFaultsEnabled: false)
+    {
+    }
+
+    protected AspireFixture(bool demoFaultsEnabled)
+    {
+        _demoFaultsEnabled = demoFaultsEnabled;
+    }
+
     public async ValueTask InitializeAsync()
     {
-        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(["DcpPublisher:RandomizePorts=false"]);
+        var demoFaultsSetting = _demoFaultsEnabled ? "true" : "false";
+        string[] arguments = ["DcpPublisher:RandomizePorts=false", $"DemoFaults:Enabled={demoFaultsSetting}"];
+        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(arguments);
+        Assert.Equal(demoFaultsSetting, appHost.Configuration["DemoFaults:Enabled"]);
+        foreach (var resource in appHost.Resources.OfType<ProjectResource>()
+                     .Where(resource => resource.Name is "finance-service" or "accruals-service"))
+        {
+            appHost.CreateResourceBuilder(resource).WithEnvironment("DemoFaults__Enabled", demoFaultsSetting);
+        }
         _application = await appHost.BuildAsync();
         await _application.StartAsync();
         Accounts = _application.CreateHttpClient("accounts-api");
@@ -84,5 +109,12 @@ public sealed class AspireFixture : IAsyncLifetime
         }
 
         throw new TimeoutException($"Timed out waiting for {client.BaseAddress}{path}.", lastFailure);
+    }
+}
+
+public sealed class DemoFaultAspireFixture : AspireFixture
+{
+    public DemoFaultAspireFixture() : base(demoFaultsEnabled: true)
+    {
     }
 }

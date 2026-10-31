@@ -1,6 +1,18 @@
 # Core Banking integration tests
 
-The Aspire fixture starts `CoreBanking.AppHost` once for the test collection and disposes it after the suite. It uses the disposable identities in `realms/*-realm.json`; credentials are loaded at runtime and are not duplicated in test source or output. The AppHost starts its own transient PostgreSQL, RabbitMQ and Keycloak resources.
+The default Aspire fixture starts `CoreBanking.AppHost` once for its serialized
+test collection and disposes it after the suite. `AccrualBatchTests` uses a
+separate serialized Aspire collection with `DemoFaults:Enabled=true` passed
+only to that test AppHost; all other test AppHosts keep the development fault
+routes disabled. `DevelopmentFaultRouteTests` verifies the default-off
+behavior. Both fixtures pass their setting explicitly to AppHost configuration
+and to the Finance/Accruals resource environments, so an inherited
+`DemoFaults__Enabled` cannot change either fixture's intended mode. The
+collections are not run in parallel because the AppHost uses
+fixed local ports. Credentials are loaded from the disposable identities in
+`realms/*-realm.json` at runtime and are not duplicated in test source or
+output. Each AppHost starts its own transient PostgreSQL, RabbitMQ and Keycloak
+resources.
 
 On macOS with the `aspire-rosetta` Podman machine running:
 
@@ -8,7 +20,7 @@ On macOS with the `aspire-rosetta` Podman machine running:
 PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj
 ```
 
-Use Docker by omitting those two environment settings. Run the suite without another AppHost instance: the local issuer and service ports are fixed. xUnit v3 3.2.2 runs on .NET 10 through the Visual Studio adapter. All tests share one serialized application fixture; readiness waits and the Finance poll have bounded deadlines. The fixture honors the inherited `ASPIRE_CONTAINER_RUNTIME` setting instead of forcing Docker or Podman.
+Use Docker by omitting those two environment settings. Run the suite without another AppHost instance: the local issuer and service ports are fixed. xUnit v3 3.2.2 runs on .NET 10 through the Visual Studio adapter. Aspire-backed tests use serialized collection fixtures; readiness waits and Finance projection polls have bounded deadlines. The fixture honors the inherited `ASPIRE_CONTAINER_RUNTIME` setting instead of forcing Docker or Podman.
 
 Coverage includes Accounts health, discovery issuer, anonymous/authenticated ping, tampered signature rejection, CritterWatch HTTP response, teller account creation/readback, auditor/anonymous denial, Accounts event actor/issuer/tenant metadata, and one balanced Finance journal. Database assertions use Aspire-resolved connection strings without logging credentials. E7 additions below cover HTTP idempotency, duplicate broker delivery, transient retry and error-queue replay; their live validation remains Backend-owned.
 
@@ -51,7 +63,9 @@ used by these tests for Actual/365 vs Actual/360, interest midpoint rounding,
 non-positive inputs and fee rounding. Its friend-assembly visibility is
 limited to `CoreBanking.Tests`; no persistence or transport is replaced.
 `AccrualBatchTests` remains the integration evidence for end-to-end leap-day
-selection and posting/replay behavior. Product fee validation separately
+selection and posting/replay behavior. Its dedicated fixture explicitly opts
+in to development fault routes; this does not change the default fixture or
+the default-off route regression. Product fee validation separately
 requires cent precision, so the helper's half-cent fee case is a calculation
 unit case, not an accepted product-term example.
 
@@ -355,9 +369,11 @@ All cases use the same serialized fixture and both `demobank` and `harborcu`.
 
 `IdentityProbe` snapshots complete business event, stream and document rows plus
 outgoing envelopes across all six databases. Before a negative operation it waits
-for existing outboxes to drain; after rejection it takes a strict snapshot without
-draining away evidence. Durable rejection/inbox bookkeeping is allowed, never
-business or outbox writes. All waits are bounded and cancellation-aware.
+for existing outboxes to drain, Accounts balance projections to catch up to their
+streams, and both Finance trial balances to report current projection positions.
+After rejection it takes a strict snapshot without draining away evidence.
+Durable rejection/inbox bookkeeping is allowed, never business or outbox writes.
+All waits are bounded and cancellation-aware.
 
 `BrokerPublisher` obtains `rabbitmq-accounts` / `rabbitmq-finance` connection
 strings from Aspire, never hardcodes service credentials, and uses actual AMQP

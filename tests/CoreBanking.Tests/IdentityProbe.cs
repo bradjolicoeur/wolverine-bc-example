@@ -19,6 +19,7 @@ internal sealed class IdentityProbe(AspireFixture fixture)
         "party-master", "party-demobank", "party-harborcu",
         "products-master", "products-demobank", "products-harborcu"
     ];
+    private readonly Dictionary<string, string> _snapshotAuditorTokens = new(StringComparer.Ordinal);
 
     public static string User(string tenant, string role) => $"{role}{(tenant == "demobank" ? "1" : "2")}";
 
@@ -119,6 +120,30 @@ internal sealed class IdentityProbe(AspireFixture fixture)
                         return false;
                 return true;
             }, "Accounts balance projections caught up to committed streams before rejected-operation snapshot");
+            foreach (var tenant in new[] { "demobank", "harborcu" })
+            {
+                if (!_snapshotAuditorTokens.TryGetValue(tenant, out var auditor))
+                {
+                    auditor = await TokenAsync(tenant, "auditor");
+                    _snapshotAuditorTokens.Add(tenant, auditor);
+                }
+
+                await DurabilityProbe.UntilAsync(async () =>
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, "/api/finance/trial-balance");
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auditor);
+                    using var response = await fixture.Finance.SendAsync(request, Cancellation);
+                    if (response.StatusCode != HttpStatusCode.OK) return false;
+
+                    using var body = await JsonDocument.ParseAsync(
+                        await response.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+                    var root = body.RootElement;
+                    return root.GetProperty("tenantId").GetString() == tenant &&
+                           root.GetProperty("isCurrent").GetBoolean() &&
+                           root.GetProperty("projectionPosition").GetInt64() >=
+                           root.GetProperty("projectionTargetPosition").GetInt64();
+                }, $"Finance trial-balance projection for {tenant} caught up before rejected-operation snapshot");
+            }
         }
         var snapshot = new List<string>();
         foreach (var resource in Resources)
