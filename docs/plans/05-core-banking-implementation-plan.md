@@ -467,20 +467,20 @@ Runtime observations and package comparison: [E8 CritterWatch validation](../val
 Acceptance criteria:
 - Demo clearly distinguishes service health, Rabbit listener health, backlog/error queues and event-store/projection state.
 - [x] Recovery after bounded retry and stable-run-key replay is visible and does not duplicate account/GL effects.
-- [ ] Recovery after an in-flight service restart is visible and does not duplicate account/GL effects; not yet verified.
+- [x] Recovery after an in-flight Finance service restart is visible and does not duplicate account/GL effects; the Finance inbox envelope remained pending across the process restart and completed against the unchanged stores.
 
 Tasks:
 - [x] Add Development-only fault switches to Accruals/Finance with explicit safe defaults; both require `DemoFaults:Enabled=true`, an actual Development environment, and an authorized `ops` request to arm a tenant/date-scoped one-shot fault.
 - [x] Add demo assertions for EOD accepted-to-recorded progress, induced failure, bounded durable retry, account/GL single effects and Finance projection completion; existing stable-run-key replay test asserts no duplicate Account/Finance effects.
 - [x] Capture stable service/queue identifiers and expected CritterWatch service, Rabbit consumer, durable backlog/error, event-store and projection views in [E8 validation](../validation/e8-critterwatch.md).
-- [ ] Verify in-flight service restart recovery in an isolated runtime: preserve a pending durable request, restart only the fixture-owned service against the same message/event stores, and assert eventual completion plus unchanged single Account/GL effects. Current evidence covers retry and stable-key replay only, not service restart.
+- [x] Verify in-flight service restart recovery in an isolated runtime: preserve a pending durable request, restart only the fixture-owned service against the same message/event stores, and assert eventual completion plus unchanged single Account/GL effects. See the [Finance restart regression evidence](../validation/e8-critterwatch.md#in-flight-restart-verification-2026-10-31).
 
-**Status: partially complete — restart acceptance remains open.** E8-S2 targeted evidence and remaining restart/licensed-action limits: [E8 validation](../validation/e8-critterwatch.md#e8-s2-operations-and-failure-recovery).
+**Status: complete for the scoped E8-S2 acceptance criteria.** The 2026-10-31 restart regression closes the remaining restart item; paid CritterWatch actions remain unverified and out of scope. See [E8 validation](../validation/e8-critterwatch.md#e8-s2-operations-and-failure-recovery).
 
 2026-10-28 restart probe: the fixture-owned Finance inbox and in-flight database
-wait were observed, but Aspire's resource-specific stop command returned failure.
-No stopped/restarted service or post-restart recovery was verified. The
-experimental failing test was removed; see the [restart blocker evidence](../validation/e8-critterwatch.md#in-flight-restart-probe-2026-10-28).
+wait were observed, but Aspire's resource-specific stop command returned
+failure. That experiment did not verify recovery; it is superseded by the
+passing [2026-10-31 restart verification](../validation/e8-critterwatch.md#in-flight-restart-verification-2026-10-31).
 
 ### E9 — Testing strategy and CI
 

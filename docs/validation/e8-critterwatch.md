@@ -179,19 +179,21 @@ attempt at the 7-case command used unquoted `PATH=/opt/podman/bin:$PATH` and
 failed in `env` before any tests ran; the quoted command above succeeded.
 These are not additional distinct tests beyond the final nine.
 
-**E8-S2 remains partially complete:** the plan leaves its restart acceptance
-and restart-verification task open. Evidence needed is an isolated,
-fixture-owned in-flight service restart with the same durable stores, eventual
-completion, and single Account/GL effects after recovery.
+**E8-S2 restart acceptance verified (2026-10-31):** the focused fixture-owned
+Finance restart test preserved a pending durable inbox envelope and completed
+it after restarting only the Finance service process against the same stores,
+with exactly one Account event and one Finance journal. The 2026-10-28 blocked
+probe below is historical and was superseded by the later test.
 
-This does not test a service restart during an in-flight job, a persistent
-outage exhausting retries, CritterWatch's paid replay/discard actions, or a
-license-gated console screen. Those remain outside the verified demo. The
-read-only console and keyless limitations documented under E8-S1 still apply.
+This does not test a persistent outage exhausting retries, CritterWatch's paid
+replay/discard actions, or a license-gated console screen. Those remain outside
+the verified demo. The read-only console and keyless limitations documented
+under E8-S1 still apply.
 
 ### In-flight restart probe (2026-10-28)
 
-**Blocked; restart acceptance remains open.** `AspireFixture` owns a
+**Historical blocked probe; superseded by the 2026-10-31 evidence below.**
+`AspireFixture` owns a
 `DistributedApplication` and disposes that entire application after its
 serialized collection, but has no existing resource-specific restart helper.
 The installed Aspire Hosting **13.6.1** API exposes
@@ -248,18 +250,91 @@ corrected before the final build. The runtime selector failed **1/1**
 about 25 seconds; about 59 seconds including fixture lifecycle).
 
 The failing experimental test was removed rather than adding a failing or
-skipped regression to the suite. That selector documents the attempted
-experiment, not a currently available test. Existing retry/replay tests remain
-unchanged and do not count as restart evidence.
+skipped regression to the suite. At that time the selector documented only
+the attempted experiment; the passing regression was added in the later
+follow-up below. Existing retry/replay tests remain unchanged and do not count
+as restart evidence.
 
-The available command result does not explain why stopping failed. Further
-work needs bounded, sanitized Aspire/DCP lifecycle diagnostics establishing
-whether this pinned harness can stop a database-blocked service, followed by
-a successful isolated stop/start against unchanged message/event stores.
-Required acceptance evidence remains the same pending envelope id before and
-after a confirmed stopped state, eventual handled state, exactly one Account
-effect and one balanced GL journal after recovery and duplicate delivery, and
-completed projection watermarks. Do not work around the failed lifecycle
-command by killing external processes or adding production fault/shutdown
-endpoints. No production code, fixture-wide lifecycle behavior, or dependencies
-were changed for this probe.
+### In-flight restart verification (2026-10-31)
+
+**Passed** with the serialized Aspire fixture and the pinned Aspire Hosting
+13.6.1 packages. The new
+[`FinanceServiceRestartTests`](../../tests/CoreBanking.Tests/FinanceServiceRestartTests.cs)
+regression performs the following bounded sequence:
+
+1. Open a test-owned PostgreSQL transaction in `finance-demobank` and hold
+   `LOCK TABLE mt_events IN SHARE MODE`, then open one synthetic account
+   through the normal authenticated API.
+2. Capture its broker envelope and wait until that exact message ID,
+   `08df3782-a3d7-9296-cecf-5fe5c6c00000`, is durably present in Finance's
+   incoming-envelope table with a non-`Handled` status. `pg_blocking_pids`
+   confirms the Finance handler is waiting on the test-owned lock, and the
+   account's Finance journal count is zero.
+3. Aspire's resource `StopCommand` and `RestartCommand` had both returned
+   unsuccessful results for this blocked process. The test therefore reads
+   `executable.pid` from the fixture-owned `finance-service` resource snapshot,
+   verifies it is not the test process, kills only that exact child PID, and
+   awaits its exit. It then invokes Aspire's `StartCommand` for
+   `finance-service` and waits for the resource to report `Running`.
+4. Assert the resource snapshot PID changed from **51992** to **52073**, the
+   Finance tenant connection string is unchanged, the same envelope remains
+   pending, and no Finance journal was committed before releasing the lock.
+5. Release the lock in `finally`-protected transaction cleanup, await the
+   precise envelope's durable `Handled` status and the Finance journal, then
+   assert exactly one Accounts stream/event and one Finance stream/event for
+   the account.
+
+The test uses the same Aspire application and tenant databases throughout;
+PostgreSQL and RabbitMQ were not stopped or recreated. Only the exact
+fixture-owned Finance process was terminated. No production code, AppHost
+resource configuration, dependencies, fault switches, or paid CritterWatch
+actions were changed. The actual local validation time was
+`2026-10-31T15:10:55-0400`.
+
+The test-project build succeeded with **0 errors** and the existing `ASPIRE010`
+AppHost warning. The focused runtime selector passed **1/1**. The test output
+recorded the PID transition and pending message ID. After the run,
+`podman ps -a` was empty and ports 15888 and 18080–18087 had no listeners.
+No shared or pre-existing runtime was stopped.
+
+#### Strict PID selection and shared-fixture regression follow-up
+
+The pinned Aspire 13.6.1 public API exposes
+`CustomResourceSnapshot.Properties` as typed `ResourcePropertySnapshot` entries,
+but `CustomResourceKnownProperties` has no public `ProcessId` member (confirmed
+by the package XML documentation and compiler). PID lookup now requires exactly
+one property named `executable.pid` with a positive `int` value, after asserting
+that the notification belongs to the fixture's `ProjectResource` named exactly
+`finance-service`. There is no reflection, substring matching, or conversion
+of unrelated property values.
+
+At `2026-10-31T15:16:53-0400`, the combined restart, `BrokerDurabilityTests`,
+and balanced-journal selector passed **5/5**, with **0 failed or skipped**.
+The restart PID transition was **53809 → 53980** and the durably pending
+message was `08df3783-7a7d-5218-cecf-5fe5c6c00000`. Because the runner executed
+the other classes before the restart case, the restart test also explicitly
+verified duplicate delivery and a new account opening after recovery in the
+same fixture; both completed normally. The duplicate still produced exactly
+one original Finance journal. Build passed with only the existing `ASPIRE010`
+warning. Cleanup found no containers, volumes, fixed-port listeners, or either
+Finance PID remaining.
+
+Commands:
+
+```bash
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity quiet -p:NoWarn=NU1507
+
+env -u DemoFaults__Enabled "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~FinanceServiceRestartTests' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+```
+
+Shared-fixture follow-up selector:
+
+```bash
+env -u DemoFaults__Enabled "PATH=/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~FinanceServiceRestartTests|FullyQualifiedName~BrokerDurabilityTests|FullyQualifiedName~AccountTransactionsCreateBalancedJournalsOnceAndHoldsDoNotPost' \
+  --verbosity quiet --logger 'console;verbosity=detailed'
+```
