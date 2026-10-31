@@ -53,7 +53,8 @@ public static class RunDailyAccrualHandler
                 var sourceTimestamp = latest?.SourceEventTimestamp ?? account.OpenedAt;
                 var sourceVersion = latest?.SourceStreamVersion ?? account.OpeningStreamVersion;
                 var terms = account.Terms!;
-                var interest = CalculateInterest(basis, terms.AnnualInterestRate, terms.DayCountConvention, terms.RoundingPolicy);
+                var interest = AccrualCalculation.CalculateInterest(
+                    basis, terms.AnnualInterestRate, terms.DayCountConvention, terms.RoundingPolicy);
                 if (interest > 0)
                 {
                     var operationKey = $"{command.RunKey}:account-{account.Id:D}:interest";
@@ -69,7 +70,7 @@ public static class RunDailyAccrualHandler
                 foreach (var fee in terms.FeeRules.OrderBy(rule => rule.Code, StringComparer.Ordinal))
                 {
                     var operationKey = $"{command.RunKey}:account-{account.Id:D}:fee-{fee.Code}";
-                    var feeAmount = Round(fee.Amount, terms.RoundingPolicy);
+                    var feeAmount = AccrualCalculation.RoundFeeAmount(fee.Amount, terms.RoundingPolicy);
                     if (feeAmount <= 0) continue;
                     var result = new AccrualCalculated(
                         account.Id, command.ProductId, command.ProductVersion, AccrualKeys.StableGuid(operationKey),
@@ -98,20 +99,6 @@ public static class RunDailyAccrualHandler
             command.ProductVersion, command.BusinessDate, command.Currency, command.RunKey),
             ScheduledBankDayHandler.Delivery(command.TenantId, command.RunKey));
     }
-
-    private static decimal CalculateInterest(decimal basis, decimal annualRate, string dayCount, string rounding)
-    {
-        if (basis <= 0 || annualRate <= 0) return 0;
-        var days = dayCount switch { "Actual365" => 365m, "Actual360" => 360m, _ => throw new InvalidOperationException("Unsupported day-count convention.") };
-        return Round(basis * annualRate / days, rounding);
-    }
-
-    private static decimal Round(decimal amount, string policy) => decimal.Round(amount, 2, policy switch
-    {
-        "ToEven" => MidpointRounding.ToEven,
-        "AwayFromZero" => MidpointRounding.AwayFromZero,
-        _ => throw new InvalidOperationException("Unsupported rounding policy.")
-    });
 
     private static void Validate(RunDailyAccrualV1 command, Envelope envelope, IDocumentSession session)
     {

@@ -21,7 +21,15 @@ public sealed class ProductTermsInvariantTests
     [InlineData("overlong-fee-code")]
     [InlineData("sub-cent-fee")]
     [InlineData("null-fee-rules")]
-    public void RejectsFeeRulesOutsideTheProductTermsInvariant(string invalidCase)
+    [InlineData("duplicate-fee-code")]
+    [InlineData("blank-fee-code")]
+    [InlineData("negative-fee")]
+    [InlineData("unsupported-currency")]
+    [InlineData("rate-below-zero")]
+    [InlineData("rate-above-one")]
+    [InlineData("unsupported-day-count")]
+    [InlineData("unsupported-rounding")]
+    public void RejectsTermsOutsideTheProductTermsInvariant(string invalidCase)
     {
         var fees = invalidCase switch
         {
@@ -30,10 +38,24 @@ public sealed class ProductTermsInvariantTests
             "overlong-fee-code" => [new ProductFeeRuleV1(new string('x', 65), 1m)],
             "sub-cent-fee" => [new ProductFeeRuleV1("fee", 0.001m)],
             "null-fee-rules" => null!,
-            _ => throw new ArgumentOutOfRangeException(nameof(invalidCase))
+            "duplicate-fee-code" => [new ProductFeeRuleV1("fee", 1m), new ProductFeeRuleV1("fee", 2m)],
+            "blank-fee-code" => [new ProductFeeRuleV1(" ", 1m)],
+            "negative-fee" => [new ProductFeeRuleV1("fee", -0.01m)],
+            _ => []
         };
 
-        Assert.False(Terms(fees).IsValid());
+        var terms = Terms(fees);
+        terms = invalidCase switch
+        {
+            "unsupported-currency" => terms with { Currency = "GBP" },
+            "rate-below-zero" => terms with { AnnualInterestRate = -0.0001m },
+            "rate-above-one" => terms with { AnnualInterestRate = 1.0001m },
+            "unsupported-day-count" => terms with { DayCountConvention = "Thirty360" },
+            "unsupported-rounding" => terms with { RoundingPolicy = "HalfUp" },
+            _ => terms
+        };
+
+        Assert.False(terms.IsValid());
     }
 
     private static DomainProductTerms Terms(ProductFeeRuleV1[] fees) =>

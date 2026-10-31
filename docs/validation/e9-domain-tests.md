@@ -146,6 +146,59 @@ domain scenarios run in the serialized Aspire fixture. A corpus-wide
 deterministic fixture/data-builder and credential-safety contract is not
 established by these records.
 
+## Fast Product and Accruals domain tests — 2026-10-31
+
+The existing `CoreBanking.Tests` project now covers additional production pure
+surfaces without adding a test project, using persistence fakes, or starting
+infrastructure:
+
+- `ProductTermsInvariantTests` directly exercises `ProductTerms.IsValid` for
+  currency/rate/day-count/rounding and fee count, code, uniqueness, sign and
+  precision constraints.
+- `ProductDomainInvariantTests` applies fixed draft, version, publication and
+  retirement facts to `DepositProduct`, checking ordered versions and resulting
+  state. Applying facts is not a test of the persistence-backed command
+  preconditions.
+- `AccrualDomainInvariantTests` uses fixed account facts to check business-date
+  balances, leap-day inclusion and latest-input ordering. It directly tests
+  the internal `AccrualCalculation` used by `RunDailyAccrualHandler` for
+  Actual/365 vs Actual/360, both midpoint policies, non-positive input guards
+  and fee rounding. It also checks daily completion/posting state, duplicate
+  acknowledgement handling, capitalization request checkpointing, duplicate
+  application handling and completion state.
+
+The calculator extraction is behavior-preserving: the handler invokes the same
+calculation/rounding implementation as before. `InternalsVisibleTo` exposes the
+internal calculator only to `CoreBanking.Tests`; no persistence or transport
+behavior is stubbed. The sub-cent fee rounding case tests the arithmetic helper
+only—`ProductTerms.IsValid` rejects sub-cent fee inputs. Existing Aspire
+`ProductCatalogTests` remain the evidence for product command ordering,
+effective-date selection, lifecycle guards and no-write rejection.
+`AccrualBatchTests` remains the end-to-end evidence for leap-day selection,
+posting and duplicate-run behavior; the new fast checks do not claim those
+persistence/message effects.
+
+Focused Release test/build:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~ProductDomainInvariantTests|FullyQualifiedName~AccrualDomainInvariantTests' \
+  --verbosity quiet
+```
+
+Result: **26 passed, 0 failed, 0 skipped**. The build reported the repository's
+NU1507 package-source warnings; it had no errors.
+
+The updated complete CI fast selector also passed **117/117**, with 0 failed
+and 0 skipped, using the same selector now listed in
+`core-banking-ci.yml`. No Aspire collection, AppHost or container was started.
+`git diff --check` passed.
+
+This closes the planned work for the currently exposed Product and Accruals
+pure surfaces, not all E9-S1 acceptance. The broad infrastructure-free
+per-context test requirement remains partial, and the broader Alba/full-startup
+coverage remains unchecked below.
+
 ## Not proved
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or

@@ -34,6 +34,27 @@ that rejected interest capitalization does not mutate the aggregate. Both
 classes use the shared fixed date/time and purpose-scoped IDs; they require no
 AppHost, database, broker, KYC service, credentials, or wall-clock values.
 
+`ProductTermsInvariantTests` checks the production `ProductTerms.IsValid`
+boundaries and rejects unsupported currencies, rates, fee rules, day-count
+conventions and rounding policies. `ProductDomainInvariantTests` applies
+fixed draft, terms, publication and retirement facts to the production
+`DepositProduct` aggregate. It verifies event application and state only;
+effective-date/version ordering and lifecycle command guards remain covered by
+the Aspire-backed `ProductCatalogTests`.
+
+`AccrualDomainInvariantTests` checks the production account snapshot's
+business-date balance and latest-input selection, then applies fixed daily and
+capitalization facts to the production batch aggregates. It covers checkpoint,
+acknowledgement, completion and duplicate-acknowledgement/application state.
+The production handler now calls the same internal pure `AccrualCalculation`
+used by these tests for Actual/365 vs Actual/360, interest midpoint rounding,
+non-positive inputs and fee rounding. Its friend-assembly visibility is
+limited to `CoreBanking.Tests`; no persistence or transport is replaced.
+`AccrualBatchTests` remains the integration evidence for end-to-end leap-day
+selection and posting/replay behavior. Product fee validation separately
+requires cent precision, so the helper's half-cent fee case is a calculation
+unit case, not an accepted product-term example.
+
 Run the infrastructure-free helper contract with:
 
 ```sh
@@ -55,9 +76,10 @@ dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filt
 This narrow host does **not** execute Accounts `Program`, register Marten,
 RabbitMQ, realm readiness, or resource setup. Accounts' full startup still
 requires live database/broker configuration; its startup wiring is not proved
-by these tests. No production service source is changed. These tests require
-no AppHost, fixed ports, credentials, database, broker, identity provider, or
-fixed waits. See [E9 validation](../../docs/validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
+by these tests. This Alba test slice requires no Accounts service-source
+changes. It requires no AppHost, fixed ports, credentials, database, broker,
+identity provider, or fixed waits. See
+[E9 validation](../../docs/validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
 
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
@@ -76,7 +98,8 @@ then executes the following sequential stages:
 1. All `CoreBanking.Contracts.Tests` (no infrastructure).
 2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
    `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
-   `ProductTermsInvariantTests`, `PartyDomainInvariantTests`,
+   `ProductTermsInvariantTests`, `ProductDomainInvariantTests`,
+   `AccrualDomainInvariantTests`, `PartyDomainInvariantTests`,
    `DepositAccountInvariantTests`, `SyntheticTestDataContractTests`,
    `AccrualAndFinanceClockTests`,
    `AccrualScheduleTests`, `PartyRealmFixtureTests`,
