@@ -755,3 +755,43 @@ guards are not established here. CI's existing unfiltered infrastructure stage
 already selects this class; the fast selector is intentionally unchanged.
 The next verification is the coordinator's final integrated regression across
 the full existing suite.
+
+## Accumulated regression verification — 2026-10-31
+
+Validation report completed at **2026-10-31 18:15:40 EDT**:
+
+- `dotnet build CoreBanking.slnx --configuration Release --no-restore
+  --verbosity minimal` succeeded. The existing multiple-package-source
+  `NU1507` warnings were present; no source changes were made during this
+  verification.
+- The complete `CoreBanking.Contracts.Tests` suite passed **64/64**, with
+  **0 failed, 0 skipped**.
+- The CI fast `CoreBanking.Tests` selector passed **117/117**, with
+  **0 failed, 0 skipped**. This includes the new pure Accruals calculation
+  cases.
+- The new `MonthEndCapitalizationTests` integration scenario passed **1/1**
+  in **17 seconds**, including the multi-currency receipts, replay, Finance
+  close and current trial-balance assertions.
+- The unfiltered `CoreBanking.Tests` regression did **not** complete. A first
+  run was stopped after 30 minutes without a test report. A second run with
+  VSTest hang diagnostics was stopped after 40 minutes; no completed TRX was
+  written. Discovery listed **341** test cases. The running output exposed
+  `ServiceProvenanceTests.InvalidBrokerProvenanceIsQuarantinedWithoutStateOrOutboxWrites`
+  for `demobank` / `forged-header-user-id` as failed at 1:52. A focused
+  reproduction failed **1/1** in **26 seconds**.
+
+The focused failure is a test-observation race, not a change in the accrual
+implementation: after the test's valid account-open setup, its before-snapshot
+waits for outgoing envelopes and the Accounts balance projection, but not the
+independent Finance trial-balance projection. That Finance read-model table is
+empty in the baseline snapshot and gains a row before the after-snapshot,
+causing the all-table equality assertion to fail. The case is outside this
+change set and was not modified. The unfiltered suite's final pass/fail/skip
+counts remain unknown; do not treat it as passing or complete.
+
+Before each owned Aspire run the fixed ports `18080–18087` and `15888` were
+clear, and Podman had no containers or volumes. The six pre-existing Finance
+processes on unrelated ports were left untouched. After the interrupted run,
+its test-owned DCP process was stopped by exact PID; Podman had no remaining
+containers or volumes, and the fixed listeners were clear. No volume reset,
+purge or manual volume deletion was performed. `git diff --check` passed.

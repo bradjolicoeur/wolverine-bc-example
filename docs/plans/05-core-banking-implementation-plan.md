@@ -537,7 +537,9 @@ regression for both realms is now covered; a visual browser/UI test is not
 claimed. The shared fixture/data-builder and credential-safety contract is recorded in
 the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31);
 the newly exposed Product and Accruals pure surfaces are covered; the broad
-fast-unit-test requirement remains partial. Timestamp replay and Finance
+fast-unit-test requirement remains partial. The CI fast selector passed
+117/117 on 2026-10-31, but this does not substitute for the unfiltered suite.
+Timestamp replay and Finance
 projection lag/rebuild are substantiated by E4/E6 evidence, not open.
 E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is
 recorded in the linked validation evidence. E8 restart recovery remains open.
@@ -555,6 +557,7 @@ Tasks:
 - [x] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
 - [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
 - [x] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime. [Workflow and static validation evidence](../../tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2). Configured only: GitHub Actions execution awaits push/PR; this does not close the E8 restart-recovery gap.
+- [ ] Complete the unfiltered `CoreBanking.Tests` Release regression and retain a completed report. The 2026-10-31 local run listed 341 cases but did not complete within 40 minutes; the observed `ServiceProvenanceTests` failure was reproduced and diagnosed as an asynchronous Finance trial-balance read-model race outside the accrual change. Contract tests passed 64/64, the CI fast selector passed 117/117, and the month-end integration scenario passed 1/1. See [accumulated regression evidence](../validation/e9-domain-tests.md#accumulated-regression-verification--2026-10-31); full-suite completion and final counts remain unknown.
 
 ### E10 — Documentation and scripted demo
 
