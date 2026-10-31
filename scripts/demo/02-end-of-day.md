@@ -39,8 +39,13 @@ provide a multi-stage completion status.
   credentials from the environment after use.
 
 The tenant and business date are deliberately fixed to `demobank` and
-`2026-10-28` (`America/New_York`, calculation version 1). The root daily run key
-is `demobank:2026-10-28:Daily:calc-v1`; keep it unchanged for a replay. Accruals
+`2026-10-30` (`America/New_York`, calculation version 1). This example date is
+the preceding business date: the validation AppHost starts on 2026-10-31 after
+the configured daily schedule's 17:00 New York occurrence for October 30. The
+recurring schedule does not backfill missed occurrences, so this avoids
+colliding with an automatic run during the validation; stop the AppHost before
+the October 31 17:00 scheduled occurrence. The root daily run key is
+`demobank:2026-10-30:Daily:calc-v1`; keep it unchanged for a replay. Accruals
 fans this out to per-product/version/currency batch streams whose keys append
 `:product-<product-guid>:v1:currency-USD`. The account interest operation key
 also includes `:account-<account-guid>:interest`. The endpoint accepts only the
@@ -52,7 +57,7 @@ root stable key shown; do not submit a different key for this tenant/date.
 | --- | --- |
 | 1–2: Finance EOD acceptance | Submit the Finance endpoint **once** with the `ops` token and `{"tenantId":"demobank"}`. Expect **202** with a generated `jobId`. Step 2 polls `GET /api/ops/eod/{jobId}` with the same `ops` token; **404** may precede **200**. The resulting record confirms `EndOfDayRunStarted` was committed and identifies the service actor and initiating ops user. This records acceptance only; it is not Accruals completion. Never repeat step 1 to poll: every POST creates a new random job id and separate audit event. |
 | 3: Accruals daily request | Separately send the fixed-date payload with the `ops` token. Expect **202** and `{runKey, status:"queued"}`. This is an enqueue acknowledgement, not completion. An identical stable run key replays the logical daily run; it does not make Finance's separate EOD POST idempotent. |
-| 4: Account projection | With the `teller` token, read `GET /api/accounts/{accountId}/transactions`. Find the transaction whose `operationKey` matches the exact account-interest pattern above and whose `businessDate` is `2026-10-28`; capture its `sourceEventId` for step 5. A changed total balance is not the acceptance test: compare this dated transaction and its source event, not the pre-existing opening balance. |
+| 4: Account projection | With the `teller` token, read `GET /api/accounts/{accountId}/transactions`. Find the transaction whose `operationKey` matches the exact account-interest pattern above and whose `businessDate` is `2026-10-30`; capture its `sourceEventId` for step 5. A changed total balance is not the acceptance test: compare this dated transaction and its source event, not the pre-existing opening balance. |
 | 5: Finance GL journal | With the `ops` token, read `/diagnostics/tenants/demobank/journals/{sourceEventId}`. **404** may precede **200** while the account accrual fact reaches Finance. The returned journal is keyed by the same `sourceEventId` and must have balanced interest-expense and deposit-liability lines for that account/currency. Do not assume a fixed amount if earlier account activity changed the basis. |
 | 6: Finance trial balance | With the `auditor` token, read `GET /api/finance/trial-balance`. Require **200** with `isCurrent=true`; inspect `projectionPosition >= projectionTargetPosition` and balanced lines per currency. `projectionTargetPosition` is the latest GL-journal event position. Do **not** compare `projectionPosition` to `eventStorePosition`, which can include unrelated Finance events such as EOD audit records. |
 
@@ -76,7 +81,7 @@ actions. The exact keys and event names to verify are:
   `DailyAccrualCompletionPublished`. For each calculated result, verify its
   `AccrualPostingAcknowledged` using that result's `SourceEventId`.
 - In `accounts-demobank`, the account stream has the corresponding
-  `AccountAccrualPosted` event with the fixed business date, account id,
+  `AccountAccrualPosted` event with business date `2026-10-30`, account id,
   operation key, and source event id. The projected transaction from step 4
   is an API-level freshness check for this account event.
 - In `finance-demobank`, the journal stream id equals the account accrual's

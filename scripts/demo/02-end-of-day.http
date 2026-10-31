@@ -12,7 +12,7 @@
 @accrualsBase = http://localhost:18087
 @accountsBase = http://localhost:18081
 @tenant = demobank
-@businessDate = 2026-10-28
+@businessDate = 2026-10-30
 @dailyRunKey = {{tenant}}:{{businessDate}}:Daily:calc-v1
 
 ### 1. Submit one Finance EOD job request.
@@ -34,7 +34,7 @@ GET {{financeBase}}/api/ops/eod/{{triggerEod.response.body.$.jobId}}
 Authorization: Bearer {{opsToken}}
 
 ### 3. Separately request the explicit Accruals daily run.
-# 202 means queued only. Stable key: demobank:2026-10-28:Daily:calc-v1.
+# 202 means queued only. Stable key: demobank:2026-10-30:Daily:calc-v1.
 # @name runDailyAccrual
 POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
 Authorization: Bearer {{opsToken}}
