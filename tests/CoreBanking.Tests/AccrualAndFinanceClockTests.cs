@@ -24,11 +24,11 @@ public sealed class AccrualAndFinanceClockTests
     {
         var periodStart = new DateOnly(2026, 1, 1);
         var periodEnd = new DateOnly(2026, 1, 31);
-        var statementId = Guid.NewGuid();
-        var accountId = Guid.NewGuid();
-        var productId = Guid.NewGuid();
-        var openingEventId = Guid.NewGuid();
-        var lateEventId = Guid.NewGuid();
+        var statementId = SyntheticTestData.IdFor("statement-revision/statement");
+        var accountId = SyntheticTestData.IdFor("statement-revision/account");
+        var productId = SyntheticTestData.IdFor("statement-revision/product");
+        var openingEventId = SyntheticTestData.IdFor("statement-revision/opening-event");
+        var lateEventId = SyntheticTestData.IdFor("statement-revision/late-event");
         var originalLine = new StatementJournalLine(
             openingEventId, null, periodStart, "USD", "deposit-liability", 100m);
         var lateLine = new StatementJournalLine(

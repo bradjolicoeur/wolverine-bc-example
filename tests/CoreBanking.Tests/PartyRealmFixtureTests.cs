@@ -18,7 +18,7 @@ public sealed class PartyRealmFixtureTests
 
     private static void AssertCustomerPartyId(string realmName, string username, string expectedPartyId)
     {
-        using var realm = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, $"{realmName}-realm.json")));
+        using var realm = JsonDocument.Parse(File.ReadAllText(SyntheticTestData.RealmFixturePath(realmName)));
         var customer = realm.RootElement.GetProperty("users").EnumerateArray()
             .Single(user => user.GetProperty("username").GetString() == username);
         Assert.Equal(expectedPartyId,

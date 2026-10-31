@@ -110,8 +110,9 @@ public class ContractCompatibilityTests
     {
         var partyId = Guid.NewGuid();
         var correlation = Guid.NewGuid();
-        var eligible = new PartyEligibleV1("demobank", correlation, partyId, DateTimeOffset.UtcNow);
-        var ineligible = new PartyIneligibleV1("demobank", correlation, partyId, DateTimeOffset.UtcNow, "SYNTHETIC_REJECTED");
+        var occurredAt = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
+        var eligible = new PartyEligibleV1("demobank", correlation, partyId, occurredAt);
+        var ineligible = new PartyIneligibleV1("demobank", correlation, partyId, occurredAt, "SYNTHETIC_REJECTED");
         using var approval = JsonDocument.Parse(JsonSerializer.Serialize(eligible, JsonOptions));
         using var rejection = JsonDocument.Parse(JsonSerializer.Serialize(ineligible, JsonOptions));
         Assert.Equal(new[] { "tenantId", "correlationId", "partyId", "eligibleAt", "contractVersion" },

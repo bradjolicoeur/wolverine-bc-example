@@ -18,6 +18,20 @@ Fast identity registry checks can run without containers:
 dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --filter FullyQualifiedName~BankTenantRegistryTests
 ```
 
+`SyntheticTestData` supplies fixed synthetic tenant/time defaults and stable
+purpose-scoped IDs for domain fixtures. Its unique resource-name helper remains
+random by design for shared Aspire scopes and queues; persisted replay identity
+must instead be reused explicitly. `DemoIdentity` accepts only the
+`demobank` and `harborcu` realm fixture names copied from `realms/*-realm.json`.
+Imported fixture credentials are used in memory for local test authentication;
+tests do not read `.env` files or require production credentials.
+
+Run the infrastructure-free helper contract with:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~SyntheticTestDataContractTests' --verbosity quiet
+```
+
 `AccountAuthorizationHttpTests` uses Alba 8.5.3 with a test-owned in-memory host,
 outside the Aspire collection. It discovers the production Wolverine.HTTP
 `GetAccountEndpoint` and `GetTenantAccountEndpoint` types and uses the production
@@ -54,7 +68,8 @@ then executes the following sequential stages:
 1. All `CoreBanking.Contracts.Tests` (no infrastructure).
 2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
    `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
-   `ProductTermsInvariantTests`, `AccrualAndFinanceClockTests`,
+   `ProductTermsInvariantTests`, `SyntheticTestDataContractTests`,
+   `AccrualAndFinanceClockTests`,
    `AccrualScheduleTests`, `PartyRealmFixtureTests`,
    `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and
    `AccountAuthorizationHttpTests` (isolated Alba HTTP host). None uses the Aspire

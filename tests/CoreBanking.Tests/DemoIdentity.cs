@@ -14,7 +14,7 @@ internal sealed class DemoIdentity
 
     public static DemoIdentity Load(string realm = "demobank")
     {
-        var path = Path.Combine(AppContext.BaseDirectory, $"{realm}-realm.json");
+        var path = SyntheticTestData.RealmFixturePath(realm);
         return new DemoIdentity(JsonDocument.Parse(File.ReadAllText(path)));
     }
 

@@ -113,8 +113,89 @@ regression test. Account recorded-time replay and Finance tenant projection
 lag/rebuild are separately substantiated by the E4/E6 integration records
 above; the statement test is not a parameterized as-of statement API or
 historical recorded-time statement query. The broad fast-unit-test requirement
-remains open. E9-S2 tracked retry/error-queue coverage and the E8
+remains open. The shared deterministic fixture/data-builder and credential
+safety contract is recorded below; it does not claim that every integration
+test is wall-clock-independent. E9-S2 tracked retry/error-queue coverage and the E8
 restart-recovery blocker are documented below and in their respective records.
+
+## Shared fixture and credential-safety contract — 2026-10-31
+
+The E9 test corpus now has a shared fixture/data-builder contract in
+`tests/CoreBanking.Tests/SyntheticTestData.cs`:
+
+- Offline domain fixtures use `demobank`, the fixed business date
+  `2026-10-31`, and the fixed occurrence time `2026-10-31T12:00:00Z`.
+- Purpose-scoped account/product/party and journal identities are derived from
+  SHA-256 input names, so equivalent fixture construction and replay produce
+  stable identities. The contract test checks this behavior and journal replay
+  identity directly.
+- Party names/documents carry explicit synthetic/demo labels. Shared Aspire
+  probe resource names use fresh GUID suffixes instead; they must remain unique
+  to avoid collisions in the serialized shared stores. Persisted replay tests
+  continue to reuse the identity under test rather than generating a new one.
+- `DemoIdentity.Load` accepts only `demobank` and `harborcu` and rejects other
+  names before constructing a fixture path. The copied
+  `realms/*-realm.json` fixtures are the only identity-credential inputs used
+  by the tests; their imported disposable values are consumed in memory, not
+  printed. Aspire-generated local connection strings are likewise not logged.
+
+The audit covered all **53 C# files under `tests/`**, including both test
+projects, for test-side wall-clock reads, environment/configuration access,
+fixture file reads and generated identity use. No `.env` file reads or
+production credential/service dependencies were found. The only direct
+environment-variable read is the test-only `DemoFaults__Enabled` opt-in check.
+`DemoIdentity` and `PartyRealmFixtureTests` read only the copied realm fixtures;
+the Keycloak integration paths intentionally request short-lived local tokens
+from the disposable realm. No repository-wide content scan of realm credential
+values was performed or needed for this contract.
+
+The contract is not a claim that the full suite is deterministic or
+infrastructure-free. Wall time remains intentional for OIDC token-expiry
+validation (`IdentityTokenTests`), the schedule/restart test that observes a
+due recurrence, month-end capitalization against the current New York business
+date, Finance period selection that avoids previously-used shared-store
+periods, and recorded-time replay/recovery scenarios that must bracket actual
+persisted event timestamps. Aspire lifecycle deadlines and bounded
+database/projection/broker polling use wall time to prevent hangs; those are
+waits, not business-effective dates. `ContractCompatibilityTests` now uses a
+fixed occurrence time for its serialization fixtures. Other Aspire tests
+continue to allocate unique GUID entity IDs where they write to shared tenant
+stores. These exceptions are documented rather than replaced with stale fixed
+dates or shared IDs.
+
+Validation — **2026-10-31**:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~SyntheticTestDataContractTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~AccrualAndFinanceClockTests' --verbosity quiet
+```
+
+The focused selector passed **21/21** tests after the shared fixture changes.
+The local equivalent of the full CI infrastructure-free selector passed
+**90/90**, with no skips.
+The test-project build completed; warnings were the repository's existing
+NU1507 package-source warnings and Accruals nullable warnings. The CI fast
+selector now includes `SyntheticTestDataContractTests`; the full Aspire suite
+was not rerun here. `ContractCompatibilityTests` passed **33/33** after replacing
+its incidental wall-clock timestamps. The initial unfiltered contract-test run
+reported **63/64** because the ownership ledger omitted the month-end
+`AccrualIdentity` and `PeriodCapitalizationIdentity` non-message helpers.
+The 2026-10-31 follow-up explicitly allows those two types and requires that
+they remain static, have no `MessageIdentityAttribute`, and do not implement
+`IIntegrationMessageV1`. The ledger still compares every exported type with its
+explicit message/value-object/helper inventory; unknown types are not filtered.
+
+Resolved validation:
+
+```sh
+dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj --no-restore --verbosity quiet
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore --filter 'FullyQualifiedName~SyntheticTestDataContractTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~AccrualAndFinanceClockTests|FullyQualifiedName~PartyRealmFixtureTests' --verbosity quiet
+git diff --check
+```
+
+Full contracts: **64/64 passed**. Affected fast fixture/domain selectors:
+**22/22 passed**. Both had zero failed/skipped tests. The contract project
+compiled successfully; existing NU1507 package-source warnings remain.
+No production types, AppHost resources, or credentials were changed.
 
 ## Authorization-code login regression — 2026-10-31
 

@@ -506,7 +506,7 @@ Tasks:
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
   - [x] Injected-clock behavior and occurrence-derived business dates have deterministic focused coverage. [E5](../validation/e5-late-corrections.md#evidence).
   - [x] Existing tenant-scoped suites use fixture-provisioned banks and synthetic party, product, account and journal inputs; recorded runs are linked in the [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
-  - [ ] Verify a shared deterministic fixture/data-builder and credential-safety contract across the complete E9 test corpus.
+  - [x] Verify a shared deterministic fixture/data-builder and credential-safety contract across the complete E9 test corpus. The shared helper contract, fixture realm allowlist, audit scope and intentional live-time exceptions are recorded in the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31).
   - [x] Use fixed synthetic IDs, timestamps, business dates and journal inputs for the Finance aggregate slice; no wall-clock reads, external services or credentials.
   - [x] Use a fixed business date and synthetic ProductTerms/fee-rule values for the product invariant slice; no infrastructure, external services or credentials.
 
@@ -521,10 +521,11 @@ Aspire `IdentityTokenTests` and `AccessPolicyTests` cover JWT validation and
 endpoint authorization for both banks, with two successful cold full-suite
 runs recorded under E11. The headless protocol-level authorization-code login
 regression for both realms is now covered; a visual browser/UI test is not
-claimed. The shared
-fixture/data-builder and credential-safety contract, and broader
-infrastructure-free per-context domain tests remain open. Timestamp replay and
-Finance projection lag/rebuild are substantiated by E4/E6 evidence, not open.
+claimed. The shared fixture/data-builder and credential-safety contract is recorded in
+the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31);
+broader infrastructure-free per-context domain tests remain open. Timestamp
+replay and Finance projection lag/rebuild are substantiated by E4/E6 evidence,
+not open.
 E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is
 recorded in the linked validation evidence. E8 restart recovery remains open.
 

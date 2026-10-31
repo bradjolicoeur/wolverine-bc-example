@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using CoreBanking.Contracts.Abstractions;
 using Wolverine;
+using Wolverine.Attributes;
 using Xunit;
 
 namespace CoreBanking.Contracts.Tests;
@@ -50,7 +51,19 @@ public class ContractArchitectureTests
                 "Accounts" => new[] { "AccountProductTermsSnapshotV1", "AccountProductFeeRuleV1" },
                 _ => Array.Empty<string>()
             };
-            Assert.Equal(expected.Concat(valueObjects).Order(), assembly.GetExportedTypes().Select(type => type.Name).Order());
+            var staticHelpers = owner == "Accruals"
+                ? new[] { typeof(CoreBanking.Accruals.Contracts.AccrualIdentity),
+                    typeof(CoreBanking.Accruals.Contracts.V1.PeriodCapitalizationIdentity) }
+                : Array.Empty<Type>();
+            Assert.All(staticHelpers, type =>
+            {
+                Assert.Equal(assembly, type.Assembly);
+                Assert.True(type.IsAbstract && type.IsSealed, $"{type.Name} must remain a static helper.");
+                Assert.False(Attribute.IsDefined(type, typeof(MessageIdentityAttribute)));
+                Assert.False(typeof(IIntegrationMessageV1).IsAssignableFrom(type));
+            });
+            Assert.Equal(expected.Concat(valueObjects).Concat(staticHelpers.Select(type => type.Name)).Order(),
+                assembly.GetExportedTypes().Select(type => type.Name).Order());
         }
     }
 

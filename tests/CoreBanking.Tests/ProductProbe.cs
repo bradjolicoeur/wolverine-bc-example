@@ -12,11 +12,11 @@ internal sealed class ProductProbe(AspireFixture fixture) : IAsyncDisposable
 {
     private HttpClient? _management;
     private readonly Dictionary<string, Task<ProductSelection>> _defaults = new(StringComparer.Ordinal);
-    private readonly string _queue = $"test-e3-products-{Guid.NewGuid():N}";
+    private readonly string _queue = SyntheticTestData.NewUniqueResourceName("e3-products");
     private string QueueUrl => $"/api/queues/%2F/{_queue}";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    public static DateOnly BusinessDate => DateOnly.FromDateTime(DateTime.UtcNow);
+    public static DateOnly BusinessDate => SyntheticTestData.BusinessDate;
 
     public async Task<ProductSelection> EnsurePublishedAsync(string tenant, string currency = "USD")
     {
@@ -32,7 +32,7 @@ internal sealed class ProductProbe(AspireFixture fixture) : IAsyncDisposable
     public async Task<ProductSelection> CreatePublishedAsync(
         string tenant, string opsToken, DateOnly effectiveFrom, ProductTerms? terms = null)
     {
-        var productId = await CreateDraftAsync(tenant, opsToken, $"Synthetic Savings {Guid.NewGuid():N}");
+        var productId = await CreateDraftAsync(tenant, opsToken, SyntheticTestData.NewUniqueResourceName("savings"));
         var version = await DefineVersionAsync(tenant, opsToken, productId, effectiveFrom, terms ?? ProductTerms.Default);
         await PublishAsync(tenant, opsToken, productId, version);
         await WaitForCatalogContainsAsync(tenant, opsToken, effectiveFrom, productId, version);
@@ -43,7 +43,7 @@ internal sealed class ProductProbe(AspireFixture fixture) : IAsyncDisposable
     public async Task<Guid> CreateDraftAsync(string tenant, string opsToken, string? name = null)
     {
         using var response = await SendAsync(HttpMethod.Post, Route(tenant), opsToken,
-            new { name = name ?? $"Synthetic Savings {Guid.NewGuid():N}" });
+            new { name = name ?? SyntheticTestData.NewUniqueResourceName("savings") });
         await EnsureStatusAsync(HttpStatusCode.Created, response);
         using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
         var productId = GetProperty(result.RootElement, "productId").GetGuid();

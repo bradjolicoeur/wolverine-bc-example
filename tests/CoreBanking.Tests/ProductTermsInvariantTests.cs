@@ -37,5 +37,5 @@ public sealed class ProductTermsInvariantTests
     }
 
     private static DomainProductTerms Terms(ProductFeeRuleV1[] fees) =>
-        new(new DateOnly(2026, 10, 29), "USD", 0.025m, fees, "Actual365", "ToEven");
+        new(SyntheticTestData.BusinessDate, "USD", 0.025m, fees, "Actual365", "ToEven");
 }

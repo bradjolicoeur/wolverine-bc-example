@@ -9,16 +9,13 @@ namespace CoreBanking.Tests;
 
 public sealed class FinanceInvariantTests
 {
-    private const string Issuer = "http://localhost:18080/realms/demobank";
-
     [Theory]
     [InlineData(100, -100, true)]
     [InlineData(100, -99, false)]
     public void JournalRequiresBalancedLines(decimal debit, decimal credit, bool balanced)
     {
         var journal = new GLJournalTransaction();
-        var posted = new GLJournalPosted(Guid.NewGuid(), "USD",
-            [new("synthetic-cash", debit), new("deposit-liability", credit)], DateTimeOffset.UtcNow);
+        var posted = SyntheticTestData.JournalPosted("finance-balance", debit, credit);
 
         if (balanced)
         {
@@ -43,22 +40,15 @@ public sealed class FinanceInvariantTests
     [InlineData("authenticated_service_id")]
     public void FinanceValidatesEnvelopeAuditAndCanonicalTenant(string mutation)
     {
-        var businessDate = DateOnly.FromDateTime(DateTime.UtcNow);
-        var message = new AccountOpened(Guid.NewGuid(), "demobank", 100m, "USD", DateTimeOffset.UtcNow)
-        {
-            PartyId = Guid.NewGuid().ToString("D"),
-            BusinessDate = businessDate,
-            Terms = new AccountProductTermsSnapshotV1(Guid.NewGuid(), 1, businessDate,
-                "USD", 0.01m, [], "Actual365", "ToEven")
-        };
+        var message = SyntheticTestData.OpenedAccount("finance-envelope");
         var envelope = new Envelope(message)
         {
-            TenantId = "demobank",
+            TenantId = SyntheticTestData.DemoBankTenant,
             UserName = "teller1",
             Source = "CoreBanking.Accounts.Api"
         };
-        envelope.Headers["tenant_id"] = "demobank";
-        envelope.Headers["issuer"] = Issuer;
+        envelope.Headers["tenant_id"] = SyntheticTestData.DemoBankTenant;
+        envelope.Headers["issuer"] = SyntheticTestData.DemoIssuer;
         envelope.Headers["actor"] = "teller1";
         envelope.Headers["actor_id"] = "synthetic-subject";
         envelope.Headers["actor_kind"] = "human";
@@ -67,7 +57,7 @@ public sealed class FinanceInvariantTests
 
         if (mutation == "valid")
         {
-            AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(Issuer));
+            AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer));
             return;
         }
 
@@ -77,6 +67,6 @@ public sealed class FinanceInvariantTests
             envelope.Headers[mutation] = mutation == "actor_id" ? "" : "untrusted";
 
         Assert.Throws<InvalidOperationException>(() =>
-            AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(Issuer)));
+            AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer)));
     }
 }

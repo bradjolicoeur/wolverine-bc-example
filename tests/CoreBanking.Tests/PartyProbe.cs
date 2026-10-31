@@ -12,7 +12,7 @@ namespace CoreBanking.Tests;
 internal sealed class PartyProbe(AspireFixture fixture) : IAsyncDisposable
 {
     private HttpClient? _management;
-    private readonly string _queue = $"test-e2-party-{Guid.NewGuid():N}";
+    private readonly string _queue = SyntheticTestData.NewUniqueResourceName("e2-party");
     private string QueueUrl => $"/api/queues/%2F/{_queue}";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -49,8 +49,8 @@ internal sealed class PartyProbe(AspireFixture fixture) : IAsyncDisposable
             new
             {
                 partyId,
-                syntheticName = approve ? "SYNTHETIC APPROVE tester" : "SYNTHETIC REJECT tester",
-                syntheticDocument = $"DEMO-{(approve ? "APPROVE" : "REJECT")}-{partyId:N}"
+                syntheticName = SyntheticTestData.PartyName(partyId, approve),
+                syntheticDocument = SyntheticTestData.PartyDocument(partyId, approve)
             });
         if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.Conflict))
         {
