@@ -73,6 +73,18 @@ Authorization: Bearer {{tellerToken}}
 GET {{accountsBase}}/api/accounts/{{eurAccountId}}/transactions
 Authorization: Bearer {{tellerToken}}
 
+### 4c. Optional stable-key replay after confirming the first run completed.
+# Send the identical month-end date once. Require 202 with the same periodId
+# and runKey; verify handled inbox envelopes and unchanged event/receipt counts.
+# @name replayMonthEnd
+POST {{accrualsBase}}/api/dev/tenants/{{tenant}}/accruals/month-end
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+
+{
+  "businessDate": "{{businessDate}}"
+}
+
 ### 5. Bounded gate: wait for a fresh, balanced Finance trial balance.
 # Require isCurrent=true and projectionPosition >= projectionTargetPosition.
 # Sum balances by currency; each currency must balance to zero.

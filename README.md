@@ -414,7 +414,11 @@ The demo business calendar is every calendar day in `America/New_York`, with a
 calendar month's final day starts capitalization). There is no holiday
 adjustment. Durable recurring schedules are configured by the Accruals service;
 the daily operations endpoint below is available for a synthetic run. Month-end
-capitalization is schedule-driven and has no manual HTTP trigger.
+capitalization normally runs on schedule. In Development only, Accruals also
+maps the operations-authorized explicit-date
+`POST /api/dev/tenants/{tenantId}/accruals/month-end` used by the local
+synthetic walkthrough; this route is absent outside Development and is not a
+general-purpose production trigger.
 
 Using an `ops` token in `OPS_TOKEN` for the named bank, trigger an explicit
 business date at or after the account's opening date:

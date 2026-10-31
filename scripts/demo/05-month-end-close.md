@@ -12,8 +12,8 @@ Finance close; each **202 Accepted** response confirms queueing only.
   [README readiness guidance](../../README.md#prerequisites-and-run). The
   capitalization trigger exists only in the Accruals `Development` environment.
   Do not start a competing AppHost, reset shared resources, restart services,
-  or purge queues. This walkthrough has not been run manually or from a clean
-  AppHost start.
+  or purge queues. The direct-runtime validation and cleanup evidence is in the
+  [E10 month-end report](../../docs/validation/e10-month-end-walkthrough.md).
 - Set short-lived `demobank` ops, teller, and auditor tokens privately as
   `DEMO_DEMOBANK_OPS_TOKEN`, `DEMO_DEMOBANK_TELLER_TOKEN`, and
   `DEMO_DEMOBANK_AUDITOR_TOKEN`. Obtain tokens only through a private,
@@ -71,11 +71,17 @@ Finance close; each **202 Accepted** response confirms queueing only.
    not imply an account was capitalized. Step 4 is an optional, bounded account
    projection check. There is no public receipt-status endpoint, so use the
    read-only E8 inspection surface to verify receipts before attempting close.
-4. **Fresh trial balance before close.** Step 5 is an auditor read. Require
+4. **Stable-key replay.** After verifying the first run's receipts and
+   capitalization events, send the identical month-end request once. Require
+   **202** with the same `periodId` and `runKey`; verify the new durable
+   `RunPeriodCapitalization` and `DispatchCapitalizationBatch` inbox records are
+   `Handled`, while batch/account/journal event counts and the three receipts
+   remain unchanged. Do not use a changed date to simulate replay.
+5. **Fresh trial balance before close.** Step 5 is an auditor read. Require
    `isCurrent:true`, `projectionPosition >= projectionTargetPosition`, and
    balances summing to zero within each currency. Do not compare the projection
    position to `eventStorePosition`; unrelated Finance events may advance it.
-5. **Queue close and verify completion.** Send step 6 only after all daily and
+6. **Queue close and verify completion.** Send step 6 only after all daily and
    capitalization receipt gates and the fresh balanced projection have passed.
    The request closes the one-day period ending on `businessDate`; expect **202**
    with the same `periodId` and `status:"queued"`. A 404 from step 7 may precede
@@ -83,12 +89,6 @@ Finance close; each **202 Accepted** response confirms queueing only.
    `periodStart`, `periodEnd`, `eventWatermark`, and `trialBalanceWatermark`;
    require the period dates to match and the trial-balance watermark to be at
    least the event watermark. Recheck the trial balance with step 8.
-6. **Replay.** Re-send the exact month-end request only after checking the
-   existing run. Its deterministic date-derived identity makes the replay
-   idempotent: the integration test verifies unchanged capitalization event
-   counts, account event counts, Finance journal counts, and the three shared-ID
-   completion receipts. A new date is a different business run; do not alter
-   the date while reusing an existing run key.
 
 Use a bounded manual gate of at most **10 reads or 60 elapsed seconds,
 whichever comes first**. Stop on unexpected **400/401/403/409**, **5xx**, a
@@ -98,6 +98,12 @@ projection progress through the latest GL journal, and a balanced trial
 balance; it can reject an early or incomplete close asynchronously.
 
 ## Verification boundary
+
+The manual walkthrough was directly run against a validation-owned AppHost.
+See the [E10 month-end report](../../docs/validation/e10-month-end-walkthrough.md)
+for the synthetic setup, direct HTTP responses, persisted events/receipts,
+projection and replay evidence, close watermarks, and cleanup. This is not a
+test-proxy or browser/UI validation.
 
 The verified Aspire integration test
 [`MonthEndCapitalizationTests`](../../tests/CoreBanking.Tests/MonthEndCapitalizationTests.cs)
@@ -115,7 +121,8 @@ The verified command was:
 dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --filter 'FullyQualifiedName~MonthEndCapitalizationTests|FullyQualifiedName~FinancePeriodStatementTests'
 ```
 
-Result: **3 passed, 0 failed, 0 skipped** in 31 seconds. This is integration
-test evidence, not a manual browser/script run, clean AppHost reset, or UI
-validation. Clean-start validation and the remaining walkthrough checks stay
-open in the [implementation plan](../../docs/plans/05-core-banking-implementation-plan.md#e10-s2-deterministic-walkthrough-scripts).
+Result: **3 passed, 0 failed, 0 skipped** in 31 seconds. This integration-test
+evidence is separate from the direct runtime report. Neither evidence covers
+CritterWatch navigation, browser authorization-code/PKCE login, in-flight
+service-restart recovery, or raw Marten authorization-header inspection; those
+remain explicit limits in the [implementation plan](../../docs/plans/05-core-banking-implementation-plan.md#e10-s2-deterministic-walkthrough-scripts).
