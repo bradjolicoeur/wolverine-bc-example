@@ -209,7 +209,16 @@ For a response-gated Party → Products → Accounts sequence with separate tell
 and ops tokens, bounded polling, replay keys and expected journal/balance
 results, use the [first-account walkthrough](scripts/demo/01-open-account.md)
 and its [safe `.http` requests](scripts/demo/01-open-account.http).
-This E10-S2 slice is statically checked, not yet live-executed.
+All five E10-S2 HTTP walkthroughs have since been executed directly against
+validation-owned AppHost runs. Their scoped evidence is in the
+[first-account](docs/validation/e10-first-account-walkthrough.md),
+[EOD](docs/validation/e10-end-of-day-walkthrough.md),
+[as-of and recovery](docs/validation/e10-as-of-and-recovery-walkthrough.md),
+[authorization](docs/validation/e10-authorization-walkthrough.md), and
+[month-end](docs/validation/e10-month-end-walkthrough.md) reports. The
+[CritterWatch navigation report](docs/validation/e10-critterwatch-navigation.md)
+records a separate live UI inspection. These validations do not close every
+E10-S2 acceptance gate; each report states its own limits.
 
 Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
 only names beginning `SYNTHETIC ` and documents beginning `DEMO-`; do not send real
@@ -504,6 +513,11 @@ watermarks are separate observations. Rabbit-native dead-lettering is
 disabled; durable Wolverine errors live in PostgreSQL. The one-shot retry
 should end with completed events and no error-queue replay requirement. Do not
 use or claim CritterWatch's license-gated replay actions for this walkthrough.
+For verified service, durability, tenant-database, routing, event-store,
+projection and read-only dead-letter navigation, see the
+[CritterWatch navigation report](docs/validation/e10-critterwatch-navigation.md).
+Its clean-session stream/projection empty states are not evidence about the
+separate walkthrough runs.
 
 | Method and route | Authorization | Purpose / response |
 | --- | --- | --- |
