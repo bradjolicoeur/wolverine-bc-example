@@ -100,6 +100,16 @@ Steps 6–10 use the already-existing Accruals control:
    `projectionPosition` with `projectionTargetPosition`, not
    `eventStorePosition`.
 
+After those completion gates pass, steps 14–17 deliberately submit the same
+completed daily run key once more. This is a stable-key idempotency check, not a
+retry for an uncertain client request: keep the exact business date, timezone,
+run key, and calculation version. Require the same `202` acknowledgement, then
+re-read the account transaction, journal, and trial balance. The account must
+still expose one matching transaction with the same `sourceEventId`; the
+Finance journal must remain balanced and the trial balance current. A `202`
+alone does not prove the replay finished, so use the read-only event/inbox
+inspection below to compare event counts and confirm handled durable messages.
+
 For a new account accrual, the recovery date must be eligible for its immutable
 product terms and its product batch key must not already have completed. The
 daily route has no batch-status GET. Use the read-only synthetic-data event
@@ -132,7 +142,11 @@ cannot be used for this walkthrough. The daily-run endpoint acknowledges
 enqueueing only; there is no public HTTP batch-status, event-history, or queue
 replay route. E8 documents the verified test behavior and the available
 read-only inspection surfaces, including limits on live consumer visibility.
-This walkthrough has been checked statically against routes, request records,
-authorization policies, response shapes, retry policy, and the E8 validation
-notes. It has not been executed against the shared AppHost; no runtime
-validation is claimed.
+The daily command's incoming-envelope `attempts` field is not a reliable public
+retry counter for this local workflow; use the one-shot fault state plus the
+resulting batch/account/Finance evidence to establish recovery, and do not
+claim a numeric retry-attempt count unless a separate supported counter is
+available.
+
+The full direct-runtime results and remaining limits are recorded in
+[`e10-as-of-and-recovery-walkthrough`](../../docs/validation/e10-as-of-and-recovery-walkthrough.md).
