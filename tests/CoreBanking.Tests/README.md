@@ -81,6 +81,49 @@ changes. It requires no AppHost, fixed ports, credentials, database, broker,
 identity provider, or fixed waits. See
 [E9 validation](../../docs/validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
 
+`AccountProductionHttpTests` supplements that fast slice with a shared
+`AlbaHost.For<AccountsProgram>` executing the **production Accounts Program** in
+process. It belongs to the serialized Aspire collection, not the fast selector.
+The existing fixture supplies its disposable PostgreSQL resources and Keycloak
+realms. A unique fixture-owned schema isolates Marten events, projections and
+Wolverine durable storage in the Accounts master and both tenant databases.
+The in-process host disables external Wolverine transports and runs in solo
+mode, so only the external Aspire Accounts process consumes production Rabbit
+queues. No broker delivery or clustered durability coverage is claimed.
+
+Production realm readiness, authentication, authorization, resource setup and
+all Wolverine.HTTP endpoint discovery remain enabled. The test-host assembly
+override points discovery at Accounts instead of the test runner; no routes
+are replaced or filtered. Accounts already exposes a public partial `Program`;
+the project-reference alias distinguishes it from other referenced entry points.
+Development mode is the existing local-HTTP issuer configuration, not an auth
+bypass. Real Keycloak-issued tokens pass the production JWT validators.
+
+Setup appends synthetic domain `AccountOpened` facts through the host's real
+tenant-scoped Marten sessions; it does **not** call account opening or synthesize
+HTTP responses. Both banks deliberately share one account ID with different
+amounts, currencies, product terms and owner parties. Assertions cover successful
+scoped/unscoped reads for all five roles, complete response fields and validated
+canonical tenants; persisted unknown-account `404`; anonymous and tampered
+signature `401`; service-without-read-role and foreign/unknown-tenant `403`;
+customer ownership hiding and staff access; and cross-database non-disclosure.
+Both production write routes additionally enforce anonymous `401`, customer
+`403` and teller validation `400`, without adding events. Successful writes and
+other contexts' HTTP surfaces are not covered by this Alba fixture.
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccountProductionHttpTests|FullyQualifiedName~AccountAuthorizationHttpTests|FullyQualifiedName~PlatformSmokeTests' --verbosity quiet
+```
+
+The host is disposed before its three owned schemas are dropped and their
+absence checked; the shared Aspire fixture then disposes its resources.
+Connection strings and bearer tokens stay in memory, application log providers
+are disabled for this in-process host, and assertions do not dump response
+bodies or authorization headers. See the
+[production-host evidence](../../docs/validation/e9-domain-tests.md#production-accounts-alba-and-persistence--2026-10-31).
+CI's unfiltered infrastructure stage already includes this class; do not add it
+to the infrastructure-free selector.
+
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
 ## Continuous integration (E9-S2)

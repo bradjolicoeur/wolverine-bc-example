@@ -1,4 +1,4 @@
-# E9-S1 — Domain tests and isolated Accounts HTTP authorization
+# E9-S1 — Domain tests and Accounts HTTP validation
 
 ## Scope and existing coverage
 
@@ -8,7 +8,10 @@ project, not a new test project or a new infrastructure fixture.
 Finance envelope provenance. `FinanceJournalRecoveryTests` and
 `GeneralLedgerTests` exercise persistence/projections and posting flows through
 Aspire. Existing identity and account HTTP tests also use Aspire/HTTP clients;
-they are not Alba scenarios.
+they are not Alba scenarios. The later
+[production Accounts Alba follow-up](#production-accounts-alba-and-persistence--2026-10-31)
+adds an in-process production host over the same fixture-owned infrastructure;
+it is not part of the fast domain selector.
 
 `GLJournalInvariantTests` adds 18 deterministic cases against the production
 `GLJournalTransaction.Apply` and `ValidateForPosting` entry points:
@@ -633,3 +636,122 @@ durability and Finance invariant selector passed **21/21**, with 0 skipped.
 `git diff --check` passed. Before and after the owned Aspire run, Podman had no
 containers, the fixed Aspire ports were free, and no DCP/AppHost process was
 running; the fixture disposed its owned application.
+
+## Production Accounts Alba and persistence — 2026-10-31
+
+`AccountProductionHttpTests` adds **24** infrastructure-backed regressions in
+the existing test project. Its shared class fixture calls
+`AlbaHost.For<AccountsProgram>` against the actual Accounts entry point, rather
+than constructing a replacement web application or restricting route discovery.
+Accounts already has a public partial `Program`; the test project adds an
+`AccountsApi` project-reference alias to distinguish that type from other
+referenced entry points. No production source or dependency versions changed.
+
+### Topology and isolation
+
+The existing serialized `AspireFixture` starts its disposable local PostgreSQL,
+RabbitMQ, Keycloak, CritterWatch shell and external service processes. The
+in-process Accounts host gets the fixture's Accounts master/tenant connections
+and provisioned service connection through a host-local Alba configuration
+override. All connection strings and tokens stay in memory.
+
+The test configures a unique `e9_http_<random-id>` schema for Marten and
+Wolverine message storage in `accounts-master`, `accounts-demobank` and
+`accounts-harborcu`. Production startup applies those resources and starts the
+Accounts async projection daemon. The test checks the schema and durable inbox
+table in all three databases. It does not reset, drop or seed the external
+services' `public` schemas.
+
+`DisableAllExternalWolverineTransports()` prevents the in-process host from
+competing with Aspire's Accounts process for any production Rabbit consumer;
+`RunWolverineInSoloMode()` avoids clustered node coordination on that host.
+Production Rabbit configuration is still executed, but broker connections,
+delivery, consumer authentication, outbox delivery and clustered durability are
+**not** validated by this Alba slice. Existing broker tests remain separate.
+
+The application uses its existing Development configuration for the
+disposable HTTP issuer. The test does not replace any authentication scheme,
+token validator, authorization policy, realm readiness service, session,
+endpoint or response. It leaves issuer/audience/signature/lifetime validation
+enabled and obtains actual fixture JWTs through `IdentityProbe`/`DemoIdentity`.
+`BankRealmReadiness` really reaches both discovery documents during startup.
+
+The process entry assembly is the test runner. Explicitly setting Wolverine's
+supported `ApplicationAssembly` property to the Accounts assembly is therefore
+necessary for production endpoint discovery. An initial runtime probe exposed
+missing Accounts routes without that override; the corrected fixture discovers
+the complete Accounts assembly and passes the production route/startup checks.
+No selective route-copy or fake read response remains in the new suite.
+
+### Persisted setup and assertions
+
+Fixture setup appends the actual domain `CoreBanking.Accounts.Api.AccountOpened`
+event through tenant-specific `Host.DocumentStore().LightweightSession(...)`
+sessions and commits it to PostgreSQL. It does not perform the successful
+account-opening HTTP/product/party workflow or publish an integration fact.
+Fixed synthetic timestamps, business dates, account/product identities and
+amounts come from the shared helper; customer party IDs come from the signed
+disposable realm fixture tokens.
+
+Both bank databases deliberately contain the same account ID with different
+amounts, currencies, terms and owner parties. A second account belongs to a
+different party; another account exists only in DemoBank. Tests verify:
+
+- Full production startup, live realm readiness registration, real Marten and
+  Wolverine schema setup, both production write/read route registrations,
+  anonymous health `200` and protected ping `401`.
+- Both scoped and unscoped account reads return `200` for all five allowed roles
+  in both realms. Assertions check account ID, amount, currency, status, business
+  date, every product-term field, and the validated canonical tenant claim.
+  Independent Marten sessions verify the committed source event and aggregate.
+- Unknown IDs return genuine persisted `404` and have no stream. HarborCU
+  cannot read the DemoBank-only account through either route.
+- Anonymous requests and tokens with a tampered signature return `401`;
+  anonymous challenges carry `WWW-Authenticate: Bearer`. An unknown route
+  remains `404`, not an authorization challenge.
+- Valid service tokens lacking an account-read role return `403`; foreign-bank
+  and unprovisioned tenant paths return `403` in both directions.
+- Customer tokens get `404` for another party's account while teller tokens
+  read it successfully, on both routes. The positive role matrix separately
+  proves each customer can read its own account.
+- Both production write paths return anonymous `401`, customer `403`, and
+  teller `400` with the expected opening-amount validation error. The tenant's
+  event count remains exactly its seeded count.
+
+### Verified result and cleanup
+
+Actual evidence date: **2026-10-31**. Final affected-selector run:
+
+```sh
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity quiet
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~AccountProductionHttpTests|FullyQualifiedName~AccountAuthorizationHttpTests|FullyQualifiedName~PlatformSmokeTests' \
+  --verbosity normal
+git diff --check
+```
+
+Build: **0 errors**, with the existing **16 NU1507** multiple-source warnings.
+Tests: **45/45 passed**, **0 skipped**, about **38 seconds** total: 24 new
+production-host cases, 16 preserved synthetic authorization cases and 5
+platform smoke cases. The preceding production/synthetic combined selector also
+passed **38/38** before the two write-validation cases were added.
+
+The class fixture disposes Alba/Marten before dropping only its three owned
+schemas and querying their absence. Aspire then disposes its application.
+Before/after the run, the fixed `18080–18087` and `15888` listeners were absent;
+Podman listed no containers or volumes. No shared resource reset or manual
+process kill was used. Final process inventory found six orphaned Finance
+processes (PIDs `50153`, `51499`, `51994`, `52928`, `53347`, `53811`) started
+between 15:04 and 15:15, before this task began at 16:45. They use other local
+ports and were left untouched because this fixture does not own them. No
+newly started service or DCP/AppHost process remained from these runs.
+Host-local logging is disabled and HTTP assertions
+avoid bearer-header/response-payload dumps. Whitespace checks passed.
+
+This completes the **bounded Accounts** broader-Alba task, not all E9-S1
+acceptance: other contexts' Alba HTTP coverage and persistence-bound command
+guards are not established here. CI's existing unfiltered infrastructure stage
+already selects this class; the fast selector is intentionally unchanged.
+The next verification is the coordinator's final integrated regression across
+the full existing suite.
