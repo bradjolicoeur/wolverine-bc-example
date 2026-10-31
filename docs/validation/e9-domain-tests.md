@@ -115,6 +115,49 @@ above; the statement test is not a parameterized as-of statement API or
 historical recorded-time statement query. The broad fast-unit-test requirement
 remains open. E9-S2 and the E8 restart-recovery blocker are unchanged.
 
+## Authorization-code login regression — 2026-10-31
+
+`BrowserFacingLoginTests.PublicAuthorizationCodeLoginValidatesCallbackAndApiToken`
+now executes a real authorization-code login against the Aspire-hosted Keycloak
+fixture for both `demobank` and `harborcu`:
+
+- It reads each realm's live discovery document and requires its issuer,
+  authorization endpoint, and token endpoint to use the exact browser-facing
+  `http://localhost:18080` origin; container-internal hostnames cannot silently
+  replace that public authority.
+- A test-owned localhost callback listener on port `18084` receives the actual
+  authorization response. The test checks the exact callback path, issuer and
+  state, exchanges the single-use code using the original S256 PKCE verifier,
+  and checks the ID-token nonce and both tokens' expected issuer/audience.
+- It sends the access token to the production Accounts `/ping` endpoint, which
+  validates the signature, issuer, audience and lifetime; the response must
+  identify the same bank realm.
+- Credentials, callback codes, verifiers and token contents remain in memory
+  and are not printed or persisted. Test failures report only redacted status
+  and route diagnostics.
+
+This is an automated, headless protocol-level test of the browser-facing
+Keycloak flow, not visual browser automation and not a test of a banking UI.
+The test-owned cookie jar mirrors the browser's Secure-cookie exception for
+loopback HTTP only at the fixed local Keycloak origin; no production security
+setting is relaxed.
+The APIs run as Aspire project processes; containerized API backchannel
+configuration is not claimed. The existing E11 record separately documents
+Keycloak's internal-host discovery check.
+
+Build and live targeted run:
+
+```sh
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity quiet
+ASPIRE_CONTAINER_RUNTIME=podman dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore --filter 'FullyQualifiedName~BrowserFacingLoginTests' --verbosity minimal
+```
+
+Result: **2 passed, 0 failed, 0 skipped** (one successful code-flow login per
+realm). Build completed with zero errors and the existing NU1507 package-source
+warnings. Aspire disposed its owned resources; the fixed application/callback
+ports were free and no Podman containers remained after the run. `git diff
+--check` passed.
+
 ## Alba HTTP validation — 2026-10-29
 
 ### Authenticated follow-up — 2026-10-31
