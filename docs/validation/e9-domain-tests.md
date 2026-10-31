@@ -322,3 +322,59 @@ not broker authentication, durable inbox/outbox, retry or error replay.
 No AppHost, container, database, broker, Keycloak or browser was started,
 stopped or contacted for this assessment. Only this record and the open plan
 item were edited; `git diff --check` passed.
+
+## E9-S2 tracked-session follow-up — 2026-10-31
+
+The earlier feasibility assessment was limited to source inspection under a
+no-external-resources constraint. With an owned Aspire test run permitted, two
+tracked-session tests now cover the requested Accounts-to-Finance handler path
+and duplicate source-event handling:
+
+- `FinanceJournalRecoveryTests.AccountOpenedIsTrackedThroughTheFinanceHandlerAndPersisted`
+  sends a valid `AccountOpened` through Wolverine's tracked session, asserts the
+  sent, received and successful message records, then reads the committed
+  Finance stream through a separate Marten session and checks its source ID and
+  balanced journal lines.
+- `FinanceJournalRecoveryTests.DuplicateSourceEventWithDistinctTrackedDeliveriesPersistsOneFinanceJournal`
+  sends the same source event twice through separate tracked sessions, asserts
+  both sent/received/succeeded records and distinct received envelope IDs, then
+  verifies the original persisted event is unchanged and the stream still has
+  exactly one event.
+
+The test-owned host discovers the production `AccountOpenedHandler`, uses its
+production validation and `MartenConfiguration`, enables Wolverine balanced
+durability and durable local queues, and applies the normal Marten/Wolverine
+transaction middleware. Aspire supplies the real Finance tenant databases;
+each run uses its own Marten and Wolverine schemas. The local test host does not
+connect to RabbitMQ, so it cannot collide with the Aspire Finance service's
+broker queues. Instead, it supplies the explicitly synthetic, trusted
+post-ingress tenant, issuer, publisher, service identity and actor metadata.
+The production tenant/publisher/actor/source checks remain enabled, but this
+does not validate RabbitMQ `UserId` authentication or the production
+`BankTenantEnvelopeMapper`. The production Finance `Program` is not hosted
+in-process by these two tests. Existing `BrokerDurabilityTests` remain the
+separate evidence for actual RabbitMQ delivery, retry and error-queue replay.
+
+Validation — **2026-10-31**:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore \
+  --filter 'FullyQualifiedName~AccountOpenedIsTrackedThroughTheFinanceHandlerAndPersisted|FullyQualifiedName~DuplicateSourceEventWithDistinctTrackedDeliveriesPersistsOneFinanceJournal|FullyQualifiedName~BrokerDurabilityTests.DuplicateSourceEventWithDifferentEnvelopeIdsPostsExactlyOneFinanceJournal|FullyQualifiedName~FinanceInvariantTests' \
+  --verbosity quiet
+```
+
+Result: **13 passed, 0 failed, 0 skipped** (two new tracked-session cases,
+the existing RabbitMQ duplicate-delivery case, and ten Finance invariant
+cases). The test build completed; the existing NU1507 multiple-package-source
+warnings remain. A separate `FullyQualifiedName~FinanceJournalRecoveryTests`
+run passed **6/6**, including the other existing recovery scenarios. Before
+and after the owned run, Podman had no containers and
+the fixed Aspire ports were free. Six pre-existing Finance service processes
+on unrelated ephemeral ports remained unchanged; no DCP/AppHost process was
+running. The Aspire fixture disposed its owned application.
+
+This closes the narrow tracked `AccountOpened` flow and duplicate-source-event
+subtask. It does not add tracked-session coverage for retry/error-queue replay,
+nor claim end-to-end tracking across separate Accounts and Finance processes;
+those broader E9-S2 assertions remain distinct from the existing broker
+durability tests.

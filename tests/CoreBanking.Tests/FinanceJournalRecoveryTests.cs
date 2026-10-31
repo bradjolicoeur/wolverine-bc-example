@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CoreBanking.Accounts.Contracts;
 using CoreBanking.Finance.Service;
 using CoreBanking.Finance.Service.Persistence;
 using CoreBanking.ServiceDefaults;
@@ -13,6 +14,7 @@ using Npgsql;
 using Wolverine;
 using Wolverine.Marten;
 using Wolverine.Persistence.Durability;
+using Wolverine.Tracking;
 using Xunit;
 
 namespace CoreBanking.Tests;
@@ -167,6 +169,34 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
         public IDocumentStore Store => _store;
         public ValueTask<IProjectionDaemon> DaemonAsync(string tenant) =>
             _host.Services.GetRequiredService<IProjectionCoordinator>().DaemonForDatabase(tenant);
+
+        public Task<ITrackedSession> SendAccountOpenedAsync(AccountOpened message, string correlationId)
+        {
+            var bank = BankTenantRegistry.DevelopmentBanks.Single(tenant => tenant.TenantId == message.TenantId);
+            var options = new DeliveryOptions
+            {
+                TenantId = message.TenantId,
+                CorrelationId = correlationId
+            }
+                .WithHeader("tenant_id", message.TenantId)
+                .WithHeader("issuer", bank.Issuer)
+                .WithHeader("actor", "teller1")
+                .WithHeader("actor_id", "synthetic-subject")
+                .WithHeader("actor_kind", "human")
+                .WithHeader("authenticated_service_id", "accounts-service")
+                .WithHeader("publisher", "CoreBanking.Accounts.Api")
+                .WithHeader("source_event_id", message.AccountId.ToString("D"));
+
+            return _host.TrackActivity()
+                .Timeout(TimeSpan.FromSeconds(30))
+                .ExecuteAndWaitAsync(context =>
+                {
+                    context.UserName = "teller1";
+                    context.CorrelationId = correlationId;
+                    return context.SendAsync(message, options);
+                });
+        }
+
         private FinanceTestHarness(
             IHost host, string schema, IReadOnlyDictionary<string, string> connectionStrings)
         {
@@ -176,7 +206,8 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
             _connectionStrings = connectionStrings;
         }
 
-        public static async Task<FinanceTestHarness> StartAsync(AspireFixture fixture)
+        public static async Task<FinanceTestHarness> StartAsync(
+            AspireFixture fixture, bool accountOpenedScenario = false)
         {
             var schema = $"e6_s1_{Guid.NewGuid():N}";
             var connectionStrings = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -214,9 +245,18 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
                 })
                 .UseWolverine(options =>
                 {
-                    options.ServiceName = "CoreBanking.Finance.Service";
+                    options.ServiceName = accountOpenedScenario
+                        ? "CoreBanking.Accounts.Api"
+                        : "CoreBanking.Finance.Service";
                     options.Durability.Mode = DurabilityMode.Balanced;
                     options.Policies.AutoApplyTransactions();
+                    if (accountOpenedScenario)
+                    {
+                        // Simulate Accounts after trusted ingress; the Finance handler and store remain production code.
+                        options.EnableRelayOfUserName = true;
+                        options.Policies.UseDurableLocalQueues();
+                        options.Discovery.IncludeType(typeof(AccountOpenedHandler));
+                    }
                     options.Discovery.IncludeType<JournalPostingProbeHandler>();
                     options.Discovery.IncludeType(typeof(IssueStatementHandler));
                     options.Discovery.IncludeType(typeof(ReissueStatementHandler));
