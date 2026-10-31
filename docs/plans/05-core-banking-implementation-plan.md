@@ -492,7 +492,8 @@ Acceptance criteria:
 - No test requires real KYC, bank, payment or CritterWatch commercial service.
 
 Tasks:
-- [ ] Create test projects for Party, Products, Accounts, Accruals, Finance and shared contract tests.
+- [x] Keep context/domain tests in the existing `CoreBanking.Tests` project and shared contract tests in `CoreBanking.Contracts.Tests`; organize by test class and CI selector instead of creating per-context projects.
+- [ ] Add further infrastructure-free Accruals and Product decision tests where production pure-rule surfaces exist; the broad per-context fast-test requirement remains incomplete.
 - [ ] Add Alba tests for Wolverine.Http registration, status/error responses, authorization and tenant path handling; **⚠️ Verify** Alba package/test-host setup for pinned Wolverine.Http version.
   - [x] Pin Alba 8.5.3 and exercise real production Accounts read-route discovery and `AccountRead` metadata in an infrastructure-free host: anonymous `401` challenges on both routes, unknown-route `404`, all five allowed roles reaching the real endpoint/read path for an unknown account (`404`), unrelated-role `403`, and tenant-route mismatch `403` before querying. Synthetic test claims bypass JWT validation; no successful persisted account response or full production startup is claimed. [Targeted validation](../validation/e9-domain-tests.md#authenticated-follow-up--2026-10-31).
 - [x] Exercise JWT validation and endpoint authorization for both banks using valid tokens and invalid expired, wrong-audience, unknown-issuer and mismatched-tenant tokens, plus cross-bank requests; never use production signing keys. `IdentityTokenTests` uses Keycloak-issued tokens for wrong-audience/expiry and tenant-claim cases, an ephemeral locally generated RSA key for the untrusted issuer, and valid teller tokens for cross-bank denials; `AccessPolicyTests` covers all five roles in both realms. These are Aspire integration tests, not deterministic offline JWT fixtures. See [E11 identity validation](../validation/e11-identity.md#final-e11-validation-2026-10-20) for the recorded live run.
@@ -503,6 +504,7 @@ Tasks:
   - [x] Account recorded-time replay distinguishes persisted event time from backdated business date; Finance projection lag/recovery and rebuild are exercised against both tenant databases. [E4](../validation/e4-accounts.md#evidence) · [E6](../validation/e6-finance-recovery.md#e6-s2-captured-statement-snapshots-and-independent-lag).
   - [x] Add fast Finance aggregate tests for supported currencies, multi-line journal balance, sub-cent rejection, invalid line/identity/timestamp guards, rejection without state mutation, and legacy source-identity replay compatibility. [Targeted validation](../validation/e9-domain-tests.md).
   - [x] Add direct ProductTerms fee-rule tests for the inclusive 100-rule/64-character boundaries and rejection of excess rules, overlong codes, sub-cent amounts, and null rule collections. [Targeted validation](../validation/e9-domain-tests.md#product-terms-validation--2026-10-29).
+  - [x] Add fast Party synthetic-KYC approval/rejection state tests and DepositAccount balance/hold/lifecycle/rejected-capitalization tests in the existing CoreBanking.Tests project. [Party and Accounts validation](../validation/e9-domain-tests.md#fast-party-and-accounts-domain-tests--2026-10-31).
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
   - [x] Injected-clock behavior and occurrence-derived business dates have deterministic focused coverage. [E5](../validation/e5-late-corrections.md#evidence).
   - [x] Existing tenant-scoped suites use fixture-provisioned banks and synthetic party, product, account and journal inputs; recorded runs are linked in the [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
@@ -513,7 +515,10 @@ Tasks:
 E9-S1 remains partial. The domain behavior named above is already covered by
 successful existing E2–E6 Aspire runs plus the focused E9 Finance/ProductTerms
 tests; this evidence does not make the broad fast-unit-test requirement
-complete. The isolated Alba host verifies anonymous denial, synthetic
+complete. Fast/direct Party and DepositAccount aggregate tests now supplement
+Finance and ProductTerms; they do not exercise persistence-backed Party
+onboarding or Accounts command preconditions. The isolated Alba host verifies
+anonymous denial, synthetic
 role-based allow/deny decisions, tenant-route mismatch denial, and the actual
 Accounts aggregate-read path for an unknown account. It does not validate JWT
 signatures, successful persisted reads, or full production startup. Existing
@@ -523,9 +528,9 @@ runs recorded under E11. The headless protocol-level authorization-code login
 regression for both realms is now covered; a visual browser/UI test is not
 claimed. The shared fixture/data-builder and credential-safety contract is recorded in
 the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31);
-broader infrastructure-free per-context domain tests remain open. Timestamp
-replay and Finance projection lag/rebuild are substantiated by E4/E6 evidence,
-not open.
+broader infrastructure-free Accruals and Products domain tests remain open.
+Timestamp replay and Finance projection lag/rebuild are substantiated by E4/E6
+evidence, not open.
 E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is
 recorded in the linked validation evidence. E8 restart recovery remains open.
 

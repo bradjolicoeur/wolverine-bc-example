@@ -26,6 +26,14 @@ must instead be reused explicitly. `DemoIdentity` accepts only the
 Imported fixture credentials are used in memory for local test authentication;
 tests do not read `.env` files or require production credentials.
 
+`PartyDomainInvariantTests` directly exercises the synthetic KYC decision and
+the production Party event application that maps approval/rejection to
+eligibility state. `DepositAccountInvariantTests` applies fixed synthetic
+account facts to verify balances, held/available funds, lifecycle state, and
+that rejected interest capitalization does not mutate the aggregate. Both
+classes use the shared fixed date/time and purpose-scoped IDs; they require no
+AppHost, database, broker, KYC service, credentials, or wall-clock values.
+
 Run the infrastructure-free helper contract with:
 
 ```sh
@@ -68,7 +76,8 @@ then executes the following sequential stages:
 1. All `CoreBanking.Contracts.Tests` (no infrastructure).
 2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
    `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
-   `ProductTermsInvariantTests`, `SyntheticTestDataContractTests`,
+   `ProductTermsInvariantTests`, `PartyDomainInvariantTests`,
+   `DepositAccountInvariantTests`, `SyntheticTestDataContractTests`,
    `AccrualAndFinanceClockTests`,
    `AccrualScheduleTests`, `PartyRealmFixtureTests`,
    `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and

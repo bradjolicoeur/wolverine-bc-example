@@ -85,11 +85,66 @@ review.
 | Tenant-specific Finance projection lag, recovery and rebuild | `FinanceJournalRecoveryTests` and its `.Statements` partial cover per-tenant rebuilds and independently stopped/recovered trial-balance and statement projections; combined targeted run **8/8**, including both tenant-specific lag cases and rebuild/posting cases | [E6 lag/rebuild evidence](e6-finance-recovery.md#e6-s2-captured-statement-snapshots-and-independent-lag) |
 | Deterministic clock and synthetic tenant inputs | `AccrualAndFinanceClockTests` uses a fixed occurrence and manual `TimeProvider`; clock/calendar selector **14/14**. The E2–E6 records document fixture-provisioned tenants and synthetic Party, Product, Account, Accrual, and Finance inputs. | [E5 deterministic time](e5-late-corrections.md#evidence) · [E2](e2-party.md#final-acceptance-evidence-2026-10-20) · [E3](e3-products.md#validation-evidence) · [E4](e4-accounts.md#evidence) · [E6](e6-finance-recovery.md#evidence) |
 
+## Fast Party and Accounts domain tests — 2026-10-31
+
+Two new test classes add direct, infrastructure-free assertions in the existing
+`CoreBanking.Tests` project:
+
+- `PartyDomainInvariantTests` checks both synthetic KYC outcomes and their
+  production `Party.Apply(PartyScreened)` eligibility state (`Eligible` or
+  `Ineligible`), preserves the registered onboarding-case link, and confirms
+  the onboarding case applies its completion fact and non-synthetic input is
+  rejected before a decision is returned. This verifies only the local
+  synthetic fixture rule and aggregate event application, not real KYC or
+  persistence-backed onboarding idempotency.
+- `DepositAccountInvariantTests` applies deterministic opening, deposit,
+  withdrawal, hold and release facts and checks current, held and available
+  balances. It also checks freeze/unfreeze, dormant/reactivated and closed
+  states, and that the aggregate's supported rejection for capitalization
+  above accrued interest leaves balance, accrued interest and business date
+  unchanged.
+
+These are direct event/aggregate behavior tests using `SyntheticTestData` fixed
+dates, timestamps and purpose-scoped IDs. They require no Aspire host, database,
+broker, external KYC service, credentials or wall clock. The Accounts aggregate
+applies event facts; account-state/transaction/close preconditions live in the
+Marten-backed command handlers and are not represented as a fast aggregate
+guard. Existing E4 integration tests cover those API status decisions and close
+gates; this addition does not claim fast coverage for those handler decisions
+or stronger no-write assertions than those integration tests make.
+
+Validation — **2026-10-31 16:33 -04:00**:
+
+The combined Party/Accounts and existing fast invariant selector (Release
+configuration, build included) passed **39/39**, with 0 failed and 0 skipped:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~GLJournalInvariantTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~ProductTermsInvariantTests' \
+  --verbosity quiet
+```
+
+The complete local CI fast selector also passed **96/96**, with 0 failed and 0
+skipped. It uses the same class filter as the `Fast isolated unit and Alba tests`
+step in `core-banking-ci.yml`; no Aspire collection, AppHost or container was
+started:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~BankTenantRegistryTests|FullyQualifiedName~TenantProvisioningTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~GLJournalInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~SyntheticTestDataContractTests|FullyQualifiedName~AccrualAndFinanceClockTests|FullyQualifiedName~AccrualScheduleTests|FullyQualifiedName~PartyRealmFixtureTests|FullyQualifiedName~CritterWatchConfigurationTests|FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~AccountAuthorizationHttpTests' \
+  --verbosity quiet
+```
+
+The focused build emitted the existing NU1507 multiple-package-source warnings;
+there were no build errors. `git diff --check` and explicit trailing-whitespace
+checks of both newly added, untracked test files passed.
+
 This substantiates the listed behavior, not a claim that every rule has a fast,
 infrastructure-free unit test. The ProductTerms and Finance aggregate slices
-above are fast/direct; most cited domain scenarios run in the serialized
-Aspire fixture. A corpus-wide deterministic fixture/data-builder and
-credential-safety contract is not established by these records.
+above and the Party/DepositAccount slices above are fast/direct; most cited
+domain scenarios run in the serialized Aspire fixture. A corpus-wide
+deterministic fixture/data-builder and credential-safety contract is not
+established by these records.
 
 ## Not proved
 
