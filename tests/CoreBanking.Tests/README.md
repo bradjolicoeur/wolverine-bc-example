@@ -110,8 +110,9 @@ settings; three test stages; all 11 fast selectors matching the non-Aspire test
 class inventory; the unfiltered full suite including `PlatformSmokeTests`; and
 failure/report configuration. These are configuration checks, **not** workflow
 execution or fresh test-pass evidence. No AppHost or container was started or stopped.
-The E9-S2 tracked-session test remains open, E9-S1 remains partial, and the E8-S2
-restart-recovery acceptance gap is unchanged.
+E9-S2 tracked delivery, retry and error-queue replay coverage is now recorded in
+the [validation evidence](../../docs/validation/e9-domain-tests.md#e9-s2-tracked-retry-and-error-queue-replay--2026-10-31).
+E9-S1 remains partial, and the E8-S2 restart-recovery acceptance gap is unchanged.
 
 
 ## Verified E0 result (2026-10-19)

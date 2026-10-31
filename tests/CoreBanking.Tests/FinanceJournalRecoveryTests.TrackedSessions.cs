@@ -3,6 +3,7 @@ using CoreBanking.Accounts.Contracts;
 using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Wolverine;
+using Wolverine.Persistence.Durability;
 using Wolverine.Tracking;
 using Xunit;
 
@@ -19,9 +20,9 @@ public sealed partial class FinanceJournalRecoveryTests
 
         var tracked = await harness.SendAccountOpenedAsync(message, correlationId);
 
-        Assert.Equal(message, tracked.Sent.SingleMessage<AccountOpened>());
-        Assert.Equal(message, tracked.Received.SingleMessage<AccountOpened>());
-        Assert.Equal(message, tracked.MessageSucceeded.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, tracked.Sent.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, tracked.Received.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, tracked.MessageSucceeded.SingleMessage<AccountOpened>());
         var persisted = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
         Assert.Equal(message.AccountId, persisted.Data.SourceEventId);
         Assert.Equal(message.AccountId, persisted.Data.AccountId);
@@ -42,26 +43,104 @@ public sealed partial class FinanceJournalRecoveryTests
         var second = await harness.SendAccountOpenedAsync(message, secondCorrelationId);
         var afterDuplicate = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
 
-        Assert.Equal(message, first.Sent.SingleMessage<AccountOpened>());
-        Assert.Equal(message, first.Received.SingleMessage<AccountOpened>());
-        Assert.Equal(message, second.Sent.SingleMessage<AccountOpened>());
-        Assert.Equal(message, second.Received.SingleMessage<AccountOpened>());
-        Assert.Equal(message, first.MessageSucceeded.SingleMessage<AccountOpened>());
-        Assert.Equal(message, second.MessageSucceeded.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, first.Sent.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, first.Received.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, second.Sent.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, second.Received.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, first.MessageSucceeded.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, second.MessageSucceeded.SingleMessage<AccountOpened>());
         Assert.NotEqual(firstCorrelationId, secondCorrelationId);
         Assert.NotEqual(
             first.Received.SingleEnvelope<AccountOpened>().Id,
             second.Received.SingleEnvelope<AccountOpened>().Id);
         Assert.Equal(original.Id, afterDuplicate.Id);
-        Assert.Equal(JsonSerializer.Serialize(original.Data), JsonSerializer.Serialize(afterDuplicate.Data));
+        Assert.True(JsonSerializer.Serialize(original.Data) == JsonSerializer.Serialize(afterDuplicate.Data),
+            "The duplicate changed the persisted journal event.");
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+    }
+
+    [Fact]
+    public async Task TrackedDurableAccountOpenedRetriesTransientPersistenceFailureThenCommitsOnce()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountOpened();
+        await using var failure = new FinanceStorageFailure(
+            fixture, message.AccountId, failures: 2, schema: harness.Schema);
+        await failure.InstallAsync();
+
+        var tracked = await harness.SendAccountOpenedAsync(message, Guid.NewGuid().ToString("D"));
+        var sent = tracked.Sent.SingleEnvelope<AccountOpened>();
+        var received = tracked.Received.SingleEnvelope<AccountOpened>();
+
+        Assert.Equal(sent.Id, received.Id);
+        AssertAccountOpenedMatches(message, tracked.MessageSucceeded.SingleMessage<AccountOpened>());
+        Assert.Equal(3, await failure.AttemptsAsync());
+        await harness.WaitForHandledAsync(message.TenantId, received.Id);
+
+        var persisted = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+        Assert.Equal(message.AccountId, persisted.Data.SourceEventId);
+        Assert.Equal(2, persisted.Data.Lines.Length);
+        Assert.Equal(0m, persisted.Data.Lines.Sum(line => line.Amount));
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+    }
+
+    [Fact]
+    public async Task TrackedDurableAccountOpenedReplaysExhaustedErrorAfterRepairAndPersistsOnce()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountOpened();
+        var correlationId = Guid.NewGuid().ToString("D");
+        await using var failure = new FinanceStorageFailure(
+            fixture, message.AccountId, failures: int.MaxValue, schema: harness.Schema);
+        await failure.InstallAsync();
+
+        var failed = await harness.SendAccountOpenedAsync(message, correlationId, expectFailure: true);
+        var failedEnvelope = failed.MovedToErrorQueue.SingleEnvelope<AccountOpened>();
+        AssertAccountOpenedMatches(message, failed.MovedToErrorQueue.SingleMessage<AccountOpened>());
+        Assert.Equal(failed.Sent.SingleEnvelope<AccountOpened>().Id, failedEnvelope.Id);
+        Assert.Equal(4L, await failure.AttemptsAsync());
+        Assert.Empty(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+
+        var storedDeadLetter = Assert.IsType<DeadLetterEnvelope>(
+            await harness.DeadLetterForAsync(message.TenantId, failedEnvelope.Id));
+        Assert.Equal(failedEnvelope.Id, storedDeadLetter.Id);
+        AssertSameEnvelopeBody(failedEnvelope, storedDeadLetter.Envelope,
+            "The durable error queue changed the original serialized message body.");
+        AssertSameEnvelopeHeaders(failedEnvelope, storedDeadLetter.Envelope,
+            "The durable error queue changed the original message headers.");
+        Assert.True(correlationId == storedDeadLetter.Envelope.CorrelationId,
+            "The durable error queue changed the original correlation id.");
+        Assert.True(message.TenantId == storedDeadLetter.Envelope.TenantId,
+            "The durable error queue changed the original tenant id.");
+        Assert.True("teller1" == storedDeadLetter.Envelope.UserName,
+            "The durable error queue changed the original user name.");
+
+        await failure.RepairAsync();
+        var replay = await harness.ReplayAccountOpenedAndWaitAsync(message.TenantId, failedEnvelope.Id);
+        var replayedEnvelope = replay.Received.SingleEnvelope<AccountOpened>();
+        Assert.Equal(failedEnvelope.Id, replayedEnvelope.Id);
+        AssertSameEnvelopeBody(failedEnvelope, replayedEnvelope,
+            "The replay changed the original serialized message body.");
+        AssertSameEnvelopeHeaders(failedEnvelope, replayedEnvelope,
+            "The replay changed the original message headers.");
+        AssertAccountOpenedMatches(message, replay.Received.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(message, replay.ExecutionFinished.SingleMessage<AccountOpened>());
+        await harness.WaitForHandledAsync(message.TenantId, failedEnvelope.Id);
+        Assert.Null(await harness.DeadLetterForAsync(message.TenantId, failedEnvelope.Id));
+
+        var persisted = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+        Assert.Equal(message.AccountId, persisted.Data.SourceEventId);
+        Assert.Equal(2, persisted.Data.Lines.Length);
+        Assert.Equal(0m, persisted.Data.Lines.Sum(line => line.Amount));
         Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
     }
 
     private static AccountOpened NewAccountOpened()
     {
-        var businessDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var businessDate = new DateOnly(2026, 10, 31);
         var accountId = Guid.NewGuid();
-        return new AccountOpened(accountId, BankTenantRegistry.DemoBank, 100m, "USD", DateTimeOffset.UtcNow)
+        return new AccountOpened(accountId, BankTenantRegistry.DemoBank, 100m, "USD",
+            new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero))
         {
             PartyId = Guid.NewGuid().ToString("D"),
             BusinessDate = businessDate,
@@ -69,4 +148,41 @@ public sealed partial class FinanceJournalRecoveryTests
                 "USD", 0.01m, [], "Actual365", "ToEven")
         };
     }
+
+    private static void AssertAccountOpenedMatches(AccountOpened expected, AccountOpened actual)
+    {
+        Assert.Equal(expected.AccountId, actual.AccountId);
+        Assert.Equal(expected.TenantId, actual.TenantId);
+        Assert.Equal(expected.OpeningAmount, actual.OpeningAmount);
+        Assert.Equal(expected.Currency, actual.Currency);
+        Assert.Equal(expected.OpenedAt, actual.OpenedAt);
+        Assert.Equal(expected.ContractVersion, actual.ContractVersion);
+        Assert.Equal(expected.PartyId, actual.PartyId);
+        Assert.Equal(expected.BusinessDate, actual.BusinessDate);
+        Assert.Equal(expected.Terms?.ProductId, actual.Terms?.ProductId);
+        Assert.Equal(expected.Terms?.ProductVersion, actual.Terms?.ProductVersion);
+        Assert.Equal(expected.Terms?.EffectiveFrom, actual.Terms?.EffectiveFrom);
+        Assert.Equal(expected.Terms?.Currency, actual.Terms?.Currency);
+        Assert.Equal(expected.Terms?.AnnualInterestRate, actual.Terms?.AnnualInterestRate);
+        Assert.Equal(expected.Terms?.DayCountConvention, actual.Terms?.DayCountConvention);
+        Assert.Equal(expected.Terms?.RoundingPolicy, actual.Terms?.RoundingPolicy);
+        Assert.Equal(expected.Terms?.FeeRules.Length, actual.Terms?.FeeRules.Length);
+    }
+
+    private static void AssertSameEnvelopeBody(Envelope expected, Envelope actual, string failureMessage)
+    {
+        var expectedBody = expected.Data ?? [];
+        var actualBody = actual.Data ?? [];
+        Assert.True(expectedBody.Length > 0 && actualBody.Length > 0, failureMessage);
+        Assert.True(
+            System.Security.Cryptography.SHA256.HashData(expectedBody)
+                .AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(actualBody)),
+            failureMessage);
+    }
+
+    private static void AssertSameEnvelopeHeaders(Envelope expected, Envelope actual, string failureMessage) =>
+        Assert.True(
+            expected.Headers.OrderBy(pair => pair.Key)
+                .SequenceEqual(actual.Headers.OrderBy(pair => pair.Key)),
+            failureMessage);
 }

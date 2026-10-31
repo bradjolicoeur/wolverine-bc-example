@@ -525,7 +525,8 @@ claimed. The shared
 fixture/data-builder and credential-safety contract, and broader
 infrastructure-free per-context domain tests remain open. Timestamp replay and
 Finance projection lag/rebuild are substantiated by E4/E6 evidence, not open.
-E9-S2 CI configuration is recorded below; its tracked-session gap remains open.
+E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is
+recorded in the linked validation evidence. E8 restart recovery remains open.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 
@@ -535,11 +536,11 @@ Acceptance criteria:
 - Cross-tenant tests prove same account identifiers map to isolated databases.
 
 Tasks:
-- [x] Add Wolverine tracked-session tests for `AccountOpened` to Finance and duplicate source-event handling. [Tracked-session evidence](../validation/e9-domain-tests.md#e9-s2-tracked-session-follow-up--2026-10-31) covers the production Finance handler, real Marten persistence, durable local queues and distinct envelope IDs. This does not claim RabbitMQ publisher authentication or tracked retry/error-queue replay.
+- [x] Add Wolverine tracked-session tests for `AccountOpened` to Finance, duplicate source-event handling, transient retry, and exhausted error-queue replay. [Tracked-session evidence](../validation/e9-domain-tests.md#e9-s2-tracked-retry-and-error-queue-replay--2026-10-31) covers the production Finance handler, real Marten persistence, durable local queues, exact envelope identity, and exactly-once journal state. This does not claim RabbitMQ publisher authentication or tracked cross-process delivery.
 - [x] Add Aspire testing package or Testcontainers setup after confirming supported APIs; **⚠️ Verify** package id and resource wait model.
 - [x] Add full-stack tests for one bank, then two tenants; assert no cross-database visibility.
 - [x] Add test of read-only startup without `JASPERFX__LICENSEKEY`; avoid licensed operator-action assertions in CI.
-- [x] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime. [Workflow and static validation evidence](../../tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2). Configured only: GitHub Actions execution awaits push/PR; this does not close the tracked-session test or E8 restart-recovery gap.
+- [x] Add CI commands for build, unit/contract tests, integration tests and AppHost smoke test with bounded runtime. [Workflow and static validation evidence](../../tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2). Configured only: GitHub Actions execution awaits push/PR; this does not close the E8 restart-recovery gap.
 
 ### E10 — Documentation and scripted demo
 

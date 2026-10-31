@@ -113,7 +113,8 @@ regression test. Account recorded-time replay and Finance tenant projection
 lag/rebuild are separately substantiated by the E4/E6 integration records
 above; the statement test is not a parameterized as-of statement API or
 historical recorded-time statement query. The broad fast-unit-test requirement
-remains open. E9-S2 and the E8 restart-recovery blocker are unchanged.
+remains open. E9-S2 tracked retry/error-queue coverage and the E8
+restart-recovery blocker are documented below and in their respective records.
 
 ## Authorization-code login regression — 2026-10-31
 
@@ -254,14 +255,15 @@ that valid-role reads invoke the actual endpoint's aggregate-read path. It does
 **not** prove a successful persisted account response, Marten database behavior,
 the production `Program` startup, JWT validation, browser login, realm
 discovery, timestamp replay, projection lag/rebuild or restart recovery. The
-parent Alba checklist item remains open for broader HTTP coverage; E9-S2 is
-unchanged.
+parent Alba checklist item remains open for broader HTTP coverage. At the time
+of this authorization validation, E9-S2 tracked retry/error-queue replay was
+still open; see the later follow-up below.
 
 ## E9-S2 tracked-session feasibility — 2026-10-29
 
-**Outcome: blocked under the no-external-resources constraint.** No tracked-session
-test was added, built or run; the E9-S2 task remains unchecked. This is a source
-assessment, not new runtime evidence.
+**Outcome at that time: blocked under the no-external-resources constraint.** No
+tracked-session test had then been added, built or run. This dated feasibility
+assessment is superseded by the two tracked-session follow-ups below.
 
 ### Production execution and storage prerequisites
 
@@ -373,8 +375,72 @@ the fixed Aspire ports were free. Six pre-existing Finance service processes
 on unrelated ephemeral ports remained unchanged; no DCP/AppHost process was
 running. The Aspire fixture disposed its owned application.
 
-This closes the narrow tracked `AccountOpened` flow and duplicate-source-event
-subtask. It does not add tracked-session coverage for retry/error-queue replay,
-nor claim end-to-end tracking across separate Accounts and Finance processes;
-those broader E9-S2 assertions remain distinct from the existing broker
-durability tests.
+This closes the tracked `AccountOpened` flow and duplicate-source-event
+subtask. Retry and error-queue replay are recorded in the follow-up below.
+These test-host scenarios do not claim end-to-end tracking across separate
+Accounts and Finance processes; the broker durability tests remain separate
+evidence for actual RabbitMQ delivery.
+
+## E9-S2 tracked retry and error-queue replay — 2026-10-31
+
+The existing `FinanceJournalRecoveryTests` harness now also exercises retry
+and durable error-queue recovery around the production `AccountOpenedHandler`:
+
+- `TrackedDurableAccountOpenedRetriesTransientPersistenceFailureThenCommitsOnce`
+  injects two test-owned PostgreSQL event-insert failures in the harness's
+  unique Marten schema. The production handler still validates the real
+  envelope context and commits through the real Marten transaction after
+  Wolverine retries. Tracking confirms the same sent/received envelope
+  succeeds; the trigger records three insert attempts, the durable inbox
+  acknowledges that exact ID, and a fresh Marten read finds exactly one
+  balanced journal event and stream.
+- `TrackedDurableAccountOpenedReplaysExhaustedErrorAfterRepairAndPersistsOnce`
+  keeps the test-owned event-insert failure armed until the envelope exhausts
+  its three configured retries. The tracked first delivery records
+  `MovedToErrorQueue`, exactly four insert attempts, and no journal. The test
+  loads the dead letter through Wolverine's durable API, checks its envelope ID,
+  correlation/tenant/user metadata, and compares the serialized body hash and
+  complete headers with the original tracked envelope. It drops only its own
+  trigger, marks only that envelope replayable using the tenant's message store,
+  and observes the replay in a separate tracked session. That session records
+  the same envelope as received and `ExecutionFinished`; the durable inbox
+  acknowledges it, the error record is gone, and an independent Marten read
+  finds exactly one balanced journal event and stream.
+
+The supported replay path is the tenant-specific store obtained from
+`IWolverineRuntime.Stores.FindForTenantAsync(tenant).Single().DeadLetters`.
+Calling `ReplayAsync` on the multi-tenant aggregate `Storage.DeadLetters`
+surface throws `NotSupportedException`. In the replay tracking result,
+`ExecutionFinished` was the observed successful completion record rather than
+`MessageSucceeded`; the test asserts that observed record and independently
+verifies the durable inbox and persisted journal.
+
+The host retains the existing limitations: it simulates Accounts after trusted
+ingress and uses durable local queues, but does not run RabbitMQ, the production
+Finance `Program`, `BankTenantEnvelopeMapper`, or the Accounts process. It
+proves handler validation, Marten persistence, local durability, retry and
+durable replay; it does not prove Rabbit publisher authentication, production
+cross-process outbox/inbox tracking, or broker-level retries. Existing
+`BrokerDurabilityTests` separately cover those RabbitMQ durability paths.
+
+New messages use a fixed synthetic occurrence timestamp and business date
+(`2026-10-31`). The test-only fault trigger is removed by its owning helper, and
+the harness drops only its unique Wolverine/Marten schemas.
+
+Validation — **2026-10-31**:
+
+```sh
+dotnet build tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --verbosity quiet
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName~FinanceJournalRecoveryTests|FullyQualifiedName~BrokerDurabilityTests|FullyQualifiedName~FinanceInvariantTests' \
+  --verbosity minimal
+git diff --check
+```
+
+Result: build succeeded with **0 errors** and the existing 16 NU1507
+multiple-package-source warnings. The combined tracked/recovery, broker
+durability and Finance invariant selector passed **21/21**, with 0 skipped.
+`git diff --check` passed. Before and after the owned Aspire run, Podman had no
+containers, the fixed Aspire ports were free, and no DCP/AppHost process was
+running; the fixture disposed its owned application.

@@ -12,9 +12,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Wolverine;
+using Wolverine.ErrorHandling;
 using Wolverine.Marten;
 using Wolverine.Persistence.Durability;
 using Wolverine.Tracking;
+using Marten.Exceptions;
+using Wolverine.Persistence.Durability.DeadLetterManagement;
 using Xunit;
 
 namespace CoreBanking.Tests;
@@ -167,10 +170,12 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
 
         public IMessageBus Bus => _host.Services.GetRequiredService<IMessageBus>();
         public IDocumentStore Store => _store;
+        public string Schema => _schema;
         public ValueTask<IProjectionDaemon> DaemonAsync(string tenant) =>
             _host.Services.GetRequiredService<IProjectionCoordinator>().DaemonForDatabase(tenant);
 
-        public Task<ITrackedSession> SendAccountOpenedAsync(AccountOpened message, string correlationId)
+        public Task<ITrackedSession> SendAccountOpenedAsync(
+            AccountOpened message, string correlationId, bool expectFailure = false)
         {
             var bank = BankTenantRegistry.DevelopmentBanks.Single(tenant => tenant.TenantId == message.TenantId);
             var options = new DeliveryOptions
@@ -187,15 +192,44 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
                 .WithHeader("publisher", "CoreBanking.Accounts.Api")
                 .WithHeader("source_event_id", message.AccountId.ToString("D"));
 
-            return _host.TrackActivity()
-                .Timeout(TimeSpan.FromSeconds(30))
-                .ExecuteAndWaitAsync(context =>
+            var tracking = _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30));
+            if (expectFailure) tracking = tracking.DoNotAssertOnExceptionsDetected();
+            return tracking.ExecuteAndWaitAsync(context =>
                 {
                     context.UserName = "teller1";
                     context.CorrelationId = correlationId;
                     return context.SendAsync(message, options);
                 });
         }
+
+        private async Task<IMessageStore> MessageStoreForAsync(string tenant) =>
+            Assert.Single(await _host.Services.GetRequiredService<Wolverine.Runtime.IWolverineRuntime>()
+                .Stores.FindForTenantAsync(tenant));
+
+        public async Task<DeadLetterEnvelope?> DeadLetterForAsync(string tenant, Guid envelopeId) =>
+            await (await MessageStoreForAsync(tenant)).DeadLetters
+                .DeadLetterEnvelopeByIdAsync(envelopeId, tenant);
+
+        public async Task ReplayDeadLetterAsync(string tenant, Guid envelopeId) =>
+            await (await MessageStoreForAsync(tenant)).DeadLetters.ReplayAsync(
+                new DeadLetterEnvelopeQuery { MessageIds = [envelopeId] }, Cancellation);
+
+        public Task<ITrackedSession> ReplayAccountOpenedAndWaitAsync(string tenant, Guid envelopeId) =>
+            _host.TrackActivity()
+                .WaitForExecutionOf<AccountOpened>(1)
+                .Timeout(TimeSpan.FromSeconds(30))
+                .ExecuteAndWaitAsync(_ => ReplayDeadLetterAsync(tenant, envelopeId));
+
+        public Task WaitForHandledAsync(string tenant, Guid envelopeId) =>
+            DurabilityProbe.UntilAsync(async () =>
+            {
+                await using var connection = new NpgsqlConnection(_connectionStrings[$"finance-{tenant}"]);
+                await connection.OpenAsync(Cancellation);
+                await using var command = new NpgsqlCommand(
+                    $"select status from \"{_schema}\".wolverine_incoming_envelopes where id = @id", connection);
+                command.Parameters.AddWithValue("id", envelopeId);
+                return (await command.ExecuteScalarAsync(Cancellation)) as string == "Handled";
+            }, $"Finance durable inbox acknowledgement for envelope {envelopeId}");
 
         private FinanceTestHarness(
             IHost host, string schema, IReadOnlyDictionary<string, string> connectionStrings)
@@ -250,6 +284,12 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
                         : "CoreBanking.Finance.Service";
                     options.Durability.Mode = DurabilityMode.Balanced;
                     options.Policies.AutoApplyTransactions();
+                    options.Policies.OnException<ConcurrentUpdateException>()
+                        .RetryWithCooldown(
+                            TimeSpan.FromMilliseconds(50),
+                            TimeSpan.FromMilliseconds(200),
+                            TimeSpan.FromMilliseconds(500))
+                        .Then.MoveToErrorQueue();
                     if (accountOpenedScenario)
                     {
                         // Simulate Accounts after trusted ingress; the Finance handler and store remain production code.
