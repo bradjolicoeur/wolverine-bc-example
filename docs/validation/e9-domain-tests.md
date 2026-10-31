@@ -94,9 +94,11 @@ credential-safety contract is not established by these records.
 ## Not proved
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or
-authorization; the bounded HTTP validation below covers only anonymous denial.
-Neither these isolated domain slices nor the bounded Alba test validates JWTs;
-Alba covers anonymous denial only. Existing Aspire
+authorization; the bounded HTTP validation below covers the real Accounts read
+routes, their production authorization policies, and a synthetic authenticated
+role/tenant matrix. Neither these isolated domain slices nor the bounded Alba
+test validates JWTs; synthetic claims bypass token signature and lifetime
+validation. Existing Aspire
 `IdentityTokenTests` and `AccessPolicyTests` separately cover both-bank JWT
 validation and endpoint authorization. The E11 validation record documents
 their live evidence: two consecutive cold full-suite runs passed **102/102**,
@@ -115,8 +117,11 @@ remains open. E9-S2 and the E8 restart-recovery blocker are unchanged.
 
 ## Alba HTTP validation — 2026-10-29
 
-`AccountAuthorizationHttpTests` adds three infrastructure-free cases using
-Alba **8.5.3** with the existing Wolverine.HTTP **6.51.1** packages:
+### Authenticated follow-up — 2026-10-31
+
+`AccountAuthorizationHttpTests` uses Alba **8.5.3** with the existing
+Wolverine.HTTP **6.51.1** packages. The original three infrastructure-free
+cases establish anonymous challenges and route discovery:
 
 - Anonymous GETs on `/api/accounts/{id}` and
   `/api/tenants/demobank/accounts/{id}` return **401** and exactly one
@@ -125,29 +130,50 @@ Alba **8.5.3** with the existing Wolverine.HTTP **6.51.1** packages:
 - An unknown URL returns **404** without a `WWW-Authenticate` header, guarding against
   a blanket authorization/fallback response masquerading as endpoint coverage.
 
+The 2026-10-31 follow-up adds thirteen cases through those same production
+Wolverine.HTTP routes:
+
+- All five production `AccountRead` roles (`customer`, `teller`,
+  `customer-service`, `ops`, `auditor`) reach each route for a matching
+  synthetic `demobank` identity. A test-owned Marten query-session proxy
+  receives the production aggregate lookup and returns no account, so the
+  expected response is **404**, not a fabricated success response.
+- An unrelated role receives **403** on both routes, and a `demobank` identity
+  requesting `/api/tenants/harborcu/accounts/{id}` receives **403**. Neither
+  denied request resolves the query session or reaches the aggregate query.
+- The original anonymous **401** challenge and unknown-route **404** assertions
+  remain unchanged.
+
 ### Bootstrapping seam and safety boundary
 
 Accounts `Program` eagerly requires all tenant database and broker configuration.
 `AddAccountsPersistence` also registers startup schema application, resource
 setup, the async daemon and Wolverine persistence. `Program` adds RabbitMQ
-provisioning/listeners and realm readiness. None is needed to test an anonymous
-request rejected before endpoint execution, and none is run here.
+provisioning/listeners and realm readiness. None is needed for these isolated
+authorization and missing-account checks, and none is run here.
 
 Instead, `AlbaHost.For(WebApplicationBuilder, configureRoutes)` starts an
 in-memory TestServer using only the two **actual production endpoint types**
-discovered from their production assembly. No endpoint method/route clone or
-authentication stub is introduced. The host calls production
-`AddBankAuthentication` against a synthetic HTTPS `.invalid` issuer, then uses
-the same authorization middleware, `RequireAuthorizeOnAll` and canonical tenant
-claim convention as Accounts. Wolverine runs in `MediatorOnly` mode with
-message-handler discovery disabled and HTTP discovery restricted to those two
-read endpoints.
+discovered from their production assembly. No endpoint method/route clone is
+introduced. The host calls production `AddBankAuthentication` against a
+synthetic HTTPS `.invalid` issuer, then uses the same authorization middleware,
+`RequireAuthorizeOnAll` and canonical tenant claim convention as Accounts.
+Only requests carrying a test-only role header use a synthetic authentication
+handler; it creates synthetic issuer/tenant/role claims and the canonical
+tenant claim. Requests without that header retain production scheme selection,
+so anonymous challenge assertions still use the real configured JWT bearer
+scheme. The synthetic handler does **not** validate JWT signatures, expiry,
+audience, or production startup/readiness. Wolverine runs in `MediatorOnly` mode
+with message-handler discovery disabled and HTTP discovery restricted to those
+two read endpoints.
 
-`IQuerySession` is registered with a throwing factory: any accidental persistence
-resolution fails the request. The JWT backchannel likewise throws rather than
-making discovery/signing-key HTTP calls. Configuration sources are cleared, and
-the host never registers database connections, broker transports, resource setup
-or realm-readiness hosted services. The class uses its own shared xUnit fixture,
+`IQuerySession` is a test-owned proxy that supports only the production aggregate
+read used by these endpoints and returns `null`; it has no database and cannot
+persist writes. The denied-role and tenant-mismatch cases verify that this read
+is not invoked. The JWT backchannel likewise throws rather than making
+discovery/signing-key HTTP calls. Configuration sources are cleared, and the
+host never registers database connections, broker transports, resource setup or
+realm-readiness hosted services. The class uses its own shared xUnit fixture,
 not `AspireCollection`. No AppHost, fixed port, external service, fixed wait,
 schema operation or browser interaction is involved. Production code is unchanged.
 
@@ -167,12 +193,26 @@ Result: **3 passed, 0 failed, 0 skipped**. The build emits the existing **16 NU1
 multiple-package-source warnings (`nuget.org`, `jasperfx`), with no compile errors
 or other package warnings. The no-build repeat passes. `git diff --check` passes.
 
-This proves isolated Alba hosting, Wolverine endpoint discovery and anonymous
-authorization challenges, **not** the production `Program` registration/startup,
-authenticated responses, tenant-claim/path mismatch decisions, JWT validation,
-browser login, realm discovery, persistence, timestamp replay, projection
-lag/rebuild or restart recovery. The parent Alba checklist item remains open
-for broader HTTP coverage; E9-S2 is unchanged.
+### Authenticated follow-up validation — 2026-10-31
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --no-restore --filter 'FullyQualifiedName~AccountAuthorizationHttpTests' --verbosity quiet
+git diff --check
+```
+
+Result: **16 passed, 0 failed, 0 skipped** (the three retained cases plus
+thirteen authenticated/tenant cases). The focused test build completed without
+compile errors; existing NU1507 package-source warnings remain. `git diff
+--check` passes.
+
+This proves isolated Alba hosting, Wolverine endpoint discovery, anonymous
+challenges, role-based allow/deny decisions, tenant route mismatch denial, and
+that valid-role reads invoke the actual endpoint's aggregate-read path. It does
+**not** prove a successful persisted account response, Marten database behavior,
+the production `Program` startup, JWT validation, browser login, realm
+discovery, timestamp replay, projection lag/rebuild or restart recovery. The
+parent Alba checklist item remains open for broader HTTP coverage; E9-S2 is
+unchanged.
 
 ## E9-S2 tracked-session feasibility — 2026-10-29
 

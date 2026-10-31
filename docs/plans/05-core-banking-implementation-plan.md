@@ -494,7 +494,7 @@ Acceptance criteria:
 Tasks:
 - [ ] Create test projects for Party, Products, Accounts, Accruals, Finance and shared contract tests.
 - [ ] Add Alba tests for Wolverine.Http registration, status/error responses, authorization and tenant path handling; **⚠️ Verify** Alba package/test-host setup for pinned Wolverine.Http version.
-  - [x] Pin Alba 8.5.3 and prove real production Accounts read-route discovery/`AccountRead` policy metadata, anonymous `401` with an authentication challenge on unscoped and tenant-scoped URLs, and an unknown-route `404` without a `WWW-Authenticate` header in an infrastructure-free test-owned host. Full startup, authenticated access, tenant mismatch handling and broader error responses remain open. [Targeted validation](../validation/e9-domain-tests.md#alba-http-validation--2026-10-29).
+  - [x] Pin Alba 8.5.3 and exercise real production Accounts read-route discovery and `AccountRead` metadata in an infrastructure-free host: anonymous `401` challenges on both routes, unknown-route `404`, all five allowed roles reaching the real endpoint/read path for an unknown account (`404`), unrelated-role `403`, and tenant-route mismatch `403` before querying. Synthetic test claims bypass JWT validation; no successful persisted account response or full production startup is claimed. [Targeted validation](../validation/e9-domain-tests.md#authenticated-follow-up--2026-10-31).
 - [x] Exercise JWT validation and endpoint authorization for both banks using valid tokens and invalid expired, wrong-audience, unknown-issuer and mismatched-tenant tokens, plus cross-bank requests; never use production signing keys. `IdentityTokenTests` uses Keycloak-issued tokens for wrong-audience/expiry and tenant-claim cases, an ephemeral locally generated RSA key for the untrusted issuer, and valid teller tokens for cross-bank denials; `AccessPolicyTests` covers all five roles in both realms. These are Aspire integration tests, not deterministic offline JWT fixtures. See [E11 identity validation](../validation/e11-identity.md#final-e11-validation-2026-10-20) for the recorded live run.
 - [ ] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment.
 - [x] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs. Existing successful test evidence is mapped in [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
@@ -513,12 +513,14 @@ Tasks:
 E9-S1 remains partial. The domain behavior named above is already covered by
 successful existing E2–E6 Aspire runs plus the focused E9 Finance/ProductTerms
 tests; this evidence does not make the broad fast-unit-test requirement
-complete. A narrow Alba host proves anonymous denial on the real Accounts read
-endpoints, not full production startup, authenticated access, or tenant-mismatch
-handling. Existing Aspire `IdentityTokenTests` and `AccessPolicyTests` cover
-JWT validation and endpoint authorization for both banks, with two successful
-cold full-suite runs recorded under E11. The automated browser-login test, the
-shared fixture/data-builder and credential-safety contract, and broader
+complete. The isolated Alba host verifies anonymous denial, synthetic
+role-based allow/deny decisions, tenant-route mismatch denial, and the actual
+Accounts aggregate-read path for an unknown account. It does not validate JWT
+signatures, successful persisted reads, or full production startup. Existing
+Aspire `IdentityTokenTests` and `AccessPolicyTests` cover JWT validation and
+endpoint authorization for both banks, with two successful cold full-suite
+runs recorded under E11. The automated browser-login test, the shared
+fixture/data-builder and credential-safety contract, and broader
 infrastructure-free per-context domain tests remain open. Timestamp replay and
 Finance projection lag/rebuild are substantiated by E4/E6 evidence, not open.
 E9-S2 CI configuration is recorded below; its tracked-session gap remains open.
