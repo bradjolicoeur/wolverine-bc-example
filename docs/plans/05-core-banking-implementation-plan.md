@@ -518,44 +518,50 @@ Tasks:
   - [x] Use fixed synthetic IDs, timestamps, business dates and journal inputs for the Finance aggregate slice; no wall-clock reads, external services or credentials.
   - [x] Use a fixed business date and synthetic ProductTerms/fee-rule values for the product invariant slice; no infrastructure, external services or credentials.
 
-E9-S1 remains partial. The domain behavior named above is already covered by
-successful existing E2–E6 Aspire runs plus the focused E9 Finance/ProductTerms
-tests; this evidence does not make the broad fast-unit-test requirement
-complete. Fast/direct Party and DepositAccount aggregate tests now supplement
-Finance and ProductTerms; Product and Accruals pure-surface tests were added in
-the 2026-10-31 follow-up. Fast checks now also exercise the extracted,
-production-wired Accounts transaction/lifecycle and Product publish-version
-preconditions against actual loaded aggregate values. They do not prove
-Marten lookup/commit behavior, persistence-backed Party onboarding, or Product
-term-definition guards; those remain integration concerns.
-The isolated Alba host verifies
-anonymous denial, synthetic
-role-based allow/deny decisions, tenant-route mismatch denial, and the actual
-Accounts aggregate-read path for an unknown account. That isolated host does not validate JWT
-signatures, successful persisted reads, or full production startup. Aspire-backed Alba fixtures now execute production Accounts, Party, Products,
-Finance and Accruals startup with real JWT validation, isolated persistence,
-context-appropriate persisted reads/workflows, and representative policy,
-tenant and validation coverage for both banks. External transports remain
-disabled on these in-process hosts; no broker delivery is inferred. The latest
-combined Accounts/Party/Products/Finance/Accruals production HTTP selector
-passed 44/44, not a full-suite rerun; the earlier Party/Products combined
-selector's 108/108 result remains historical for that broader set. The
-unrelated broad E9-S1 fast-rule requirement remains partial. Existing
-Aspire `IdentityTokenTests` and `AccessPolicyTests` cover JWT validation and
-endpoint authorization for both banks, with two successful cold full-suite
-runs recorded under E11. The headless protocol-level authorization-code login
-regression for both realms is now covered; a visual browser/UI test is not
-claimed. The shared fixture/data-builder and credential-safety contract is recorded in
-the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31);
-the newly exposed Product and Accruals pure surfaces are covered; the broad
-fast-unit-test requirement remains partial. The CI fast selector passed
-117/117 on 2026-10-31 and 123/123 after the 2026-11-01 precondition
-follow-up; neither run substitutes for the unfiltered suite.
-Timestamp replay and Finance
-projection lag/rebuild are substantiated by E4/E6 evidence, not open.
-E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is
-recorded in the linked validation evidence. E8-S2 restart recovery is complete
-for its scoped acceptance criteria; paid CritterWatch actions remain unverified.
+E9-S1 remains partial, but production HTTP coverage is no longer limited to
+Accounts: production Alba fixtures now exercise all five contexts (Accounts,
+Party, Products, Finance and Accruals) with real JWT validation, isolated
+persistence, representative persisted reads/workflows, and policy, tenant and
+validation coverage for both banks. The combined five-context selector passed
+44/44; the broader Party/Products/Accounts selector passed 108/108. External
+transports are disabled in these in-process hosts, so no broker delivery is
+inferred. The isolated Alba authorization host remains separate: it proves
+anonymous denial, synthetic role decisions, tenant-route mismatch denial and
+the actual Accounts aggregate-read path for an unknown account, but not
+production JWT validation or persisted reads.
+
+Fast tests cover the named Finance/GL invariants, Product terms and aggregate
+state, Accruals calculations and batch reducers, Party KYC/eligibility state,
+DepositAccount state, customer ownership, and extracted Accounts lifecycle
+and Product publish-version preconditions. They do not replace Marten lookup,
+commit, onboarding, product-term-definition or message-delivery integration
+coverage. The remaining E9-S1 gap is specifically that the current focused
+fast suite is not an accepted, exhaustive per-context inventory of every
+business command decision. To close this gate, either accept and document the
+finite invariant/precondition scope above, or identify uncovered decision
+rules by context and add only those missing fast tests; do not treat the
+current counts alone as proof that every rule is covered.
+
+The post-`e17d8dc` Release build, full contract suite and current CI fast
+selector passed with 0 build errors, 64/64 contracts and 123/123 fast tests
+(17 existing NU1507 warnings). The unfiltered suite was not rerun because a
+pre-existing repository-rooted Aspire process and localhost CoreBanking
+listeners had unknown ownership; see the [post-E17 verification
+gate](../validation/e9-domain-tests.md#post-e17-verification-gate--2026-11-01).
+The older 341/341 result remains historical, not post-E17 evidence.
+
+Existing Aspire `IdentityTokenTests` and `AccessPolicyTests` cover JWT
+validation and endpoint authorization for both banks, with two successful
+cold full-suite runs recorded under E11. The headless protocol-level
+authorization-code login regression for both realms is covered; a visual
+browser/UI test is not claimed. The shared fixture/data-builder and
+credential-safety contract is recorded in the [E9 test
+audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31).
+Timestamp replay and Finance projection lag/rebuild are substantiated by
+E4/E6 evidence, not open. E9-S2 CI configuration and tracked retry/error-queue
+coverage are recorded below and in the linked validation evidence. E8-S2
+restart recovery is complete for its scoped acceptance criteria; paid
+CritterWatch actions remain unverified.
 
 **E9-S2 — Messaging and full Aspire integration tests.** *As a maintainer, I want to verify reliable cross-context flows with real persistence and broker behavior so that contracts and durability work together.* **Owner:** Tester · **Size:** XL
 
@@ -578,7 +584,7 @@ Tasks:
   **2026-11-01 terminating-exception follow-up:** A pre-start temporary managed-unhandled-exception observer captured replacement executable PID **13913** failing Kestrel startup with `IOException` → `AddressInUseException` → `SocketException` at **13:34:11.652723Z**. The original service executable **13833** remained orphaned and listening on the same assigned backend port after the test killed only its `dotnet run` launcher **13829**. This verifies a wrong-process restart, not a replay/disposal failure; the earlier 9/9 passes were masked by the original service. The test now kills the owned launcher's entire process tree and checks the Aspire resource/launcher around real Finance HTTP/projection recovery, including after exhausted-error replay. Temporary diagnostics were removed; no production change was made. See [terminating exception evidence](../validation/e9-domain-tests.md#finance-terminating-exception-and-process-tree-correction--2026-11-01).
   **Verified fix results:** The rebuilt narrow restart/replay selector completed **9/9, 0 failed, 0 skipped** in **2m33s**. The expanded restart/replay/AccessPolicy/ServiceProvenance selector completed **42/42, 0 failed, 0 skipped** in **5m15s**, with finalized TRX reports and all temporary diagnostics removed. Owned original and replacement launcher/service processes were gone after disposal; protected ports and Podman container inventory were clear. This resolved the targeted Finance runtime blocker; the unfiltered regression was still pending until the final run below.
 
-  **Final 2026-11-01 result:** The unfiltered Release suite completed **341/341**, **0 failed, 0 skipped**, with a finalized TRX; the report and the shared-fixture month-end date isolation are documented in [E9 validation](../validation/e9-domain-tests.md#final-unfiltered-release-regression--2026-11-01). The E9-S2 completion checkbox is now closed. This does not close E9-S1's separately recorded broad fast-unit-test gap or imply that the GitHub Actions workflow has run.
+  **Final 2026-11-01 result:** The unfiltered Release suite completed **341/341**, **0 failed, 0 skipped**, with a finalized TRX; the report and the shared-fixture month-end date isolation are documented in [E9 validation](../validation/e9-domain-tests.md#final-unfiltered-release-regression--2026-11-01). The E9-S2 completion checkbox is closed for that run. The later post-E17 build/contracts/fast stages passed, but the accumulated unfiltered regression has not been rerun: the pre-existing local Aspire/CoreBanking processes were left untouched to avoid disrupting an unknown owner. The 341/341 result remains historical and is not post-E17 evidence; see the [current verification gate](../validation/e9-domain-tests.md#post-e17-verification-gate--2026-11-01). This also does not imply that GitHub Actions has run.
 
 ### E10 — Documentation and scripted demo
 

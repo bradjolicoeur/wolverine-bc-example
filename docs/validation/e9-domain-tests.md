@@ -1699,3 +1699,38 @@ in memory. The CI unfiltered infrastructure stage already includes this
 fixture, so no CI fast-selector change is needed. The full suite was not rerun:
 historical **341/341** evidence predates this block. Broader E9-S1 remains
 partial because its broad fast-rule requirement is still open.
+
+## Post-E17 verification gate — 2026-11-01
+
+After `e17d8dc` and its accumulated production HTTP/fast-guard additions, the
+Release solution build, contracts stage and current CI fast selector were
+rerun. The build completed in **0.68s** with **0 errors** and **17 NU1507**
+multiple-package-source warnings. All test invocations used Release,
+`--no-build --no-restore`, the workflow's current selector, and
+`RunConfiguration.TreatNoTestsAsError=true`.
+
+- `CoreBanking.Contracts.Tests`: **64/64 passed**, **0 failed**, **0 skipped**,
+  **0 not executed**; test adapter duration **92ms**, wall time **1.22s**.
+  Final report: `TestResults/e9-contracts/e9-contracts-final.trx`.
+- Current CI fast selector from
+  `.github/workflows/core-banking-ci.yml`: **123/123 passed**, **0 failed**,
+  **0 skipped**, **0 not executed**; test adapter duration **943ms**, wall
+  time **2.05s**. Final report:
+  `TestResults/e9-fast/e9-fast-final.trx`.
+
+The unfiltered Release `CoreBanking.Tests` suite was **not started** in this
+verification block. Before a full run, guarded ports `18080–18087` and `15888`
+were clear and `podman ps -a` plus the Podman volume inventory were empty.
+However, a repository-rooted Aspire CLI process and multiple localhost
+CoreBanking listeners on other ports were already active, and their owner or
+purpose could not be established without inspecting sensitive process
+arguments or disrupting them. They were left untouched; no attempt was made
+to collide with a possible live CritterWatch/AppHost session. This is a
+deferred gate, not a passing full-suite result. The historical **341/341**
+unfiltered result above predates these additions and must not be reported as
+post-E17 validation. Rerun the unfiltered suite only after the existing
+processes are confirmed inactive by their owner.
+
+No dependency restore, `.env` read, process/container stop, commit or push was
+performed. Test reports are ignored under `TestResults/`. The README's test
+commands already match the workflow; no command update was needed.
