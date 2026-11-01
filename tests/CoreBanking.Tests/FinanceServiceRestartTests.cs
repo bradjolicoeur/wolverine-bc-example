@@ -56,7 +56,8 @@ public sealed class FinanceServiceRestartTests(AspireFixture fixture, ITestOutpu
             using (var financeProcess = Process.GetProcessById(originalProcessId))
             {
                 Assert.False(financeProcess.HasExited);
-                financeProcess.Kill();
+                // Aspire launches `dotnet run`; killing only that launcher leaves the service alive.
+                financeProcess.Kill(entireProcessTree: true);
                 await financeProcess.WaitForExitAsync(Cancellation);
             }
 

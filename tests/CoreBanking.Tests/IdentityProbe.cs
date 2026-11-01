@@ -45,6 +45,7 @@ internal sealed class IdentityProbe(AspireFixture fixture)
 
     public async Task AssertFinanceHttpRecoveredAsync(string tenant)
     {
+        fixture.AssertFinanceRunning();
         using (var healthRequest = new HttpRequestMessage(HttpMethod.Get, "/health"))
         using (var health = await SendFinanceWithTimeoutAsync(healthRequest))
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
@@ -82,6 +83,7 @@ internal sealed class IdentityProbe(AspireFixture fixture)
                 $"{exception.Message} Last trial-balance HTTP status: {(int)lastStatus.Value}; " +
                 $"last projection response: {lastProjectionState}.", exception);
         }
+        fixture.AssertFinanceRunning();
     }
 
     private async Task<HttpResponseMessage> SendFinanceWithTimeoutAsync(HttpRequestMessage request)

@@ -83,6 +83,16 @@ public class AspireFixture : IAsyncLifetime
     public ValueTask<string?> GetConnectionStringAsync(string resourceName) =>
         _application!.GetConnectionStringAsync(resourceName);
 
+    public void AssertFinanceRunning()
+    {
+        Assert.True(Application.ResourceNotifications.TryGetCurrentState("finance-service", out var resource));
+        Assert.Equal(KnownResourceStates.Running, resource.Snapshot.State?.Text);
+        var processId = Assert.IsType<int>(
+            Assert.Single(resource.Snapshot.Properties, property => property.Name == "executable.pid").Value);
+        using var process = System.Diagnostics.Process.GetProcessById(processId);
+        Assert.False(process.HasExited, "The Aspire-owned Finance launcher exited despite an HTTP response.");
+    }
+
     private static async Task WaitForHttpAsync(HttpClient client, string path)
     {
         var deadline = DateTimeOffset.UtcNow.AddMinutes(3);

@@ -1213,3 +1213,97 @@ remained after each run. Pre-existing Finance/Aspire processes were untouched,
 and no commit, push or `.squad` state edit was made. Do not retry the full suite
 or change production behavior until a diagnostic source can expose the Finance
 child's terminating stderr/application-lifetime reason.
+
+### Finance terminating exception and process-tree correction — 2026-11-01
+
+The terminating cause is now **verified**, rather than inferred from exit 134:
+the replacement Finance executable failed Kestrel startup because the original
+Finance executable still owned its assigned backend HTTP port. Aspire's
+`executable.pid` identifies the **`dotnet run` launcher**, not its service
+subprocess in this pinned 13.6.1 launch mode. The restart test killed only that
+launcher, orphaning the actual Finance service. An HTTP 200 could therefore come
+from the original process even while Aspire reported the replacement Running.
+
+Evidence was captured before the fault scenario using a temporary
+`AppDomain.UnhandledException` observer installed before Finance host creation.
+Its startup marker identified actual service PID **13833**, initially parented
+by launcher **13829**; a bounded `/health` request returned 200. After restart,
+the replacement executable PID **13913** recorded `terminating=True` at
+**2026-11-01T13:34:11.652723Z**, with this exception chain:
+
+```text
+System.IO.IOException: Failed to bind to address http://127.0.0.1:14355: address already in use.
+Microsoft.AspNetCore.Connections.AddressInUseException: Address already in use
+System.Net.Sockets.SocketException: Address already in use
+```
+
+The captured frames passed through Kestrel `AddressBinder.BindEndpointAsync`,
+`KestrelServerImpl.StartAsync`, `GenericWebHostService.StartAsync`,
+`Host.StartAsync`, and the Finance entry point's `app.Run()`. A simultaneous
+`lsof` check showed original executable **13833**, now parented by PID 1,
+still listening on **14355**. Earlier targeted macOS DiagnosticReports confirm
+the replacement *subprocesses*, not the Aspire launcher PIDs, received SIGABRT
+(for example launcher 22934 versus report PID 22941); their native frames
+include `DispatchManagedException`, `IL_Throw`, and `RunMain`. The reports alone
+did not identify the managed exception. No memory dump or environment/argument
+dump was collected. The empty Aspire resource-log API was not rerun.
+
+The diagnostic selector completed **9 passed, 0 failed, 0 skipped** in
+**1m22s** (TRX start/finish), again demonstrating that its previous assertions
+could pass with a dead replacement. Exception/startup evidence and sanitized
+runner output are retained only in Copilot session files. The temporary
+observer and environment setting were removed before fix validation.
+
+The correction is test-only: kill the fixture-owned Finance launcher's
+**entire process tree**, retaining the same database, pending-envelope, replay,
+duplicate-effect, authenticated HTTP, and projection assertions. The bounded
+Finance HTTP recovery helper now also checks the Aspire resource's Running
+state and live launcher before and after HTTP/projection checks, preventing an
+orphan's HTTP response from masking replacement failure. The exhausted-error
+replay case invokes this guard too. No production behavior was changed.
+
+Fix validation used the existing Release runner with Podman and no restore:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj -c Release --no-restore \
+  --filter 'FullyQualifiedName~FinanceServiceRestartTests|FullyQualifiedName~FinanceJournalRecoveryTests' \
+  --logger 'trx;LogFileName=finance-tree-fixed.trx' \
+  --results-directory /Users/brad/.copilot/session-state/19e8e273-ae9a-413a-a32f-53b71d173615/files
+```
+
+This rebuilt the changed tests and restored production entry point, then
+completed **9 passed, 0 failed, 0 skipped** in **2m33s**, with a finalized TRX.
+Original launcher/service PIDs **14508/14510** were gone after the restart;
+the replacement service **14613** was parented by replacement launcher **14611**.
+All four were gone after fixture disposal. The diagnostic run's independently
+verified orphan **13833** was explicitly stopped by exact PID; no pre-existing
+Finance processes were stopped. Protected ports were clear and Podman had no
+remaining containers before expanded validation.
+
+The expanded regression command was:
+
+```sh
+PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj -c Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~FinanceServiceRestartTests|FullyQualifiedName~FinanceJournalRecoveryTests|FullyQualifiedName~AccessPolicyTests|FullyQualifiedName~ServiceProvenanceTests' \
+  --logger 'trx;LogFileName=finance-expanded-fixed.trx' \
+  --results-directory /Users/brad/.copilot/session-state/19e8e273-ae9a-413a-a32f-53b71d173615/files
+```
+
+It completed **42 passed, 0 failed, 0 skipped** in **5m15s** (TRX
+**08:38:00–08:43:15 -05:00**), with a finalized report and no diagnostic
+exclusions. Original launcher/service **15403/15405** were gone after the
+restart; replacement launcher/service **15896/15898** remained paired, and
+the actual replacement owned its backend listener while `/health` returned
+200 during validation. All four were gone after fixture disposal. Final
+protected-port inventory was empty and `podman ps` reported no containers.
+No `.squad` state edits, dependency installation, commit, push, or artifact
+registration occurred; pre-existing dirty state files and unrelated processes
+were preserved. `git diff --check` passed.
+
+The restart/replay/authorization/provenance blocker is resolved by the
+process-tree correction. The **unfiltered 341-case regression remains open**:
+these finalized targeted reports do not establish a full-suite pass. The next
+step is a separately authorized bounded full-suite validation, not another
+exit-134-only diagnostic reproduction.

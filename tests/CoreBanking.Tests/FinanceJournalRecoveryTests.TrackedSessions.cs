@@ -137,6 +137,7 @@ public sealed partial class FinanceJournalRecoveryTests
         Assert.Equal(2, persisted.Data.Lines.Length);
         Assert.Equal(0m, persisted.Data.Lines.Sum(line => line.Amount));
         Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+        await new IdentityProbe(fixture).AssertFinanceHttpRecoveredAsync(message.TenantId);
     }
 
     private static AccountOpened NewAccountOpened()
