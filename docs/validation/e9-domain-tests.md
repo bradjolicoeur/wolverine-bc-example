@@ -1734,3 +1734,87 @@ processes are confirmed inactive by their owner.
 No dependency restore, `.env` read, process/container stop, commit or push was
 performed. Test reports are ignored under `TestResults/`. The README's test
 commands already match the workflow; no command update was needed.
+
+### Authorized cleanup and completed accumulated regression — 2026-11-01
+
+The preceding shared-runtime blocker is **resolved**. Brad explicitly
+authorized stopping the other repository-related Aspire/CoreBanking processes
+to run the tests. Safe `ps` PID/PPID/user/executable-name and `lsof` working-
+directory/listener checks established that Aspire PID **68557** belonged to
+`brad` and had this repository as its working directory. Twenty orphan Finance
+executables also belonged to `brad`, had exact executable paths under this
+repository's Finance Debug/Release outputs, and had the Finance source
+directory as their working directory. Their PPID was 1; no unsupported
+historical parent-lineage claim is made.
+
+The Aspire root was sent `TERM` first and its exit was verified. Each of the
+following positively identified Finance PIDs was then individually rechecked,
+sent `TERM`, and observed to exit within a 30-second per-process bound:
+**7700, 18247, 22525, 25227, 25968, 27128, 27735, 28813, 30600, 33298, 37203,
+50153, 51499, 51994, 52928, 53347, 53811, 65980, 87516, 95869**. No force kill,
+name-based kill, unrelated process stop, container purge, volume deletion or
+data reset was used. IDE/.NET tooling, Podman machine processes and unrelated
+listeners were left alone. Before tests, no repository Aspire/CoreBanking/DCP
+runtime remained, the former Finance listeners and guarded ports
+`18080–18087`/`15888` were clear, and Podman container/volume inventories were
+empty.
+
+The first **unfiltered** invocation completed with **125 passed, 242 failed,
+0 not executed** out of **367**, in a TRX interval of **3m14.92s**. All 242
+failures reported the same shared `AspireFixture.InitializeAsync` failure:
+the initial Accounts `/health` request exceeded `HttpClient.Timeout`
+(100 seconds), at `AspireFixture.cs` lines 61/105. This was a startup/readiness
+failure, not 242 independently observed business-rule failures. No terminating
+service exception or definitive reason for the initial readiness delay was
+established. Its completed report remains
+`TestResults/e9-post-e17-full/e9-post-e17-full.trx`.
+
+A bounded `PlatformSmokeTests` reproduction then passed **5/5**, **0 failed,
+0 not executed**, with **34.30s wall time**. This targeted probe is not called a
+full suite. Its report is `TestResults/e9-startup-probe/e9-startup-probe.trx`.
+Its services exited naturally within the post-disposal check; no additional
+manual signals were needed. After confirming clear ports and empty Podman
+inventories again, one final unfiltered repeat passed:
+
+- **Total 367, executed 367, passed 367, failed 0, not executed 0**.
+  All **367 individual result outcomes** are `Passed`; there are no skips,
+  exclusions, aborted/error/timeout counters or diagnostic substitutions.
+- Final TRX interval: **2026-11-01 12:57:11.918518–13:11:35.992531 EST
+  (-05:00)**, **14m24.07s**. This is below the CI full-stage 25-minute bound.
+  Per-test console progress continued through the run.
+- Report: `TestResults/e9-post-e17-full-final/e9-post-e17-full-final.trx`.
+  The report includes **44 production HTTP cases** across all five contexts,
+  alongside the fast, broker, persistence, tenant, recovery and smoke coverage.
+- The previously verified Release build (**0 errors/17 NU1507 warnings**),
+  complete contracts (**64/64**) and current CI fast selector (**123/123**)
+  remain applicable: no source, fixture, dependency or manifest was changed
+  between those stages and this full repeat.
+
+Final command (no filter):
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --logger "console;verbosity=normal" \
+  --logger "trx;LogFileName=e9-post-e17-full-final.trx" \
+  --results-directory TestResults/e9-post-e17-full-final \
+  -- RunConfiguration.TreatNoTestsAsError=true
+```
+
+At **13:11:45 EST**, no owned test/service/Aspire/DCP process remained, guarded
+ports and former Finance listeners were clear, and `podman ps -a` plus the
+volume inventory were empty. Fixture schema-drop/absence and no-write
+assertions passed as part of the completed suite. The existing owned-launcher
+process-tree restart correction and `AssertFinanceRunning` guards were not
+altered. No test was changed, skipped or weakened, and no production code,
+credential handling or database cleanup policy was changed.
+
+The current accumulated full-regression gate is closed by **367/367**; the
+earlier **341/341** result and startup-blocked attempt remain historical.
+E9-S1's separately unaccepted broad fast-rule scope remains partial; scoped
+completion still requires acceptance of the documented finite rule inventory
+or explicitly identified missing per-context decisions, not a new broad
+architecture review. GitHub Actions execution, visual UI validation and paid
+CritterWatch actions are not claimed. No commit, push or `.squad` writes were
+performed; generated reports remain ignored.
