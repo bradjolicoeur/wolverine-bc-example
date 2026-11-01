@@ -80,31 +80,10 @@ internal static class AccountTransactionCommand
 
         var eventStream = await session.Events.FetchForWriting<DepositAccount>(accountId, cancellationToken);
         var account = eventStream.Aggregate;
-        if (account is null)
-            return Failed(AccountTransactionFailure.AccountNotFound);
-        if (!string.Equals(account.Currency, currency, StringComparison.Ordinal))
-            return Failed(AccountTransactionFailure.CurrencyMismatch);
-
-        if ((operation is AccountTransactionOperation.Withdrawal or AccountTransactionOperation.PlaceHold) &&
-            !string.Equals(account.Status, "Open", StringComparison.Ordinal))
-            return Failed(AccountTransactionFailure.AccountState);
-        if (operation == AccountTransactionOperation.Deposit &&
-            string.Equals(account.Status, "Closed", StringComparison.Ordinal))
-            return Failed(AccountTransactionFailure.AccountState);
-
-        if (operation == AccountTransactionOperation.Withdrawal && amount > account.AvailableBalance)
-            return Failed(AccountTransactionFailure.InsufficientFunds);
-        if (operation == AccountTransactionOperation.PlaceHold && amount > account.AvailableBalance)
-            return Failed(AccountTransactionFailure.InsufficientFunds);
-        if (operation == AccountTransactionOperation.PlaceHold &&
-            (holdId is null || holdId == Guid.Empty || account.Holds.ContainsKey(holdId.Value)))
-            return Failed(AccountTransactionFailure.HoldAlreadyExists);
-        if (operation == AccountTransactionOperation.ReleaseHold &&
-            (holdId is null || !account.Holds.TryGetValue(holdId.Value, out _)))
-            return Failed(AccountTransactionFailure.HoldNotFound);
-        var terms = account.Terms;
-        if (terms is null || terms.ProductId == Guid.Empty || terms.ProductVersion <= 0)
-            return Failed(AccountTransactionFailure.ProductTermsUnavailable);
+        var preconditionFailure = EvaluatePreconditions(operation, account, amount, currency, holdId);
+        if (preconditionFailure != AccountTransactionFailure.None)
+            return Failed(preconditionFailure);
+        var terms = account!.Terms!;
 
         var audit = RequireAuditContext(http, messages, tenantId);
         var transactionId = Guid.NewGuid();
@@ -189,6 +168,41 @@ internal static class AccountTransactionCommand
         AccountTransactionFailure.ProductTermsUnavailable => Results.Conflict(new { error = "The account product terms required for transaction provenance are unavailable." }),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome.Failure, "Unsupported account transaction failure.")
     };
+
+    internal static AccountTransactionFailure EvaluatePreconditions(
+        AccountTransactionOperation operation,
+        DepositAccount? account,
+        decimal? amount,
+        string currency,
+        Guid? holdId)
+    {
+        if (account is null)
+            return AccountTransactionFailure.AccountNotFound;
+        if (!string.Equals(account.Currency, currency, StringComparison.Ordinal))
+            return AccountTransactionFailure.CurrencyMismatch;
+
+        if ((operation is AccountTransactionOperation.Withdrawal or AccountTransactionOperation.PlaceHold) &&
+            !string.Equals(account.Status, "Open", StringComparison.Ordinal))
+            return AccountTransactionFailure.AccountState;
+        if (operation == AccountTransactionOperation.Deposit &&
+            string.Equals(account.Status, "Closed", StringComparison.Ordinal))
+            return AccountTransactionFailure.AccountState;
+
+        if (operation == AccountTransactionOperation.Withdrawal && amount > account.AvailableBalance)
+            return AccountTransactionFailure.InsufficientFunds;
+        if (operation == AccountTransactionOperation.PlaceHold && amount > account.AvailableBalance)
+            return AccountTransactionFailure.InsufficientFunds;
+        if (operation == AccountTransactionOperation.PlaceHold &&
+            (holdId is null || holdId == Guid.Empty || account.Holds.ContainsKey(holdId.Value)))
+            return AccountTransactionFailure.HoldAlreadyExists;
+        if (operation == AccountTransactionOperation.ReleaseHold &&
+            (holdId is null || !account.Holds.TryGetValue(holdId.Value, out _)))
+            return AccountTransactionFailure.HoldNotFound;
+        var terms = account.Terms;
+        if (terms is null || terms.ProductId == Guid.Empty || terms.ProductVersion <= 0)
+            return AccountTransactionFailure.ProductTermsUnavailable;
+        return AccountTransactionFailure.None;
+    }
 
     private static (string Actor, string Subject, string Issuer, Guid CorrelationId) RequireAuditContext(
         HttpContext http, IMessageContext messages, string tenantId)

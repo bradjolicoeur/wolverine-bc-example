@@ -8,18 +8,19 @@ namespace CoreBanking.Products.Service.Features;
 
 public sealed record PublishProductVersion(Guid ProductId, int ProductVersion);
 
+internal sealed record PublishProductVersionPreconditionResult(
+    ProductVersion? Version,
+    ProductCommandResult? CompletedResult);
+
 public static class PublishProductVersionHandler
 {
     public static async Task<ProductCommandResult> Handle(PublishProductVersion command, IDocumentSession session, IMessageContext messages)
     {
         var stream = await session.Events.FetchForWriting<DepositProduct>(command.ProductId);
         var product = stream.Aggregate;
-        var version = product?.Versions.SingleOrDefault(v => v.Version == command.ProductVersion);
-        if (product is null || version is null) return new(command.ProductId, Error: "Product version not found.", Status: 404);
-        if (product.Retired) return new(command.ProductId, Error: "Product is retired.", Status: 409);
-        if (version.Published) return new(command.ProductId, command.ProductVersion);
-        if (product.Versions.Any(v => v.Published && v.Version > command.ProductVersion))
-            return new(command.ProductId, Error: "Cannot publish an older version after a later one.", Status: 409);
+        var precondition = EvaluatePreconditions(product, command.ProductId, command.ProductVersion);
+        if (precondition.CompletedResult is not null) return precondition.CompletedResult;
+        var version = precondition.Version!;
         ProductCommandSupport.Audit(session, messages);
         stream.AppendOne(new ProductVersionPublished(command.ProductVersion, DateTimeOffset.UtcNow));
         session.Store(new ProductVersionDocument(ProductCatalog.VersionId(command.ProductId, version.Version), command.ProductId,
@@ -33,5 +34,22 @@ public static class PublishProductVersionHandler
                 Headers = { ["publisher"] = "CoreBanking.Products.Service", ["source_event_id"] = $"{command.ProductId:D}/{version.Version}" }
             });
         return new(command.ProductId, version.Version);
+    }
+
+    internal static PublishProductVersionPreconditionResult EvaluatePreconditions(
+        DepositProduct? product,
+        Guid productId,
+        int productVersion)
+    {
+        var version = product?.Versions.SingleOrDefault(v => v.Version == productVersion);
+        if (product is null || version is null)
+            return new(null, new(productId, Error: "Product version not found.", Status: 404));
+        if (product.Retired)
+            return new(null, new(productId, Error: "Product is retired.", Status: 409));
+        if (version.Published)
+            return new(null, new(productId, productVersion));
+        if (product.Versions.Any(v => v.Published && v.Version > productVersion))
+            return new(null, new(productId, Error: "Cannot publish an older version after a later one.", Status: 409));
+        return new(version, null);
     }
 }

@@ -493,7 +493,7 @@ Acceptance criteria:
 
 Tasks:
 - [x] Keep context/domain tests in the existing `CoreBanking.Tests` project and shared contract tests in `CoreBanking.Contracts.Tests`; organize by test class and CI selector instead of creating per-context projects.
-- [x] Add fast tests for exposed Product and Accruals pure surfaces: product terms validation and event application, account snapshot business-date reads, and daily/capitalization batch state and replay-deduplication reducers. Extract daily interest/fee rounding to a behavior-preserving internal pure calculator used by the production handler and tested without persistence. Product command guards remain persistence-bound; the broad per-context fast-test requirement remains incomplete.
+- [x] Add fast tests for exposed Product and Accruals pure surfaces: product terms validation and event application, account snapshot business-date reads, and daily/capitalization batch state and replay-deduplication reducers. Extract daily interest/fee rounding to a behavior-preserving internal pure calculator used by the production handler and tested without persistence. Product publication state/version preconditions now also have a fast pure guard test; persistence and product-term definition guards remain covered by integration tests. The broad per-context fast-test requirement remains incomplete.
 - [x] Add Alba tests for Accounts Wolverine.Http registration, status/error responses, authorization and tenant path handling; pinned Alba/Wolverine.Http setup is runtime verified. This bounded Accounts coverage does not claim every context's HTTP surface.
   - [x] Pin Alba 8.5.3 and exercise real production Accounts read-route discovery and `AccountRead` metadata in an infrastructure-free host: anonymous `401` challenges on both routes, unknown-route `404`, all five allowed roles reaching the real endpoint/read path for an unknown account (`404`), unrelated-role `403`, and tenant-route mismatch `403` before querying. Synthetic test claims bypass JWT validation; no successful persisted account response or full production startup is claimed. [Targeted validation](../validation/e9-domain-tests.md#authenticated-follow-up--2026-10-31).
   - [x] Execute production Accounts `Program` through Alba with real PostgreSQL/Marten in fixture-owned schemas and the disposable Keycloak realms. Verify successful persisted scoped/unscoped reads for both banks and all five roles, response fields/canonical tenants, real missing-account `404`, anonymous/tampered-signature `401`, forbidden service identities and tenant paths, customer ownership and cross-database isolation. Both write routes also exercise authentication/role denials and invalid-request `400` without events. External Wolverine transports are disabled only on this host; no Rabbit delivery, successful account-opening flow or other context's HTTP coverage is claimed. [Production-host validation](../validation/e9-domain-tests.md#production-accounts-alba-and-persistence--2026-10-31).
@@ -507,6 +507,7 @@ Tasks:
   - [x] Add direct ProductTerms fee-rule tests for the inclusive 100-rule/64-character boundaries and rejection of excess rules, overlong codes, sub-cent amounts, and null rule collections. [Targeted validation](../validation/e9-domain-tests.md#product-terms-validation--2026-10-29).
   - [x] Add fast Party synthetic-KYC approval/rejection state tests and DepositAccount balance/hold/lifecycle/rejected-capitalization tests in the existing CoreBanking.Tests project. [Party and Accounts validation](../validation/e9-domain-tests.md#fast-party-and-accounts-domain-tests--2026-10-31).
   - [x] Add fast Product and Accruals domain tests against the exposed pure surfaces; preserve the distinction between event application and persistence-bound command decisions. [Product and Accruals validation](../validation/e9-domain-tests.md#fast-product-and-accruals-domain-tests--2026-10-31).
+  - [x] Add fast tests for the production Accounts transaction/lifecycle and Product publish-version preconditions by extracting only their state checks into internal pure functions over real aggregate values; directly test customer Party ownership against the production predicate. Keep Marten lookup, writes, transaction semantics and Party onboarding persistence in the existing integration suites. [Fast precondition validation](../validation/e9-domain-tests.md#fast-command-preconditions--2026-11-01).
 - [ ] Use deterministic clock, tenant fixtures and synthetic data builders; prohibit production credentials/secrets.
   - [x] Injected-clock behavior and occurrence-derived business dates have deterministic focused coverage. [E5](../validation/e5-late-corrections.md#evidence).
   - [x] Existing tenant-scoped suites use fixture-provisioned banks and synthetic party, product, account and journal inputs; recorded runs are linked in the [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
@@ -519,8 +520,11 @@ successful existing E2–E6 Aspire runs plus the focused E9 Finance/ProductTerms
 tests; this evidence does not make the broad fast-unit-test requirement
 complete. Fast/direct Party and DepositAccount aggregate tests now supplement
 Finance and ProductTerms; Product and Accruals pure-surface tests were added in
-the 2026-10-31 follow-up. These direct tests do not exercise persistence-backed
-Party onboarding, Accounts command preconditions, or Product command guards.
+the 2026-10-31 follow-up. Fast checks now also exercise the extracted,
+production-wired Accounts transaction/lifecycle and Product publish-version
+preconditions against actual loaded aggregate values. They do not prove
+Marten lookup/commit behavior, persistence-backed Party onboarding, or Product
+term-definition guards; those remain integration concerns.
 The isolated Alba host verifies
 anonymous denial, synthetic
 role-based allow/deny decisions, tenant-route mismatch denial, and the actual
@@ -538,7 +542,8 @@ claimed. The shared fixture/data-builder and credential-safety contract is recor
 the [E9 test audit](../validation/e9-domain-tests.md#shared-fixture-and-credential-safety-contract--2026-10-31);
 the newly exposed Product and Accruals pure surfaces are covered; the broad
 fast-unit-test requirement remains partial. The CI fast selector passed
-117/117 on 2026-10-31, but this does not substitute for the unfiltered suite.
+117/117 on 2026-10-31 and 123/123 after the 2026-11-01 precondition
+follow-up; neither run substitutes for the unfiltered suite.
 Timestamp replay and Finance
 projection lag/rebuild are substantiated by E4/E6 evidence, not open.
 E9-S2 CI configuration is recorded below; tracked retry/error-queue coverage is

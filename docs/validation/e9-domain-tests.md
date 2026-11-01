@@ -110,11 +110,10 @@ Two new test classes add direct, infrastructure-free assertions in the existing
 These are direct event/aggregate behavior tests using `SyntheticTestData` fixed
 dates, timestamps and purpose-scoped IDs. They require no Aspire host, database,
 broker, external KYC service, credentials or wall clock. The Accounts aggregate
-applies event facts; account-state/transaction/close preconditions live in the
-Marten-backed command handlers and are not represented as a fast aggregate
-guard. Existing E4 integration tests cover those API status decisions and close
-gates; this addition does not claim fast coverage for those handler decisions
-or stronger no-write assertions than those integration tests make.
+applies event facts. Its separate transaction and lifecycle command
+preconditions were subsequently extracted as internal pure checks over the
+loaded aggregate; see the fast command-precondition evidence below. Existing
+E4 integration tests still prove the API status and persisted no-write behavior.
 
 Validation — **2026-10-31 16:33 -04:00**:
 
@@ -175,8 +174,10 @@ calculation/rounding implementation as before. `InternalsVisibleTo` exposes the
 internal calculator only to `CoreBanking.Tests`; no persistence or transport
 behavior is stubbed. The sub-cent fee rounding case tests the arithmetic helper
 only—`ProductTerms.IsValid` rejects sub-cent fee inputs. Existing Aspire
-`ProductCatalogTests` remain the evidence for product command ordering,
-effective-date selection, lifecycle guards and no-write rejection.
+`ProductCatalogTests` remain the evidence for persistence-backed product
+command ordering, effective-date selection, lifecycle behavior and no-write
+rejection; the fast publish guard only tests the decision over an already
+loaded aggregate.
 `AccrualBatchTests` remains the end-to-end evidence for leap-day selection,
 posting and duplicate-run behavior; the new fast checks do not claim those
 persistence/message effects.
@@ -201,6 +202,74 @@ This closes the planned work for the currently exposed Product and Accruals
 pure surfaces, not all E9-S1 acceptance. The broad infrastructure-free
 per-context test requirement remains partial, and the broader Alba/full-startup
 coverage remains unchecked below.
+
+## Fast command preconditions — 2026-11-01
+
+The existing `CoreBanking.Tests` project now directly covers selected
+persistence-backed command decisions without pretending to simulate Marten:
+
+- `AccountCommandPreconditionTests` invokes the same internal checks called
+  after each production command loads its `DepositAccount`. Transaction checks
+  cover no account, currency mismatch, frozen-state rejection, exact
+  available-balance acceptance and overdraw/over-hold rejection, duplicate or
+  missing holds, and missing product terms. Lifecycle checks cover missing
+  accounts, allowed/denied transitions, active-hold rejection before the
+  nonzero-balance close check, and zero-balance close acceptance. The
+  test-built aggregate states use the real `DepositAccount` event applier,
+  fixed synthetic dates/IDs and supported product terms. Each decision test
+  confirms the precondition function leaves aggregate state unchanged.
+- `AccountReadAccessInvariantTests` directly exercises the production
+  customer-to-Party ownership predicate for matching, mismatched and absent
+  Party claims, missing account ownership, and a non-customer role.
+- `ProductCommandPreconditionTests` exercises the production publish-version
+  guard: missing product/version (`404`), retired products (`409`), repeated
+  publication (idempotent success), rejection of publishing an older version
+  after a later version, and acceptance of the newest unpublished version.
+  Aggregate state is unchanged by the guard.
+- Both checks are internal and production-wired; `InternalsVisibleTo` is
+  limited to `CoreBanking.Tests`. No Marten session, event stream, broker,
+  query result, transactional write or external service is faked. Existing
+  Aspire command tests remain necessary to prove storage, HTTP results,
+  idempotency, events/outbox and no-write transaction behavior.
+
+The focused Release build/test selector passed **26/26**, 0 failed and
+0 skipped, in **16 ms**:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~AccountCommandPreconditionTests|FullyQualifiedName~AccountReadAccessInvariantTests|FullyQualifiedName~ProductCommandPreconditionTests|FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~ProductDomainInvariantTests|FullyQualifiedName~ProductTermsInvariantTests' \
+  --verbosity quiet
+```
+
+The updated complete CI fast selector passed **123/123**, 0 failed and
+0 skipped, in **1 s**, with no Aspire collection or infrastructure:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~BankTenantRegistryTests|FullyQualifiedName~TenantProvisioningTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~GLJournalInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~ProductDomainInvariantTests|FullyQualifiedName~AccrualDomainInvariantTests|FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~AccountCommandPreconditionTests|FullyQualifiedName~AccountReadAccessInvariantTests|FullyQualifiedName~ProductCommandPreconditionTests|FullyQualifiedName~SyntheticTestDataContractTests|FullyQualifiedName~AccrualAndFinanceClockTests|FullyQualifiedName~AccrualScheduleTests|FullyQualifiedName~PartyRealmFixtureTests|FullyQualifiedName~CritterWatchConfigurationTests|FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~AccountAuthorizationHttpTests' \
+  --verbosity quiet
+```
+
+Because production guard extraction was made, the bounded affected Aspire
+integration selector was also run with the existing fixture after confirming
+its fixed ports were free. `AccountTransactionTests` and `ProductCatalogTests`
+passed **26/26**, 0 failed and 0 skipped, in **1m28s**:
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~AccountTransactionTests|FullyQualifiedName~ProductCatalogTests' \
+  --verbosity quiet
+```
+
+The existing NU1507 multiple-package-source warnings appeared during the
+focused build; there were no build errors. `git diff --check` passed.
+This evidence is narrow: Party eligibility/onboarding still depends on
+tenant-scoped persisted projections, Account opening still queries eligible
+Party and published Product documents, and product-term date ordering still
+belongs to the persisted command. Their current Aspire tests remain the
+evidence; no fast persistence simulation or corpus-wide rule-coverage claim is
+made.
 
 ## Not proved
 

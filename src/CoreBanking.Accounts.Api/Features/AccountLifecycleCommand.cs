@@ -67,14 +67,9 @@ internal static class AccountLifecycleCommand
 
         var eventStream = await session.Events.FetchForWriting<DepositAccount>(accountId, cancellationToken);
         var account = eventStream.Aggregate;
-        if (account is null)
-            return Failed(AccountLifecycleFailure.AccountNotFound);
-        if (!AllowedTransition(operation, account.Status))
-            return Failed(AccountLifecycleFailure.InvalidTransition);
-        if (operation == AccountLifecycleOperation.Close && account.HeldAmount != 0)
-            return Failed(AccountLifecycleFailure.ActiveHolds);
-        if (operation == AccountLifecycleOperation.Close && account.CurrentBalance != 0)
-            return Failed(AccountLifecycleFailure.NonzeroBalance);
+        var preconditionFailure = EvaluatePreconditions(operation, account);
+        if (preconditionFailure != AccountLifecycleFailure.None)
+            return Failed(preconditionFailure);
 
         var actor = http.User.Identity?.Name;
         var subject = http.User.FindFirst("sub")?.Value;
@@ -158,6 +153,21 @@ internal static class AccountLifecycleCommand
         AccountLifecycleFailure.NonzeroBalance => Results.Conflict(new { error = "An account must have a zero balance before it can be closed." }),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome.Failure, "Unsupported account lifecycle failure.")
     };
+
+    internal static AccountLifecycleFailure EvaluatePreconditions(
+        AccountLifecycleOperation operation,
+        DepositAccount? account)
+    {
+        if (account is null)
+            return AccountLifecycleFailure.AccountNotFound;
+        if (!AllowedTransition(operation, account.Status))
+            return AccountLifecycleFailure.InvalidTransition;
+        if (operation == AccountLifecycleOperation.Close && account.HeldAmount != 0)
+            return AccountLifecycleFailure.ActiveHolds;
+        if (operation == AccountLifecycleOperation.Close && account.CurrentBalance != 0)
+            return AccountLifecycleFailure.NonzeroBalance;
+        return AccountLifecycleFailure.None;
+    }
 
     private static bool AllowedTransition(AccountLifecycleOperation operation, string status) => operation switch
     {

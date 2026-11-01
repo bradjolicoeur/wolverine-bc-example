@@ -46,13 +46,34 @@ that rejected interest capitalization does not mutate the aggregate. Both
 classes use the shared fixed date/time and purpose-scoped IDs; they require no
 AppHost, database, broker, KYC service, credentials, or wall-clock values.
 
+`AccountCommandPreconditionTests` invokes the pure precondition checks used by
+the production transaction and lifecycle commands against actual
+`DepositAccount` instances. It covers loaded-account absence, currency/state,
+available-funds and hold boundaries, product-term availability, lifecycle
+transition rules, and close gates. `AccountReadAccessInvariantTests` directly
+checks the production customer-to-Party ownership predicate.
+`ProductCommandPreconditionTests` exercises the production publish-version
+guard for missing, retired, repeated and out-of-order versions. These tests do
+not fake Marten sessions or claim to prove persistence/transaction behavior;
+the Aspire-backed command tests remain the evidence for persisted no-write
+rejection.
+
 `ProductTermsInvariantTests` checks the production `ProductTerms.IsValid`
 boundaries and rejects unsupported currencies, rates, fee rules, day-count
 conventions and rounding policies. `ProductDomainInvariantTests` applies
 fixed draft, terms, publication and retirement facts to the production
-`DepositProduct` aggregate. It verifies event application and state only;
-effective-date/version ordering and lifecycle command guards remain covered by
-the Aspire-backed `ProductCatalogTests`.
+`DepositProduct` aggregate. It verifies event application and state; the fast
+publish-command guard is covered separately, while effective-date version
+definition and persisted lifecycle behavior remain covered by the
+Aspire-backed `ProductCatalogTests`.
+
+Run the isolated domain and command-precondition slice with:
+
+```sh
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~AccountCommandPreconditionTests|FullyQualifiedName~AccountReadAccessInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~ProductDomainInvariantTests|FullyQualifiedName~ProductCommandPreconditionTests' \
+  --verbosity quiet
+```
 
 `AccrualDomainInvariantTests` checks the production account snapshot's
 business-date balance and latest-input selection, then applies fixed daily and
@@ -157,7 +178,9 @@ then executes the following sequential stages:
    `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
    `ProductTermsInvariantTests`, `ProductDomainInvariantTests`,
    `AccrualDomainInvariantTests`, `PartyDomainInvariantTests`,
-   `DepositAccountInvariantTests`, `SyntheticTestDataContractTests`,
+   `DepositAccountInvariantTests`, `AccountCommandPreconditionTests`,
+   `AccountReadAccessInvariantTests`, `ProductCommandPreconditionTests`,
+   `SyntheticTestDataContractTests`,
    `AccrualAndFinanceClockTests`,
    `AccrualScheduleTests`, `PartyRealmFixtureTests`,
    `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and
