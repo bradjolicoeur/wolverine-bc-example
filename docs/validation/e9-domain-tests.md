@@ -271,6 +271,59 @@ belongs to the persisted command. Their current Aspire tests remain the
 evidence; no fast persistence simulation or corpus-wide rule-coverage claim is
 made.
 
+## Deterministic fixture gate reconciliation — 2026-11-01
+
+Static review completed at **2026-11-01T10:21:27-05:00** revisited the remaining
+E9-S1 clock/tenant/builder checkbox after the fast command-precondition block.
+This is a documentation-only audit, not a new test execution.
+
+The current CI fast selector selects **19 classes in 17 C# source files**.
+Those selected files contain no direct `DateTimeOffset.UtcNow`/`Now`,
+`DateTime.UtcNow`/`Now`/`Today`, `Guid.NewGuid`, `Task.Delay` or `Thread.Sleep`
+calls. This source check is not a transitive wall-clock-freedom guarantee:
+`SyntheticTestDataContractTests` deliberately calls the helper's random
+integration-scope builders to verify uniqueness, and framework/host internals
+are not business-time fixtures.
+
+Direct review found no remaining incidental business-time or tenant-input gap
+in the bounded domain/command-precondition slice:
+
+- `CommandPreconditionTests`, Party, DepositAccount, Product and Accruals
+  domain fixtures already use fixed synthetic dates/timestamps and
+  purpose-scoped identities. Exact balance/hold thresholds are asserted
+  without sleeps or persistence simulation.
+- Finance journal fixtures use either the shared builder or explicit fixed
+  identities and distinct historical business/source/posting times. The
+  latter distinction is intentional replay coverage, not an incidental clock.
+- `AccrualAndFinanceClockTests` supplies a manual `TimeProvider` to the
+  production statement revision factory and verifies both original and
+  corrected issue times. Its fixed leap-day occurrence and
+  `AccrualScheduleTests` cover occurrence-derived dates, daylight-saving
+  cutoffs, month-end and delayed handling without waiting for a live calendar.
+- Tenant registry/provisioning tests use the synthetic bank registry and
+  in-memory mappings; the shared helper already verifies stable construction,
+  replay identity, synthetic labels and the disposable realm allowlist.
+
+The latest execution evidence remains **123/123 CI fast tests** and
+**26/26 affected Accounts/Product integration tests** from the preceding
+block, plus its successful Release build; these are historical results, not
+reruns here. No production source, test, CI selector, public API, schema or
+accepted clock boundary changed. No AppHost or container was started.
+
+**Gate disposition:** the bounded fast/domain fixture portion is satisfied;
+the broad parent checkbox remains unchecked pending an explicit scope decision
+on accepting the documented live OIDC expiry, due recurrence/current bank
+calendar, historical period/replay bracketing, run-isolation and lifecycle
+deadline exceptions as part of that contract. Those exceptions are not missing
+shared-helper coverage and must not be replaced with stale fixed dates, fake
+live JWT expiry or colliding persisted IDs just to check the parent box.
+Accounts, Party and Products persistence-bound fact stamping also still uses
+wall time; widening their handlers into a new clock architecture is outside
+this bounded review. Further universal clock coverage would require separately
+scoped production work, not another fabricated fixture test.
+The broader E9-S1 fast-rule and other-context HTTP scope remains partial
+independently of this fixture reconciliation.
+
 ## Not proved
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or

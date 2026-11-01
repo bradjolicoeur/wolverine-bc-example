@@ -38,6 +38,16 @@ must instead be reused explicitly. `DemoIdentity` accepts only the
 Imported fixture credentials are used in memory for local test authentication;
 tests do not read `.env` files or require production credentials.
 
+The [2026-11-01 bounded fixture audit](../../docs/validation/e9-domain-tests.md#deterministic-fixture-gate-reconciliation--2026-11-01)
+found no incidental business-clock gap in the current fast/domain command
+slice. This is not a claim that all fast helper calls or integration tests are
+deterministic: the helper contract deliberately verifies random scope
+uniqueness, while live JWT expiry, due recurrence/current bank calendar,
+historical period/replay bracketing and infrastructure deadlines retain their
+documented live-time boundaries. The broad E9-S1 fixture checkbox remains
+unchecked pending explicit acceptance of that scope; no handler clock
+architecture change is implied.
+
 `PartyDomainInvariantTests` directly exercises the synthetic KYC decision and
 the production Party event application that maps approval/rejection to
 eligibility state. `DepositAccountInvariantTests` applies fixed synthetic
