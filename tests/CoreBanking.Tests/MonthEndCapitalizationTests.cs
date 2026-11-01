@@ -29,7 +29,7 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
         using var accruals = fixture.Application.CreateHttpClient("accruals-service");
         await using var products = new ProductProbe(fixture);
 
-        var businessDate = LastCompletedMonthEnd();
+        var businessDate = IsolatedMonthEnd(await ReadOpeningAccountsAsync());
         var currencies = new[] { "USD", "CAD", "EUR" };
         var accountIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
         var productIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
@@ -42,18 +42,26 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             accountIds.Add(currency, await OpenAccountAsync(identity, teller, product, currency, businessDate));
         }
 
-        await WaitForAccrualSnapshotsAsync(accountIds.Values);
+        var periodOpenings = (await ReadOpeningAccountsAsync())
+            .Where(opening => opening.BusinessDate <= businessDate)
+            .ToArray();
+        await WaitForAccrualSnapshotsAsync(periodOpenings.Select(opening => opening.AccountId));
+        var expectedDailyProducts = periodOpenings
+            .Select(opening => (opening.ProductId, opening.ProductVersion, opening.Currency))
+            .Distinct()
+            .ToArray();
         await RequestDailyAsync(accruals, ops, businessDate);
 
         JsonElement[] dailyReceipts = [];
         await DurabilityProbe.UntilAsync(async () =>
         {
             dailyReceipts = await ReadDocumentsAsync("finance-demobank", "mt_doc_dailyaccrualcompletionreceipt");
-            return currencies.All(currency => dailyReceipts.Any(receipt =>
+            return expectedDailyProducts.All(product => dailyReceipts.Any(receipt =>
                 Get(receipt, "businessDate").GetString() == businessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) &&
-                Get(receipt, "currency").GetString() == currency &&
-                Get(receipt, "productId").GetGuid() == productIds[currency]));
-        }, "Finance persisted the real daily accrual receipts for all synthetic products");
+                Get(receipt, "currency").GetString() == product.Currency &&
+                Get(receipt, "productId").GetGuid() == product.ProductId &&
+                Get(receipt, "productVersion").GetInt32() == product.ProductVersion));
+        }, "Finance persisted daily accrual receipts for every product opened by period end");
 
         var financeJournalCounts = new Dictionary<Guid, long>();
         foreach (var currency in currencies)
@@ -209,20 +217,39 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             await WaitForAccountTransactionAsync(identity, teller, accountId,
                 "InterestCapitalized", businessDate);
 
+        using var freshTrialBalance = await WaitForFreshTrialBalanceAsync(identity, auditor);
+        Assert.True(Get(freshTrialBalance.RootElement, "isCurrent").GetBoolean());
+        Assert.True(Get(freshTrialBalance.RootElement, "projectionPosition").GetInt64() >=
+                    Get(freshTrialBalance.RootElement, "projectionTargetPosition").GetInt64());
+
         using var close = await identity.SendFinanceAsync(HttpMethod.Post, "/api/finance/periods/close", ops,
             new CloseAccountingPeriodV1(Tenant, Guid.NewGuid(), periodId, businessDate, businessDate));
         Assert.Equal(HttpStatusCode.Accepted, close.StatusCode);
 
         JsonDocument? closed = null;
-        await DurabilityProbe.UntilAsync(async () =>
+        try
         {
-            using var response = await identity.SendFinanceAsync(
-                HttpMethod.Get, $"/api/finance/periods/{periodId:D}", auditor);
-            if (response.StatusCode != HttpStatusCode.OK) return false;
-            closed?.Dispose();
-            closed = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
-            return closed is not null;
-        }, "Finance closed the period after consuming daily and capitalization completion receipts");
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                using var response = await identity.SendFinanceAsync(
+                    HttpMethod.Get, $"/api/finance/periods/{periodId:D}", auditor);
+                if (response.StatusCode != HttpStatusCode.OK) return false;
+                closed?.Dispose();
+                closed = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
+                return closed is not null;
+            }, "Finance closed the period after consuming daily and capitalization completion receipts");
+        }
+        catch (TimeoutException exception)
+        {
+            var closeRejections = await identity.ScalarAsync("finance-demobank", """
+                select coalesce(jsonb_agg(exception_message), '[]'::jsonb)::text
+                from wolverine_dead_letters
+                where exception_type = 'System.InvalidOperationException'
+                  and exception_message like 'Accounting period cannot close%'
+                """);
+            throw new TimeoutException(
+                $"{exception.Message} Finance close rejection reasons: {closeRejections}", exception);
+        }
         using (closed)
         {
             Assert.Equal(Tenant, Get(closed!.RootElement, "tenantId").GetString());
@@ -246,6 +273,54 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             group => Assert.Equal(0m, group.Sum(line => Get(line, "balance").GetDecimal())));
 
         await AssertEmptyCurrencyCompletionsAsync(identity);
+    }
+
+    private async Task<OpeningAccount[]> ReadOpeningAccountsAsync()
+    {
+        await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync("finance-demobank"));
+        await connection.OpenAsync(Cancellation);
+        await using var command = new NpgsqlCommand("""
+            select distinct stream_id, data::text
+            from mt_events
+            where coalesce(data->>'sourceFactType', data->>'SourceFactType') = 'AccountOpened'
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync(Cancellation);
+        var openings = new List<OpeningAccount>();
+        while (await reader.ReadAsync(Cancellation))
+        {
+            using var data = JsonDocument.Parse(reader.GetString(1));
+            var value = data.RootElement;
+            if (!TryGet(value, "productId", out var productId) || productId.ValueKind == JsonValueKind.Null ||
+                !TryGet(value, "productVersion", out var productVersion) ||
+                productVersion.ValueKind == JsonValueKind.Null)
+                continue;
+
+            var product = productId.GetGuid();
+            var version = productVersion.GetInt32();
+            if (product == Guid.Empty || version <= 0) continue;
+            openings.Add(new OpeningAccount(
+                reader.GetGuid(0), product, version, Get(value, "currency").GetString()!,
+                DateOnly.Parse(Get(value, "businessDate").GetString()!)));
+        }
+
+        return openings.ToArray();
+    }
+
+    private async Task<JsonDocument> WaitForFreshTrialBalanceAsync(IdentityProbe identity, string auditor)
+    {
+        JsonDocument? result = null;
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            using var response = await identity.SendFinanceAsync(
+                HttpMethod.Get, "/api/finance/trial-balance", auditor);
+            if (response.StatusCode != HttpStatusCode.OK) return false;
+            result?.Dispose();
+            result = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
+            return result is not null && Get(result.RootElement, "isCurrent").GetBoolean() &&
+                   Get(result.RootElement, "projectionPosition").GetInt64() >=
+                   Get(result.RootElement, "projectionTargetPosition").GetInt64();
+        }, "Finance trial balance reaches the event-store position before period close");
+        return result!;
     }
 
     private async Task AssertEmptyCurrencyCompletionsAsync(IdentityProbe identity)
@@ -493,12 +568,38 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
         element.EnumerateObject().First(property =>
             property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
 
+    private static bool TryGet(JsonElement element, string name, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            value = property.Value;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
     private static DateOnly LastCompletedMonthEnd()
     {
         var today = BankBusinessToday();
         var firstOfThisMonth = new DateOnly(today.Year, today.Month, 1);
         return firstOfThisMonth.AddDays(-1);
     }
+
+    private static DateOnly IsolatedMonthEnd(OpeningAccount[] existingOpenings)
+    {
+        var latestMonthEnd = LastCompletedMonthEnd();
+        if (existingOpenings.Length == 0) return latestMonthEnd;
+
+        var earliestOpeningDate = existingOpenings.Min(opening => opening.BusinessDate);
+        if (latestMonthEnd < earliestOpeningDate) return latestMonthEnd;
+        return new DateOnly(earliestOpeningDate.Year, earliestOpeningDate.Month, 1).AddDays(-1);
+    }
+
+    private sealed record OpeningAccount(
+        Guid AccountId, Guid ProductId, int ProductVersion, string Currency, DateOnly BusinessDate);
 
     private static DateOnly BankBusinessToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,

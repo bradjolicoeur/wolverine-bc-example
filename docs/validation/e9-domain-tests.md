@@ -1302,8 +1302,62 @@ No `.squad` state edits, dependency installation, commit, push, or artifact
 registration occurred; pre-existing dirty state files and unrelated processes
 were preserved. `git diff --check` passed.
 
-The restart/replay/authorization/provenance blocker is resolved by the
-process-tree correction. The **unfiltered 341-case regression remains open**:
-these finalized targeted reports do not establish a full-suite pass. The next
-step is a separately authorized bounded full-suite validation, not another
-exit-134-only diagnostic reproduction.
+At this point the restart/replay/authorization/provenance blocker was resolved
+by the process-tree correction, but the unfiltered 341-case regression remained
+open. The subsequent completed full-suite result is recorded below.
+
+### Final unfiltered Release regression — 2026-11-01
+
+The Release solution build succeeded with the existing `NU1507` multiple-package-
+source warnings and no restore. The complete contract suite passed **64/64**,
+with **0 failed, 0 skipped**. The final unfiltered `CoreBanking.Tests` run
+completed **341 passed, 0 failed, 0 skipped** in **14m05s**
+(TRX test interval **09:42:00–09:56:05 -05:00**). The finalized report is
+`TestResults/aspire-final-3/aspire-final-3.trx`; the report contains all 341
+results and has no filter or test exclusions. A focused rerun of
+`MonthEndCapitalizationTests` passed **1/1** before the full run.
+
+Commands:
+
+```sh
+dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --logger "console;verbosity=normal" \
+  --logger "trx;LogFileName=contracts.trx" \
+  --results-directory TestResults/contracts \
+  -- RunConfiguration.TreatNoTestsAsError=true
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+  --configuration Release --no-build --no-restore \
+  --logger "console;verbosity=normal" \
+  --logger "trx;LogFileName=aspire-final-3.trx" \
+  --results-directory TestResults/aspire-final-3 \
+  -- RunConfiguration.TreatNoTestsAsError=true
+```
+
+The full-suite invocation above has no filter and no static skips; the report
+is ignored under `TestResults/`. The contracts report is
+`TestResults/contracts/contracts.trx`.
+
+The first completed unfiltered run after the Finance process-tree fix had
+**340 passed, 1 failed, 0 skipped**: the month-end test timed out waiting for
+Finance to close the period. A projection-freshness wait alone did not resolve
+the failure. A subsequent diagnostic run showed the shared Aspire fixture also
+contained historical Finance `AccountOpened` journal facts for which Accruals
+had no corresponding account snapshots. The period-close handler correctly
+required daily receipts for all opening products on or before the period end,
+so selecting the latest month end accidentally included unrelated earlier
+test data. The test now chooses a completed month end before the earliest
+pre-existing synthetic account opening date, then waits for the period's own
+Accruals snapshots and completion receipts. This keeps the real daily accrual,
+multi-currency capitalization, replay, period-close, and balanced projection
+assertions intact while isolating the scenario's business date. No production
+code changed.
+
+Before the final Aspire run, fixed test/AppHost ports `18080–18087` and dashboard
+port `15888` were clear. After fixture disposal, those ports remained clear;
+`podman ps -a` and the volume inventory were empty. No process or container was
+terminated manually, and the six pre-existing Finance processes and unmatched
+orphans were left untouched. No dependencies were installed; no `.squad` state
+was edited, and no commit or push was made. `git diff --check` passed.

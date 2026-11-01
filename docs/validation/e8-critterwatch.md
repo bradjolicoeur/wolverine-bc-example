@@ -43,7 +43,7 @@ env -u JASPERFX__LICENSEKEY PATH=/opt/podman/bin:$PATH ASPIRE_CONTAINER_RUNTIME=
 
 The focused selector passed **4/4** tests: two isolated license-configuration tests and two console/telemetry smoke tests. The test-project build succeeded.
 
-`NU1507` is the repository's existing central-package/multiple-source restore warning. The AppHost also emits the existing `ASPIRE010` warning because its CLI bundle is disabled. E8-S1 validation is limited to these focused tests; the full suite and licensed actions were not run.
+`NU1507` is the repository's existing central-package/multiple-source restore warning. The AppHost also emits the existing `ASPIRE010` warning because its CLI bundle is disabled. E8-S1-specific runtime evidence is limited to these focused tests; the later full-suite regression is recorded in [E9 validation](e9-domain-tests.md#final-unfiltered-release-regression--2026-11-01). Licensed CritterWatch actions remain unverified.
 
 ## E8-S2 operations and failure recovery
 
