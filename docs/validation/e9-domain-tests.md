@@ -1168,3 +1168,48 @@ the preceding exhausted-replay harness disposal—before conducting any further
 test run. The test-owned DCP listener, containers and runner were cleaned up;
 pre-existing/uncertain processes were left untouched. No `.squad` state,
 commit, or push was made.
+
+### Finance exit trace follow-up — 2026-11-01
+
+The authorized bounded expanded selector
+`FinanceServiceRestartTests|FinanceJournalRecoveryTests|AccessPolicyTests|ServiceProvenanceTests`
+completed in **7m54s** with **29 passed, 13 failed, 0 skipped** and a completed
+TRX. Twelve failures were AccessPolicy Finance HTTP timeouts; the other was the
+tracked transient-retry test's post-harness Finance HTTP probe. This was the
+same failing class of reproduction, not a full-suite result.
+
+Typed Aspire resource notifications, the Finance resource log stream, the
+resource snapshot's PID/state/timestamps/exit code, and an OS `Process.Exited`
+watch attached to the Aspire-owned child were captured. The replacement
+Finance PID **22934** was `Running` after the restart. In the following
+`TrackedDurableAccountOpenedReplaysExhaustedErrorAfterRepairAndPersistsOnce`
+case, storage repair was recorded at **2026-11-01T06:34:11.127934Z**. The
+replacement process's Aspire stop timestamp was
+**2026-11-01T06:34:19.441821Z** and the resource changed to **Finished** with
+**exit code 134**. This was before replay completed at
+**2026-11-01T06:34:32.300928Z** and before harness disposal began at
+**2026-11-01T06:34:32.319240Z**. The isolated harness therefore did not cause
+this observed exit during disposal; the process ended while the replay case was
+still running. The OS exit callback could not read `Process.ExitCode`, but the
+Aspire snapshot supplied the exit code and stop timestamp.
+
+Two subsequent targeted Finance-only runs reproduced the same transition while
+executing the restart/replay sequence: replacement PIDs **25300** and **26039**
+both ended with Aspire exit code **134** during the exhausted-error replay.
+Both selectors completed **9/9, 0 failed, 0 skipped**; in the first, the later
+bounded Finance HTTP recovery probe also passed. Thus this exit is correlated
+with the replay interval, but it does not by itself prove the cause of the
+expanded selector's HTTP timeouts.
+
+The root cause remains **unknown**, and no production or test-behavior fix is
+justified. Aspire's live Finance log watch produced no classifiable
+Kestrel/ApplicationLifetime/error entries; its completed-resource log
+snapshot contained **0 lines**, so there was no child exception or shutdown
+reason to correlate with exit 134. The code only establishes the exact
+resource transition and its timing, not why the child terminated. Instrumented
+test code was removed. The exit traces and completed TRX reports remain in
+Copilot session files; protected ports were clear and no Podman containers
+remained after each run. Pre-existing Finance/Aspire processes were untouched,
+and no commit, push or `.squad` state edit was made. Do not retry the full suite
+or change production behavior until a diagnostic source can expose the Finance
+child's terminating stderr/application-lifetime reason.
