@@ -1,7 +1,7 @@
 # Core Banking Example — Implementation Plan
 
 **Source:** [Proposal 05 — Multi-tenant core banking system of record](../proposals/05-core-banking.md)  
-**Status:** Implementation tracker; E0–E6 code is present, with E5/E6 runtime validation partly recorded. Later epics and listed acceptance gaps remain open.
+**Status:** E0–E11 epic task checklists are checked; E9-S1 is complete for Brad's accepted example scope (2026-11-01). The separate Definition of Done and demo-readiness aggregate checklists below remain unchecked and have not been reconciled by this documentation-only scope acceptance.
 **Target:** A synthetic, local-only bank core demonstrating Wolverine, Marten, RabbitMQ, CritterWatch and .NET Aspire.
 
 ## Goals
@@ -486,19 +486,24 @@ passing [2026-10-31 restart verification](../validation/e8-critterwatch.md#in-fl
 
 **E9-S1 — Domain and HTTP tests.** *As a maintainer, I want fast tests for domain invariants and endpoints so that regressions are caught before infrastructure tests.* **Owner:** Tester · **Size:** L
 
-Acceptance criteria:
-- Account/product/party/accrual/GL decisions have unit tests for core rules.
+**Status:** Complete for the explicitly accepted example scope. On 2026-11-01,
+Brad accepted “current fast guards plus real-persistence integration coverage
+as the example’s E9-S1 scope, documenting limitations.” This supersedes the
+earlier partial-scope disposition, not the limitations of individual fixtures.
+
+Acceptance criteria (accepted example scope):
+- Account/product/party/accrual/GL core rules have the documented fast invariant/precondition guards plus real-persistence command integration coverage; exhaustive offline unit coverage of every command is not required or claimed.
 - HTTP behavior is covered through Alba with tenant authorization and expected responses.
 - No test requires real KYC, bank, payment or CritterWatch commercial service.
 
 Tasks:
 - [x] Keep context/domain tests in the existing `CoreBanking.Tests` project and shared contract tests in `CoreBanking.Contracts.Tests`; organize by test class and CI selector instead of creating per-context projects.
-- [x] Add fast tests for exposed Product and Accruals pure surfaces: product terms validation and event application, account snapshot business-date reads, and daily/capitalization batch state and replay-deduplication reducers. Extract daily interest/fee rounding to a behavior-preserving internal pure calculator used by the production handler and tested without persistence. Product publication state/version preconditions now also have a fast pure guard test; persistence and product-term definition guards remain covered by integration tests. The broad per-context fast-test requirement remains incomplete.
+- [x] Add fast tests for exposed Product and Accruals pure surfaces: product terms validation and event application, account snapshot business-date reads, and daily/capitalization batch state and replay-deduplication reducers. Extract daily interest/fee rounding to a behavior-preserving internal pure calculator used by the production handler and tested without persistence. Product publication state/version preconditions now also have a fast pure guard test; persistence and product-term definition guards remain covered by integration tests. This combination meets the accepted example scope, without claiming exhaustive per-command unit coverage.
 - [x] Add Alba tests for Accounts Wolverine.Http registration, status/error responses, authorization and tenant path handling; pinned Alba/Wolverine.Http setup is runtime verified. This bounded Accounts coverage does not claim every context's HTTP surface.
   - [x] Pin Alba 8.5.3 and exercise real production Accounts read-route discovery and `AccountRead` metadata in an infrastructure-free host: anonymous `401` challenges on both routes, unknown-route `404`, all five allowed roles reaching the real endpoint/read path for an unknown account (`404`), unrelated-role `403`, and tenant-route mismatch `403` before querying. Synthetic test claims bypass JWT validation; no successful persisted account response or full production startup is claimed. [Targeted validation](../validation/e9-domain-tests.md#authenticated-follow-up--2026-10-31).
   - [x] Execute production Accounts `Program` through Alba with real PostgreSQL/Marten in fixture-owned schemas and the disposable Keycloak realms. Verify successful persisted scoped/unscoped reads for both banks and all five roles, response fields/canonical tenants, real missing-account `404`, anonymous/tampered-signature `401`, forbidden service identities and tenant paths, customer ownership and cross-database isolation. Both write routes also exercise authentication/role denials and invalid-request `400` without events. External Wolverine transports are disabled only on this host; no Rabbit delivery or successful account-opening flow is claimed. The other production HTTP contexts are covered by the following independent bullets. [Production-host validation](../validation/e9-domain-tests.md#production-accounts-alba-and-persistence--2026-10-31).
 - [x] Expand production Alba HTTP coverage to Party and Products for both banks using the shared Aspire infrastructure, real Keycloak JWT validation and per-run schemas. Cover defined scoped routes, persisted registration/profile/KYC and draft/terms/publication/catalog/retirement workflows; customer-owned Party profile access, allowed read-policy boundaries, anonymous/tampered-token and role/tenant denials, missing resources and representative invalid/conflicting commands. Read-only/denied/error calls preserve stable business/event/outbox rows in both contexts' master and bank schemas. External transports are disabled only in these hosts; no duplicate consumers or broker-delivery claim. Final combined selector **108/108**, **0 failed/0 skipped**, **1m38s** adapter duration (113s wall); final Release build **0 errors/17 NU1507 warnings**, **0.85s**. No post-change full-suite run. [Route matrix, commands and limits](../validation/e9-domain-tests.md#production-party-and-products-alba-http--2026-11-01).
-- [x] Add production Finance and Accruals Alba coverage for both banks using real Keycloak JWT validation, isolated Marten/Wolverine schemas, persisted Finance projection/period/statement responses, representative role/tenant/input denials, and queued close/statement/daily/month-end commands with audit metadata. Development-only month-end mapping is verified. `202 Accepted` is not treated as a completed close, statement or accrual run; external transports are disabled and no broker-delivery claim is made. Combined Accounts/Party/Products/Finance/Accruals production HTTP selector **44/44**, **0 failed/0 skipped**, **17s** test-adapter duration; Release build **0 errors/16 NU1507 warnings**. No full-suite rerun. [Routes, assertions, cleanup and evidence](../validation/e9-domain-tests.md#production-finance-and-accruals-alba-http--2026-11-01). The broader E9-S1 fast-rule requirement remains open.
+- [x] Add production Finance and Accruals Alba coverage for both banks using real Keycloak JWT validation, isolated Marten/Wolverine schemas, persisted Finance projection/period/statement responses, representative role/tenant/input denials, and queued close/statement/daily/month-end commands with audit metadata. Development-only month-end mapping is verified. `202 Accepted` is not treated as a completed close, statement or accrual run; external transports are disabled and no broker-delivery claim is made. Combined Accounts/Party/Products/Finance/Accruals production HTTP selector **44/44**, **0 failed/0 skipped**, **17s** test-adapter duration; Release build **0 errors/16 NU1507 warnings**. No full-suite rerun at that stage; the subsequent accumulated run passed **367/367**. [Routes, assertions, cleanup and evidence](../validation/e9-domain-tests.md#production-finance-and-accruals-alba-http--2026-11-01). E9-S1 is complete for the subsequently accepted fast-guard plus real-persistence integration scope.
 - [x] Exercise JWT validation and endpoint authorization for both banks using valid tokens and invalid expired, wrong-audience, unknown-issuer and mismatched-tenant tokens, plus cross-bank requests; never use production signing keys. `IdentityTokenTests` uses Keycloak-issued tokens for wrong-audience/expiry and tenant-claim cases, an ephemeral locally generated RSA key for the untrusted issuer, and valid teller tokens for cross-bank denials; `AccessPolicyTests` covers all five roles in both realms. These are Aspire integration tests, not deterministic offline JWT fixtures. See [E11 identity validation](../validation/e11-identity.md#final-e11-validation-2026-10-20) for the recorded live run.
 - [x] In integration tests, exercise browser-facing login and token validation for both realms; assert authority/discovery issuer, token `iss`, callback URL and browser/container host alignment. `BrowserFacingLoginTests` performs a headless, form-driven authorization-code + S256 PKCE flow against real Keycloak for both realms, checks state/nonce/callback and issuer/audience claims, then sends the access token to production Accounts `/ping`. It verifies browser-facing `localhost` metadata and callback alignment; it does not launch a visual browser or containerize the API. See [E9 login regression](../validation/e9-domain-tests.md#authorization-code-login-regression--2026-10-31).
 - [x] Cover product immutability, party gating, lifecycle, rounding, journal balance, timestamp replay vs business-effective time, and async projection lag/rebuild for tenant DBs. Existing successful test evidence is mapped in [E9 domain-test audit](../validation/e9-domain-tests.md#existing-domain-coverage-audit).
@@ -518,8 +523,8 @@ Tasks:
   - [x] Use fixed synthetic IDs, timestamps, business dates and journal inputs for the Finance aggregate slice; no wall-clock reads, external services or credentials.
   - [x] Use a fixed business date and synthetic ProductTerms/fee-rule values for the product invariant slice; no infrastructure, external services or credentials.
 
-E9-S1 remains partial, but production HTTP coverage is no longer limited to
-Accounts: production Alba fixtures now exercise all five contexts (Accounts,
+E9-S1 is complete for Brad's accepted scope. Production Alba fixtures exercise
+all five contexts (Accounts,
 Party, Products, Finance and Accruals) with real JWT validation, isolated
 persistence, representative persisted reads/workflows, and policy, tenant and
 validation coverage for both banks. The combined five-context selector passed
@@ -535,12 +540,15 @@ state, Accruals calculations and batch reducers, Party KYC/eligibility state,
 DepositAccount state, customer ownership, and extracted Accounts lifecycle
 and Product publish-version preconditions. They do not replace Marten lookup,
 commit, onboarding, product-term-definition or message-delivery integration
-coverage. The remaining E9-S1 gap is specifically that the current focused
-fast suite is not an accepted, exhaustive per-context inventory of every
-business command decision. To close this gate, either accept and document the
-finite invariant/precondition scope above, or identify uncovered decision
-rules by context and add only those missing fast tests; do not treat the
-current counts alone as proof that every rule is covered.
+coverage. Brad accepted this finite fast-guard plus real-persistence
+integration combination; it is not an exhaustive per-context inventory of
+every business command decision, and passing counts alone do not prove every
+rule is covered. The shared synthetic fixture contract and documented live
+clock/run-isolation exceptions are also accepted. This does not require
+separate per-context test projects, universal clock injection, a full
+cross-product token/role/endpoint matrix, visual browser automation or licensed
+CritterWatch operator actions. Queued HTTP responses are not completion
+evidence; the persisted workflows and broker durability tests remain separate.
 
 The post-`e17d8dc` Release build, full contract suite and current CI fast
 selector passed with 0 build errors, 64/64 contracts and 123/123 fast tests
@@ -589,7 +597,7 @@ Tasks:
 
   **Historical 2026-11-01 result:** The earlier unfiltered Release suite completed **341/341**, **0 failed, 0 skipped**, with a finalized TRX; the report and shared-fixture month-end isolation are documented in [E9 validation](../validation/e9-domain-tests.md#final-unfiltered-release-regression--2026-11-01).
 
-  **Current accumulated result:** Post-E17 build/contracts/fast stages passed (**0 build errors/17 NU1507 warnings**, **64/64 contracts**, **123/123 fast**). Brad authorized stopping positively identified repository-only Aspire/Finance processes; no unrelated process or stored data was removed. One shared Accounts-health startup failure was followed by a passing **5/5** smoke probe and a final **unfiltered 367/367**, **0 failed/0 skipped/0 not executed**, **14m24.07s** run with a completed TRX. Owned runtime processes, ports, containers and volumes were clear after disposal; no fixture assertions or production code changed. The accumulated E9-S2 regression gate is closed. See [commands, failure history and cleanup](../validation/e9-domain-tests.md#authorized-cleanup-and-completed-accumulated-regression--2026-11-01). E9-S1's broader fast-rule scope remains separately partial; GitHub Actions execution is not claimed.
+  **Current accumulated result:** Post-E17 build/contracts/fast stages passed (**0 build errors/17 NU1507 warnings**, **64/64 contracts**, **123/123 fast**). Brad authorized stopping positively identified repository-only Aspire/Finance processes; no unrelated process or stored data was removed. One shared Accounts-health startup failure was followed by a passing **5/5** smoke probe and a final **unfiltered 367/367**, **0 failed/0 skipped/0 not executed**, **14m24.07s** run with a completed TRX. Owned runtime processes, ports, containers and volumes were clear after disposal; no fixture assertions or production code changed. The accumulated E9-S2 regression gate is closed. See [commands, failure history and cleanup](../validation/e9-domain-tests.md#authorized-cleanup-and-completed-accumulated-regression--2026-11-01). E9-S1 is also complete for Brad's subsequently accepted example scope; GitHub Actions execution is not claimed.
 
 ### E10 — Documentation and scripted demo
 

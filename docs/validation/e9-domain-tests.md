@@ -1,5 +1,13 @@
 # E9-S1 — Domain tests and production HTTP validation
 
+**Current disposition:** Complete for Brad's explicitly accepted example
+scope on 2026-11-01: current fast guards plus real-persistence command
+integration coverage, production HTTP across all five contexts, and the
+accepted live-clock fixture exceptions. Earlier partial-scope statements in
+the dated execution records below are historical, superseded by the
+[accepted disposition](#accepted-e9-s1-example-scope--2026-11-01); their fixture
+limitations and observed results remain valid.
+
 ## Scope and existing coverage
 
 These bounded slices add fast domain tests in the existing `CoreBanking.Tests`
@@ -198,10 +206,10 @@ and 0 skipped, using the same selector now listed in
 `core-banking-ci.yml`. No Aspire collection, AppHost or container was started.
 `git diff --check` passed.
 
-This closes the planned work for the currently exposed Product and Accruals
-pure surfaces, not all E9-S1 acceptance. The broad infrastructure-free
-per-context test requirement remains partial, and the broader Alba/full-startup
-coverage remains unchecked below.
+At this stage, the exposed Product and Accruals pure-surface work was closed,
+but broad per-context fast coverage and broader Alba/full-startup coverage
+were still partial. Subsequent five-context HTTP validation and Brad's
+accepted scope supersede that disposition; these focused results are retained.
 
 ## Fast command preconditions — 2026-11-01
 
@@ -326,10 +334,15 @@ Accounts, Party and Products persistence-bound fact stamping also still uses
 wall time; widening their handlers into a new clock architecture is outside
 this bounded review. Further universal clock coverage would require separately
 scoped production work, not another fabricated fixture test.
-The broader E9-S1 fast-rule and other-context HTTP scope remains partial
-independently of this fixture reconciliation.
+At this fixture-reconciliation stage, broader E9-S1 fast-rule and other-context
+HTTP scope was still partial. Subsequent five-context HTTP evidence and Brad's
+accepted E9-S1 scope close that disposition independently.
 
 ## Not proved
+
+**Historical assessment before the later HTTP, login, recovery and scope
+closures.** The current accepted disposition is recorded at the end of this
+document; fixture-specific limitations below remain valid.
 
 The domain-only runs above do not validate HTTP routing, Alba hosting or
 authorization; the bounded HTTP validation below covers the real Accounts read
@@ -1617,7 +1630,7 @@ writes, new agents, commits or pushes were performed. Pre-existing dirty
 Platform history and memory audit/index were preserved.
 
 This completes the selected Party/Products production HTTP block. Broader
-E9-S1 remains partial; the next bounded block is production Finance/Accruals
+At this stage, E9-S1 was partial; the next bounded block was production Finance/Accruals
 HTTP coverage. This evidence does not claim a complete role/input matrix,
 successful Accounts opening through Alba, or broker delivery through the
 isolated hosts.
@@ -1697,8 +1710,9 @@ cleanup; no process or shared container was manually stopped, and no existing
 shared data was reset. No `.env` files were read; credentials and tokens stayed
 in memory. The CI unfiltered infrastructure stage already includes this
 fixture, so no CI fast-selector change is needed. The full suite was not rerun:
-historical **341/341** evidence predates this block. Broader E9-S1 remains
-partial because its broad fast-rule requirement is still open.
+historical **341/341** evidence predates this block. At that stage, broader
+E9-S1 remained partial because its fast-rule scope was unaccepted. The later
+367/367 regression and explicit accepted scope supersede that disposition.
 
 ## Post-E17 verification gate — 2026-11-01
 
@@ -1812,9 +1826,60 @@ credential handling or database cleanup policy was changed.
 
 The current accumulated full-regression gate is closed by **367/367**; the
 earlier **341/341** result and startup-blocked attempt remain historical.
-E9-S1's separately unaccepted broad fast-rule scope remains partial; scoped
-completion still requires acceptance of the documented finite rule inventory
-or explicitly identified missing per-context decisions, not a new broad
-architecture review. GitHub Actions execution, visual UI validation and paid
+At that verification stage, E9-S1's broad fast-rule scope was still
+unaccepted. Brad's subsequent scoped acceptance below closes that disposition
+without widening the verified rule inventory. GitHub Actions execution, visual UI validation and paid
 CritterWatch actions are not claimed. No commit, push or `.squad` writes were
 performed; generated reports remain ignored.
+
+## Accepted E9-S1 example scope — 2026-11-01
+
+Brad explicitly accepted: “Accept current fast guards plus real-persistence
+integration coverage as the example’s E9-S1 scope, documenting limitations.”
+E9-S1 is therefore **complete for this finite teaching-example scope**:
+
+- Documented fast Finance/GL, Product, Accruals, Party and DepositAccount
+  invariant/reducer tests, plus production-wired Accounts lifecycle,
+  transaction, customer ownership and Product publication guards.
+- Real PostgreSQL/Marten command integration coverage for persisted decisions,
+  transaction/no-write behavior, onboarding and product terms, with broker,
+  duplicate/retry/replay and projection evidence kept distinct.
+- Production Alba hosts for Accounts, Party, Products, Finance and Accruals
+  over isolated schemas and real Keycloak JWT validation for both banks,
+  with context-appropriate persisted responses and representative
+  policy/tenant/error coverage.
+- The accepted shared synthetic data/tenant/clock contract, including its
+  documented live JWT expiry, schedule/current-calendar, historical
+  period/replay, run-isolation and lifecycle deadline exceptions.
+
+The existing **367/367** unfiltered Release report, **64/64** contracts and
+**123/123** current CI fast selector substantiate the implemented scope.
+Acceptance is documentation-only: no new tests, builds or runtime checks were
+performed for this disposition.
+
+Limitations remain unchanged: this is not exhaustive unit coverage of every
+business command, a requirement for separate per-context projects, universally
+wall-clock-free tests or deterministic production fact stamping. The isolated
+synthetic-claim Alba fixture does not validate JWT signatures/lifetimes.
+Production Alba hosts disable external transports and queued `202` responses
+do not prove a completed close, statement, accrual or broker delivery; separate
+persisted/broker tests provide that evidence. Representative authorization
+cases and the existing E11 tests do not claim an exhaustive token/role/route
+cross-product matrix. Headless authorization-code/PKCE checks are not visual
+browser/UI automation. GitHub Actions execution, licensed CritterWatch
+operator actions, real KYC/banking/rails, and production/compliance readiness
+remain unclaimed; they are not blockers for the accepted E9-S1 example scope.
+
+No E9-S1 tasks remain unchecked. The implementation plan's epic task lists are
+checked, but its separate **10 Definition of Done** and **14 demo-readiness**
+aggregate checkboxes remain unchecked. This scope acceptance does not certify
+those broader aggregates or silently check them: they include version/API
+reconciliation, startup/synthetic slices, identity/audit, append-only/ledger,
+durability, monitoring, full tests/clean demos and documentation sign-off.
+In particular, the readiness template still names `northbank` and a
+deterministic demo clock, whereas the accepted evidence uses the provisioned
+`demobank`/`harborcu` fixtures and documented live-clock exceptions. Those are
+remaining aggregate checklist reconciliation items, not newly invented
+implementation tasks or requirements to seed a third bank/change clock
+architecture. Optional unverified licensed/visual/CI execution remains
+distinct from that sign-off.

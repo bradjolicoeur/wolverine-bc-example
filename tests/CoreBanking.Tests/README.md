@@ -46,10 +46,31 @@ uniqueness, while live JWT expiry, due recurrence/current bank calendar,
 historical period/replay bracketing and infrastructure deadlines retain their
 documented live-time boundaries. Brad explicitly accepted those exceptions on
 2026-11-01, closing the scoped E9-S1 fixture checkbox without claiming all tests
-are wall-clock-free or production fact stamping is deterministic. The broader
-E9-S1 fast-rule requirement remains partial. Finance/Accruals production HTTP
+are wall-clock-free or production fact stamping is deterministic. Brad
+subsequently accepted the current fast guards plus real-persistence command
+integration coverage as the example's completed E9-S1 scope on 2026-11-01.
+Finance/Accruals production HTTP
 coverage is recorded separately below; this fixture reconciliation did not
 change handler clock architecture.
+
+### Accepted E9-S1 example scope — 2026-11-01
+
+E9-S1 is complete for the accepted combination of documented fast
+invariant/precondition guards, real-persistence command integration tests,
+production Alba HTTP coverage across all five contexts for both banks, and
+the accepted synthetic fixture/live-clock exceptions. The accumulated
+unfiltered Release run passed **367/367**, with **0 failed/skipped/not
+executed**, in **14m24.07s**; contracts passed **64/64** and the current CI fast
+selector **123/123**. See the [accepted disposition and
+limits](../../docs/validation/e9-domain-tests.md#accepted-e9-s1-example-scope--2026-11-01).
+
+This is not exhaustive offline unit coverage of every command, separate
+per-context test projects, universal clock injection, a full token/role/route
+cross-product matrix, visual browser automation or licensed CritterWatch
+operator validation. Production HTTP hosts disable external transports:
+queued `202` responses do not prove workflow completion or broker delivery.
+Persisted command flows and real broker durability have separate integration
+evidence; synthetic-claim Alba cases do not validate JWTs.
 
 `PartyDomainInvariantTests` directly exercises the synthetic KYC decision and
 the production Party event application that maps approval/rejection to
@@ -221,8 +242,9 @@ the new test code were corrected before either successful run.
 
 CI's existing unfiltered infrastructure stage already includes these tests.
 Do not add them to the fast selector. No full suite was rerun after this block;
-the historical 341/341 result is not post-change evidence. Broader E9-S1 remains
-partial because its broad fast-rule requirement is still open. See the
+the historical 341/341 result is not post-change evidence. The later
+accumulated full suite passed 367/367, and Brad accepted the completed E9-S1
+example scope described above. See the
 [route matrix and cleanup evidence](../../docs/validation/e9-domain-tests.md#production-party-and-products-alba-http--2026-11-01).
 
 ### Production Finance and Accruals HTTP coverage
@@ -261,9 +283,10 @@ the test adapter reported **17 seconds**. The production Finance/Accruals class
 contributed 7 cases (both-bank persisted reads, policy/validation and queued
 triggers, plus route/readiness discovery); Accounts contributed 24 and
 Party/Products 13. Release build completed with **0 errors** and **16 NU1507
-package-source warnings**. No full suite was rerun: the historical 341/341
+package-source warnings**. No full suite was rerun at that stage: the historical 341/341
 result predates this block. CI's unfiltered infrastructure stage already
-includes the class; it remains outside the fast selector.
+includes the class; it remains outside the fast selector. The subsequent
+accumulated unfiltered run passed 367/367.
 
 Both in-process hosts are disposed before the fixture drops and verifies its
 owned schema in all six Finance/Accruals databases. Aspire disposes its own
@@ -353,7 +376,11 @@ failure/report configuration. These are configuration checks, **not** workflow
 execution or fresh test-pass evidence. No AppHost or container was started or stopped.
 E9-S2 tracked delivery, retry and error-queue replay coverage is now recorded in
 the [validation evidence](../../docs/validation/e9-domain-tests.md#e9-s2-tracked-retry-and-error-queue-replay--2026-10-31).
-E9-S1 remains partial, and the E8-S2 restart-recovery acceptance gap is unchanged.
+At that configuration-validation stage, E9-S1 and E8-S2 restart recovery were
+still partial. Subsequent evidence closed scoped E8-S2 recovery, the
+accumulated unfiltered regression passed 367/367, and Brad accepted the
+completed E9-S1 example scope above. These local results do not claim GitHub
+Actions execution.
 
 
 ## Verified E0 result (2026-10-19)
