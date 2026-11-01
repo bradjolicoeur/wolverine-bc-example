@@ -1,18 +1,12 @@
 extern alias PartyApi;
 extern alias ProductsService;
 
+using Alba;
 using System.Security.Cryptography;
 using System.Text;
-using Alba;
 using CoreBanking.ServiceDefaults;
 using Marten;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Npgsql;
-using Wolverine;
-using Wolverine.Marten;
 using Xunit;
 using PartyProgram = PartyApi::Program;
 using ProductsProgram = ProductsService::Program;
@@ -32,8 +26,10 @@ public sealed class PartyProductProductionHttpFixture(AspireFixture fixture) : I
     {
         try
         {
-            Party = await CreateAsync<PartyProgram>("party");
-            Products = await CreateAsync<ProductsProgram>("products");
+            Party = await ProductionHttpFixtureSupport.StartAsync<PartyProgram>(
+                fixture, "party", _schema, _connections);
+            Products = await ProductionHttpFixtureSupport.StartAsync<ProductsProgram>(
+                fixture, "products", _schema, _connections);
         }
         catch (Exception exception)
         {
@@ -41,51 +37,6 @@ public sealed class PartyProductProductionHttpFixture(AspireFixture fixture) : I
             throw new InvalidOperationException(
                 $"Production Party/Products Alba initialization failed ({exception.GetType().FullName}).");
         }
-    }
-
-    private async Task<IAlbaHost> CreateAsync<TProgram>(string context) where TProgram : class
-    {
-        var configuration = new Dictionary<string, string?>
-        {
-            ["ServiceProvenance:BrokerUserId"] = $"{context}-service",
-            ["ConnectionStrings:rabbitmq"] = await fixture.GetConnectionStringAsync($"rabbitmq-{context}"),
-            ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ""
-        };
-        foreach (var suffix in new[] { "master", "demobank", "harborcu" })
-        {
-            var name = $"{context}-{suffix}";
-            var connection = await fixture.GetConnectionStringAsync(name)
-                ?? throw new InvalidOperationException("Missing fixture database resource.");
-            _connections.Add(name, connection);
-            configuration[$"ConnectionStrings:{name}"] = connection;
-        }
-        for (var index = 0; index < BankTenantRegistry.DevelopmentBanks.Count; index++)
-        {
-            var bank = BankTenantRegistry.DevelopmentBanks[index];
-            configuration[$"BankTenants:{index}:TenantId"] = bank.TenantId;
-            configuration[$"BankTenants:{index}:Realm"] = bank.Realm;
-            configuration[$"BankTenants:{index}:Issuer"] = bank.Issuer;
-            configuration[$"BankTenants:{index}:AccountsConnectionName"] = bank.AccountsConnectionName;
-            configuration[$"BankTenants:{index}:FinanceConnectionName"] = bank.FinanceConnectionName;
-            configuration[$"BankTenants:{index}:ServiceClientId"] = bank.ServiceClientId;
-        }
-        return await AlbaHost.For<TProgram>(builder =>
-        {
-            builder.UseEnvironment(Environments.Development);
-            builder.ConfigureLogging(logging => logging.ClearProviders());
-            builder.ConfigureServices(services =>
-            {
-                services.ConfigureMarten(options => options.DatabaseSchemaName = _schema);
-                services.ConfigureWolverine(options =>
-                {
-                    options.ApplicationAssembly = typeof(TProgram).Assembly;
-                    options.Durability.MessageStorageSchemaName = _schema;
-                });
-                // Aspire owns production broker consumers; these hosts test local HTTP/persistence only.
-                services.DisableAllExternalWolverineTransports();
-                services.RunWolverineInSoloMode();
-            });
-        }, ConfigurationOverride.Create(configuration));
     }
 
     public async Task AssertNoWritesAsync(Func<Task> action)
@@ -129,14 +80,23 @@ public sealed class PartyProductProductionHttpFixture(AspireFixture fixture) : I
 
     public async ValueTask DisposeAsync()
     {
-        try
+        var failures = new List<string>();
+        foreach (var host in new[] { Party, Products })
         {
-            if (Party is not null) await Party.DisposeAsync();
-            if (Products is not null) await Products.DisposeAsync();
+            if (host is null) continue;
+            try
+            {
+                await host.DisposeAsync();
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"host dispose: {exception.GetType().FullName}");
+            }
         }
-        finally
+
+        foreach (var (resource, connectionString) in _connections)
         {
-            foreach (var connectionString in _connections.Values)
+            try
             {
                 await using var connection = new NpgsqlConnection(connectionString);
                 await connection.OpenAsync();
@@ -147,6 +107,14 @@ public sealed class PartyProductProductionHttpFixture(AspireFixture fixture) : I
                 verify.Parameters.AddWithValue("schema", _schema);
                 Assert.Equal(0L, await verify.ExecuteScalarAsync());
             }
+            catch (Exception exception)
+            {
+                failures.Add($"{resource} schema cleanup: {exception.GetType().FullName}");
+            }
         }
+
+        if (failures.Count > 0)
+            throw new InvalidOperationException(
+                $"Production Party/Products fixture cleanup failed: {string.Join("; ", failures)}.");
     }
 }

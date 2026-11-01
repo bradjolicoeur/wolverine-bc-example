@@ -20,8 +20,8 @@
     <ProjectReference Include="../../src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" Aliases="global,PartyApi" />
     <ProjectReference Include="../../src/CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
-    <ProjectReference Include="../../src/CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
-    <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" Aliases="global,AccrualsService" />
+    <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" Aliases="global,FinanceService" />
     <ProjectReference Include="../../src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" Aliases="global,ProductsService" />
   </ItemGroup>
   <ItemGroup>

@@ -46,9 +46,10 @@ uniqueness, while live JWT expiry, due recurrence/current bank calendar,
 historical period/replay bracketing and infrastructure deadlines retain their
 documented live-time boundaries. Brad explicitly accepted those exceptions on
 2026-11-01, closing the scoped E9-S1 fixture checkbox without claiming all tests
-are wall-clock-free or production fact stamping is deterministic. Broader
-E9-S1 fast-rule and other-context HTTP coverage remains partial; no handler
-clock architecture change or new test execution is implied.
+are wall-clock-free or production fact stamping is deterministic. The broader
+E9-S1 fast-rule requirement remains partial. Finance/Accruals production HTTP
+coverage is recorded separately below; this fixture reconciliation did not
+change handler clock architecture.
 
 `PartyDomainInvariantTests` directly exercises the synthetic KYC decision and
 the production Party event application that maps approval/rejection to
@@ -221,9 +222,56 @@ the new test code were corrected before either successful run.
 CI's existing unfiltered infrastructure stage already includes these tests.
 Do not add them to the fast selector. No full suite was rerun after this block;
 the historical 341/341 result is not post-change evidence. Broader E9-S1 remains
-partial; production Finance/Accruals Alba HTTP coverage is the next concrete
-remaining HTTP gap. See the
+partial because its broad fast-rule requirement is still open. See the
 [route matrix and cleanup evidence](../../docs/validation/e9-domain-tests.md#production-party-and-products-alba-http--2026-11-01).
+
+### Production Finance and Accruals HTTP coverage
+
+`FinanceAccrualsProductionHttpTests` runs the actual Finance and Accruals
+`Program` entry points through Alba, reusing the shared production-host setup
+used by Party and Products. It uses real Keycloak-issued JWTs, fixture-provided
+PostgreSQL and unique per-run Marten/Wolverine schemas in each context's master
+and two bank databases. Finance read fixtures seed synthetic journals, a closed
+period and a statement through the production Marten store, then wait for the
+actual trial-balance and statement projections before HTTP assertions.
+
+Both banks verify discovered routes/readiness, persisted trial-balance
+freshness, period and statement responses, missing-resource and
+cross-tenant-isolation `404`s, and representative anonymous `401`, role or
+tenant `403`, and invalid-input `400` responses. Finance period-close and
+statement-issue endpoints plus Accruals daily and Development-only month-end
+triggers are exercised as queued `202` responses. Tracked envelopes verify
+tenant and initiator/audit metadata. A `202` is not treated as a completed
+close, issued statement, or accrual run; these in-process hosts disable
+external Wolverine transports, so no duplicate Rabbit consumers or broker
+delivery claim is made. Read-only and rejected calls compare stable
+business/event/outbox digests across the isolated databases. The daily and
+month-end commands use fixed October 2026 synthetic dates; no shared fixture
+account or month-end identity is reused.
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~FinanceAccrualsProductionHttpTests|FullyQualifiedName~PartyProductProductionHttpTests|FullyQualifiedName~AccountProductionHttpTests' \
+  --verbosity quiet
+```
+
+Final combined selector on 2026-11-01: **44 passed, 0 failed, 0 skipped**;
+the test adapter reported **17 seconds**. The production Finance/Accruals class
+contributed 7 cases (both-bank persisted reads, policy/validation and queued
+triggers, plus route/readiness discovery); Accounts contributed 24 and
+Party/Products 13. Release build completed with **0 errors** and **16 NU1507
+package-source warnings**. No full suite was rerun: the historical 341/341
+result predates this block. CI's unfiltered infrastructure stage already
+includes the class; it remains outside the fast selector.
+
+Both in-process hosts are disposed before the fixture drops and verifies its
+owned schema in all six Finance/Accruals databases. Aspire disposes its own
+topology; no process or shared container was manually stopped. At
+2026-11-01 12:24 EST, guarded ports `18080–18087` and `15888` were clear and
+`podman ps -a` showed no containers. Connection strings and tokens remain
+in-memory and are not written to logs or evidence. See the
+[Finance/Accruals evidence](../../docs/validation/e9-domain-tests.md#production-finance-and-accruals-alba-http--2026-11-01).
 
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 

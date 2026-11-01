@@ -1616,8 +1616,86 @@ No `.env` reads, secret/token/connection-string/envelope output, `.squad`
 writes, new agents, commits or pushes were performed. Pre-existing dirty
 Platform history and memory audit/index were preserved.
 
-This completes only the selected Party/Products production HTTP block.
-Broader E9-S1 remains partial. The next concrete HTTP gap is production
-Finance/Accruals Alba coverage with real JWTs and persisted responses; this
-block does not claim those routes, a complete role/input matrix, successful
-Accounts opening through Alba, or broker delivery through the isolated hosts.
+This completes the selected Party/Products production HTTP block. Broader
+E9-S1 remains partial; the next bounded block is production Finance/Accruals
+HTTP coverage. This evidence does not claim a complete role/input matrix,
+successful Accounts opening through Alba, or broker delivery through the
+isolated hosts.
+
+### Production Finance and Accruals Alba HTTP — 2026-11-01
+
+The bounded Finance/Accruals HTTP gap now uses the actual public `Program`
+entry points through Alba, with real Keycloak-issued JWTs, fixture-provided
+PostgreSQL and the production Marten/Wolverine registrations. The shared
+`ProductionHttpFixtureSupport` configures the same isolated host pattern used
+by the Party/Products fixture rather than adding a second fixture framework.
+Each context uses a unique per-run schema across its master and both bank
+databases. Test hosts run in solo mode with external Wolverine transports
+disabled; the existing Aspire-owned processes remain the only Rabbit
+consumers. No broker send/receive or cross-context delivery is inferred.
+
+Finance seeds one balanced synthetic journal, one closed-period event and one
+statement-revision event per bank through its production Marten store, then
+waits on the real trial-balance and statement projections. Both banks verify:
+
+- Actual route discovery, production health/resource readiness, and persisted
+  `GET /api/finance/trial-balance` values including projection target,
+  position and `isCurrent`. Projection freshness is part of this response;
+  no separate projection-state route is claimed.
+- Persisted `GET /api/finance/periods/{periodId}` and
+  `GET /api/finance/accounts/{accountId}/statements/{statementId}` responses,
+  including tenant IDs, watermarks/revisions and projection freshness.
+- Missing and cross-tenant period/statement behavior (`404`), plus
+  representative read authorization (`401` anonymous, `403` teller).
+- Finance `POST /api/finance/periods/close` and
+  `POST /api/finance/statements` authorization, tenant mismatch and invalid
+  input behavior, and their accepted `202 queued` response. Tracked outgoing
+  envelopes retain tenant, human actor, subject, issuer and publisher metadata.
+  A queued close is deliberately checked to remain absent from the queried
+  period state; a queued issue remains absent from statement projection state.
+  This block does not rerun or claim the existing receipt-gated full close and
+  statement workflow.
+
+Accruals verifies production discovery of
+`POST /api/tenants/{tenantId}/accruals/daily` and the Development-only
+`POST /api/dev/tenants/{tenantId}/accruals/month-end` route. Both banks test
+real JWT authorization, route-tenant mismatch, invalid run key/date, and
+`202 queued` responses. Tracked root commands preserve tenant and initiating
+user metadata separately from Accruals' service actor. The month-end trigger
+uses the synthetic 2026-10-31 cutoff and the daily tests use fixed October 2026
+dates; neither uses shared fixture account data. The test asserts the accepted
+root command, not completion of a capitalization batch, Finance close, or
+downstream Accounts/Finance workflow.
+
+Read-only and rejected calls compare stable hashes of business, event and
+outbox rows across the six isolated Finance/Accruals databases. Teardown
+disposes both Alba hosts even if one disposal fails, drops only the test-owned
+schema, and verifies its absence in every configured database.
+
+Final Release command and result:
+
+```sh
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-restore \
+  --filter 'FullyQualifiedName~FinanceAccrualsProductionHttpTests|FullyQualifiedName~PartyProductProductionHttpTests|FullyQualifiedName~AccountProductionHttpTests' \
+  --verbosity quiet
+```
+
+Final combined selector: **44 passed, 0 failed, 0 skipped**, with **17 seconds**
+reported by the test adapter: Finance/Accruals 7, Accounts 24 and Party/Products
+13. Release build completed with **0 errors and 16 NU1507 package-source
+warnings**. An earlier attempt with the same selector had one failure because
+the new readiness assertion expected a `BankRealmReadiness` service that
+Finance does not register; the assertion now checks Finance's actual
+`ResourceSetupHostService` and `MartenActivator` registrations and Accruals'
+`BankRealmReadiness`. The corrected targeted route test passed, then the
+combined selector passed as recorded above.
+
+At **2026-11-01 12:24 EST**, the guarded ports `18080–18087` and `15888` were
+clear and `podman ps -a` showed no containers. The fixture verified schema
+cleanup; no process or shared container was manually stopped, and no existing
+shared data was reset. No `.env` files were read; credentials and tokens stayed
+in memory. The CI unfiltered infrastructure stage already includes this
+fixture, so no CI fast-selector change is needed. The full suite was not rerun:
+historical **341/341** evidence predates this block. Broader E9-S1 remains
+partial because its broad fast-rule requirement is still open.
