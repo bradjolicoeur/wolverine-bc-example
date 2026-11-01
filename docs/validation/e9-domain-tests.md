@@ -1870,16 +1870,18 @@ browser/UI automation. GitHub Actions execution, licensed CritterWatch
 operator actions, real KYC/banking/rails, and production/compliance readiness
 remain unclaimed; they are not blockers for the accepted E9-S1 example scope.
 
-No E9-S1 tasks remain unchecked. The implementation plan's epic task lists are
-checked, but its separate **10 Definition of Done** and **14 demo-readiness**
-aggregate checkboxes remain unchecked. This scope acceptance does not certify
-those broader aggregates or silently check them: they include version/API
-reconciliation, startup/synthetic slices, identity/audit, append-only/ledger,
-durability, monitoring, full tests/clean demos and documentation sign-off.
-In particular, the readiness template still names `northbank` and a
-deterministic demo clock, whereas the accepted evidence uses the provisioned
-`demobank`/`harborcu` fixtures and documented live-clock exceptions. Those are
-remaining aggregate checklist reconciliation items, not newly invented
-implementation tasks or requirements to seed a third bank/change clock
-architecture. Optional unverified licensed/visual/CI execution remains
-distinct from that sign-off.
+No E9-S1 tasks remain unchecked. A subsequent documentation-only reconciliation
+of the implementation plan's aggregate gates checked **23 of 28** explicit
+items and left **5 required items open**: full package/API compatibility
+verification, the exhaustive identity negative matrix, a literal fresh-clone
+run, a non-empty failure-state view in CritterWatch, and the demo's matching
+full identity matrix. The [plan's reconciliation](../plans/05-core-banking-implementation-plan.md#aggregate-reconciliation-disposition)
+records evidence and next verification for each. It replaces the prior
+unreconciled 10-item Definition of Done and 14-item demo-readiness status and
+corrects the stale `northbank` and frozen demo-clock wording to match the
+provisioned `demobank`/`harborcu` fixtures and accepted live-clock exceptions.
+This later status change adds no tests and does not change E9-S1 scope.
+Optional unverified GitHub Actions execution, visual banking-UI automation,
+licensed CritterWatch operator actions, real KYC/banking/rails, and
+production/compliance readiness remain unclaimed and are not counted as
+required open gates.
