@@ -1,4 +1,4 @@
-# E9-S1 — Domain tests and Accounts HTTP validation
+# E9-S1 — Domain tests and production HTTP validation
 
 ## Scope and existing coverage
 
@@ -1488,3 +1488,136 @@ port `15888` were clear. After fixture disposal, those ports remained clear;
 terminated manually, and the six pre-existing Finance processes and unmatched
 orphans were left untouched. No dependencies were installed; no `.squad` state
 was edited, and no commit or push was made. `git diff --check` passed.
+
+## Production Party and Products Alba HTTP — 2026-11-01
+
+This bounded follow-up adds **13 tests** in
+`PartyProductProductionHttpTests`, with one shared
+`PartyProductProductionHttpFixture`. Both production entrypoints are web apps
+with existing public partial `Program` types; test project-reference aliases
+are sufficient. The tests execute the actual Party and Products Programs with
+all discovered Wolverine.HTTP endpoints, production realm readiness,
+authentication/authorization, tenant routing, Marten transactions, local
+handlers and async projections. No production code, packages or authentication
+stub was added. Tokens come from the existing `IdentityProbe` and disposable
+Keycloak realms; production JWT signature/issuer/audience/lifetime validators
+remain enabled.
+
+The existing serialized Aspire collection supplies disposable infrastructure.
+An unpredictable per-run schema isolates both contexts' master and two bank
+databases (six databases total), including Marten events/documents and Wolverine
+storage. Fixed synthetic business dates come from `SyntheticTestData`.
+Random product names/IDs and isolated Party IDs avoid coupling to persistent
+shared-topology data or today's business date. The customer-own-profile cases
+use the real token's Party ID **only in the owned schema**, not the production
+Aspire Party schema. Live token expiry and bounded readiness/projection waits
+retain the already accepted fixture exceptions.
+
+In-process hosts run solo with external Wolverine transports disabled. The
+external Aspire services remain the only production Rabbit consumers.
+Successful local writes, local Party onboarding/KYC execution and async
+projections are covered; cross-context broker publication/delivery, Accounts
+eligibility/catalog forwarding and clustered durability are **not** asserted by
+these Alba tests. Existing related Aspire tests retain their independent broker
+coverage.
+
+### Route and policy matrix
+
+All rows below are exercised for **both `demobank` and `harborcu`**. Let
+`P = /api/tenants/{tenantId}/parties` and
+`D = /api/tenants/{tenantId}/products`. No unscoped variants are registered.
+
+| Production route | Success / expected response | Representative failures and boundaries |
+| --- | --- | --- |
+| `POST P` | `201`, exact Location, Party/onboarding IDs; persisted registration and eligible state | Anonymous or modified signature `401`; ops/customer/auditor `403`; foreign or unknown tenant `403`; empty Party ID/non-synthetic inputs/invalid idempotency key `400`; duplicate `409` with exact error |
+| `GET P/{partyId}/onboarding` | `200`, exact Party/case IDs and `Eligible` after projection catch-up | Anonymous/tampered `401`; ops/customer `403`; tenant mismatch `403`; absent/foreign-bank Party `404` |
+| `GET P/{partyId}/profile` | `200`, persisted replacement name/ID; teller, auditor and real owning customer allowed | Anonymous/tampered `401`; ops and non-owning customer `403`; tenant mismatch `403`; absent/foreign-bank Party `404` |
+| `PUT P/{partyId}/profile` | `200`, exact replacement name and persisted document | Anonymous/tampered `401`; ops/customer/auditor `403`; tenant mismatch `403`; absent/foreign-bank Party `404`; null profile `400` with problem JSON content type |
+| `POST P/{partyId}/kyc` | `202`; tracked local KYC processing; eligible projection remains readable | Anonymous/tampered `401`; ops/customer/auditor `403`; tenant mismatch `403`; absent/foreign-bank Party `404` |
+| `POST D` | `201`, exact Location, nonempty product ID and draft version zero | Anonymous/tampered `401`; customer/auditor `403`; tenant mismatch `403`; invalid name/key `400` with exact errors |
+| `POST D/{productId}/versions` | `201`, version 1; persisted terms | Anonymous/tampered `401`; customer/auditor `403`; tenant mismatch `403`; absent/foreign-bank product `404`; invalid rate `400`; same effective date `409` with exact error |
+| `POST D/{productId}/versions/{productVersion}/publish` | `200`, exact product ID; persisted published version | Anonymous/tampered `401`; customer/auditor `403`; tenant mismatch `403`; absent/foreign-bank product or missing version `404` |
+| `GET D/{productId}` | `200`, exact ID/name, publication and retirement state; ops/teller/customer-service/auditor allowed | Anonymous/tampered `401`; customer `403`; tenant mismatch `403`; absent/foreign-bank product `404` |
+| `GET D?asOf=yyyy-MM-dd` | `200`, exact product ID/name/version/terms; four read roles allowed; before-effective and retired products excluded; foreign-bank non-disclosure | Anonymous/tampered `401`; customer `403`; tenant mismatch `403`; missing/malformed/default date `400` with exact error |
+| `POST D/{productId}/retire` | `200`; persisted retired aggregate and catalog exclusion | Anonymous/tampered `401`; customer/auditor `403`; tenant mismatch `403`; absent/foreign-bank product `404` |
+| `GET /api/parties`, `GET /api/products` | `404`; startup metadata also confirms no unscoped aliases | Not invented endpoints or additional customer restrictions |
+
+Party registration/profile replacement uses `customer-service` in the
+successful workflow; teller registers the independent error-case Party.
+Products writes use ops. These are meaningful policy boundaries, not an
+exhaustive every-role/every-input Cartesian matrix.
+
+### Persistence and no-write assertions
+
+Success checks load actual tenant-scoped Marten aggregates/documents, not
+synthetic endpoint responses. The opposite bank's store cannot load the
+new Party/product. Local Party work uses Wolverine tracking with a 30-second
+ceiling. Bounded `DurabilityProbe.UntilAsync` conditions wait for the relevant
+Party onboarding and Products aggregate projections; no new fixed sleeps are
+introduced.
+
+The fixture uses the existing `IdentityProbe` stable-row snapshot strategy,
+scoped to its owned schemas: complete ordered rows from `mt_events`,
+`mt_streams`, `mt_doc_*` and `wolverine_outgoing_envelopes` in all six databases.
+After relevant local work/projections settle, read-only/denied/error requests
+must leave these rows unchanged. SHA-256 digests replace raw snapshot strings
+in assertions, so failures cannot print serialized envelopes. Mutable
+durability-node/progression bookkeeping is intentionally outside the
+business/event/outbox invariant. This is local-schema evidence, not a snapshot
+of all external Aspire services or an assertion about concurrent broker work.
+
+### Exact validation
+
+```sh
+dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity quiet
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~PartyProductProductionHttpTests|FullyQualifiedName~PartyProfileTests|FullyQualifiedName~ProductCatalogTests|FullyQualifiedName~AccountProductionHttpTests|FullyQualifiedName~AccountAuthorizationHttpTests' \
+  --verbosity quiet
+```
+
+- Initial compilation of the new tests failed on a local `ProductTerms`
+  name collision, an incorrect registration-response type and an unavailable
+  assertion extension. These test-only errors were corrected before execution;
+  no production bug or dependency installation was required.
+- First successful combined run: **108 passed, 0 failed, 0 skipped**, adapter
+  duration **1m40s**. The same selector was repeated after adding tampered JWT
+  signatures and malformed idempotency-key assertions.
+- Final run: **108 passed, 0 failed, 0 skipped**, adapter duration **1m38s**.
+  Actual UTC timestamps: **2026-11-01T17:06:09Z–17:08:02Z**, **113 seconds wall
+  time** including fixture startup/disposal. This uses the actual machine clock,
+  not the earlier supplied kickoff timestamp.
+- Breakdown: new Party/Products **13**, existing Party profiles **39**, Product
+  catalog **16**, production Accounts **24**, synthetic-claim Accounts
+  authorization **16**. The last class is still synthetic-claim coverage; it is
+  not reclassified as real-JWT validation.
+- Final incremental Release solution build: **0 errors, 17 NU1507
+  package-source warnings**, **0.85s**. Builds before the passing runs also
+  succeeded.
+- No fast-selector execution or full regression was performed for this block.
+  Historical **341/341**, fast **123/123** and affected integration **26/26**
+  results remain historical and are not post-change full-suite evidence.
+  CI's existing unfiltered infrastructure stage already includes the new class;
+  it must remain outside the infrastructure-free selector.
+
+### Ownership cleanup and remaining limits
+
+At initial inspection (**2026-11-01T16:59:22Z**), ports `18080–18087`/`15888`
+had no listeners and Podman had no running containers. Before the final
+repeat, ports were again clear and the container/volume inventories were
+empty. At final cleanup inspection (**2026-11-01T17:08:39Z**), ports remained
+clear and `podman ps -a` / volume inventories were empty. Each new host was
+disposed and its owned schema dropped with an explicit absence check in all
+six databases. Aspire disposed its own topology. No process/container was
+terminated manually, no volumes were deleted manually, and unrelated Finance
+processes were not inspected through arguments, stopped or changed.
+`git diff --check`, including whitespace checks of both new files, passed.
+No `.env` reads, secret/token/connection-string/envelope output, `.squad`
+writes, new agents, commits or pushes were performed. Pre-existing dirty
+Platform history and memory audit/index were preserved.
+
+This completes only the selected Party/Products production HTTP block.
+Broader E9-S1 remains partial. The next concrete HTTP gap is production
+Finance/Accruals Alba coverage with real JWTs and persisted responses; this
+block does not claim those routes, a complete role/input matrix, successful
+Accounts opening through Alba, or broker delivery through the isolated hosts.

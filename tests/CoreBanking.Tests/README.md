@@ -171,6 +171,60 @@ bodies or authorization headers. See the
 CI's unfiltered infrastructure stage already includes this class; do not add it
 to the infrastructure-free selector.
 
+### Production Party and Products HTTP coverage
+
+`PartyProductProductionHttpTests` adds **13 cases** (six two-bank theories and
+one startup/route-registration check). `PartyProductProductionHttpFixture`
+starts the actual public Party and Products `Program` entrypoints through Alba,
+using project-reference aliases, the existing Aspire databases and real
+Keycloak tokens from `IdentityProbe`. No new authentication fixture, login flow,
+package, production route or behavior is introduced.
+
+Both hosts retain production JWT validation, realm readiness, tenant routing,
+Marten persistence, local handlers and async projections. A unique per-run
+schema isolates events, documents and Wolverine storage in the two masters and
+four bank databases. Hosts run solo with external transports disabled:
+the shared Aspire processes remain the only production Rabbit consumers.
+These tests do **not** assert cross-context broker delivery.
+
+For both banks, tests cover Party registration, profile replacement/readback,
+customer-owned profile access, onboarding and KYC; Products draft, version
+definition, publication, effective-date catalog selection and retirement.
+They verify persisted state, foreign-bank absence, anonymous/tampered-signature
+`401`, relevant role and foreign/unknown-tenant `403`, missing resources `404`,
+invalid input/idempotency keys `400`, duplicate Party and product-date conflicts
+`409`. Only tenant-scoped routes exist; unscoped GETs return `404`.
+After local work and relevant projections settle, read-only/denied/error calls
+compare digests of stable business, event and outgoing-outbox rows across all
+six isolated databases. Digests avoid printing serialized envelopes on failure.
+Disposal drops only the owned schema and verifies its absence in each database.
+
+Verified combined production HTTP/context selector:
+
+```sh
+dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity quiet
+PATH="/opt/podman/bin:$PATH" ASPIRE_CONTAINER_RUNTIME=podman \
+  dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj --configuration Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~PartyProductProductionHttpTests|FullyQualifiedName~PartyProfileTests|FullyQualifiedName~ProductCatalogTests|FullyQualifiedName~AccountProductionHttpTests|FullyQualifiedName~AccountAuthorizationHttpTests' \
+  --verbosity quiet
+```
+
+Final run on 2026-11-01: **108 passed, 0 failed, 0 skipped**, adapter duration
+**1m38s** (113 seconds wall time). Breakdown: new Party/Products 13, existing
+Party profiles 39, Product catalog 16, production Accounts 24, synthetic-claim
+Accounts authorization 16. Release build passed with **17 NU1507 warnings,
+0 errors**, 0.85 seconds on the final incremental check. An earlier combined
+run passed the same 108 cases in 1m40s; the final run includes the added
+tampered-signature and malformed-key assertions. Initial compilation errors in
+the new test code were corrected before either successful run.
+
+CI's existing unfiltered infrastructure stage already includes these tests.
+Do not add them to the fast selector. No full suite was rerun after this block;
+the historical 341/341 result is not post-change evidence. Broader E9-S1 remains
+partial; production Finance/Accruals Alba HTTP coverage is the next concrete
+remaining HTTP gap. See the
+[route matrix and cleanup evidence](../../docs/validation/e9-domain-tests.md#production-party-and-products-alba-http--2026-11-01).
+
 Browser OIDC flow automation remains separate. E11 signed expiry/audience and full access-matrix tests are described below; live execution remains Backend-owned. E7 retry/replay tests use the real broker and durable database state rather than an in-process tracked session. CritterWatch assertions cover the free HTTP shell only, not licensed operator actions.
 
 ## Continuous integration (E9-S2)
