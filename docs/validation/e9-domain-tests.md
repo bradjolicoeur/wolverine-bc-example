@@ -310,11 +310,16 @@ block, plus its successful Release build; these are historical results, not
 reruns here. No production source, test, CI selector, public API, schema or
 accepted clock boundary changed. No AppHost or container was started.
 
-**Gate disposition:** the bounded fast/domain fixture portion is satisfied;
-the broad parent checkbox remains unchecked pending an explicit scope decision
-on accepting the documented live OIDC expiry, due recurrence/current bank
-calendar, historical period/replay bracketing, run-isolation and lifecycle
-deadline exceptions as part of that contract. Those exceptions are not missing
+**Gate disposition:** the initial review found the bounded fast/domain fixture
+portion satisfied and left the parent checkbox pending a scope decision.
+At **2026-11-01T10:38:17-05:00**, this documentation-only follow-up records
+Brad's explicit acceptance: “Accept documented live-time exceptions; close the
+scoped fixture gate without claiming all tests are wall-clock-free.”
+The parent checkbox is now checked for that accepted scoped contract, including
+documented live OIDC expiry, due recurrence/current bank calendar, historical
+period/replay bracketing, run-isolation and lifecycle deadline exceptions.
+No tests or build were rerun; the execution results above remain historical.
+Those exceptions are not missing
 shared-helper coverage and must not be replaced with stale fixed dates, fake
 live JWT expiry or colliding persisted IDs just to check the parent box.
 Accounts, Party and Products persistence-bound fact stamping also still uses

@@ -44,9 +44,11 @@ slice. This is not a claim that all fast helper calls or integration tests are
 deterministic: the helper contract deliberately verifies random scope
 uniqueness, while live JWT expiry, due recurrence/current bank calendar,
 historical period/replay bracketing and infrastructure deadlines retain their
-documented live-time boundaries. The broad E9-S1 fixture checkbox remains
-unchecked pending explicit acceptance of that scope; no handler clock
-architecture change is implied.
+documented live-time boundaries. Brad explicitly accepted those exceptions on
+2026-11-01, closing the scoped E9-S1 fixture checkbox without claiming all tests
+are wall-clock-free or production fact stamping is deterministic. Broader
+E9-S1 fast-rule and other-context HTTP coverage remains partial; no handler
+clock architecture change or new test execution is implied.
 
 `PartyDomainInvariantTests` directly exercises the synthetic KYC decision and
 the production Party event application that maps approval/rejection to
