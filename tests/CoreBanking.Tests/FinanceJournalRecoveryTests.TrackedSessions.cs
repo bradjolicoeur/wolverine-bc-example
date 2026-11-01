@@ -62,26 +62,30 @@ public sealed partial class FinanceJournalRecoveryTests
     [Fact]
     public async Task TrackedDurableAccountOpenedRetriesTransientPersistenceFailureThenCommitsOnce()
     {
-        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
         var message = NewAccountOpened();
-        await using var failure = new FinanceStorageFailure(
-            fixture, message.AccountId, failures: 2, schema: harness.Schema);
-        await failure.InstallAsync();
+        await using (var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true))
+        {
+            await using var failure = new FinanceStorageFailure(
+                fixture, message.AccountId, failures: 2, schema: harness.Schema);
+            await failure.InstallAsync();
 
-        var tracked = await harness.SendAccountOpenedAsync(message, Guid.NewGuid().ToString("D"));
-        var sent = tracked.Sent.SingleEnvelope<AccountOpened>();
-        var received = tracked.Received.SingleEnvelope<AccountOpened>();
+            var tracked = await harness.SendAccountOpenedAsync(message, Guid.NewGuid().ToString("D"));
+            var sent = tracked.Sent.SingleEnvelope<AccountOpened>();
+            var received = tracked.Received.SingleEnvelope<AccountOpened>();
 
-        Assert.Equal(sent.Id, received.Id);
-        AssertAccountOpenedMatches(message, tracked.MessageSucceeded.SingleMessage<AccountOpened>());
-        Assert.Equal(3, await failure.AttemptsAsync());
-        await harness.WaitForHandledAsync(message.TenantId, received.Id);
+            Assert.Equal(sent.Id, received.Id);
+            AssertAccountOpenedMatches(message, tracked.MessageSucceeded.SingleMessage<AccountOpened>());
+            Assert.Equal(3, await failure.AttemptsAsync());
+            await harness.WaitForHandledAsync(message.TenantId, received.Id);
 
-        var persisted = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
-        Assert.Equal(message.AccountId, persisted.Data.SourceEventId);
-        Assert.Equal(2, persisted.Data.Lines.Length);
-        Assert.Equal(0m, persisted.Data.Lines.Sum(line => line.Amount));
-        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+            var persisted = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+            Assert.Equal(message.AccountId, persisted.Data.SourceEventId);
+            Assert.Equal(2, persisted.Data.Lines.Length);
+            Assert.Equal(0m, persisted.Data.Lines.Sum(line => line.Amount));
+            Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+        }
+
+        await new IdentityProbe(fixture).AssertFinanceHttpRecoveredAsync(message.TenantId);
     }
 
     [Fact]

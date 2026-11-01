@@ -10,6 +10,7 @@ namespace CoreBanking.Tests;
 
 internal sealed class IdentityProbe(AspireFixture fixture)
 {
+    private static readonly TimeSpan FinanceHttpRequestTimeout = TimeSpan.FromSeconds(20);
     private readonly ProductProbe _products = new(fixture);
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
     private static readonly string[] Resources =
@@ -40,6 +41,68 @@ internal sealed class IdentityProbe(AspireFixture fixture)
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body);
         return await fixture.Finance.SendAsync(request, Cancellation);
+    }
+
+    public async Task AssertFinanceHttpRecoveredAsync(string tenant)
+    {
+        using (var healthRequest = new HttpRequestMessage(HttpMethod.Get, "/health"))
+        using (var health = await SendFinanceWithTimeoutAsync(healthRequest))
+            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+        var auditor = await TokenAsync(tenant, "auditor");
+        HttpStatusCode? lastStatus = null;
+        var lastProjectionState = "not yet returned";
+        try
+        {
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/finance/trial-balance");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auditor);
+                using var response = await SendFinanceWithTimeoutAsync(request);
+                lastStatus = response.StatusCode;
+                if (response.StatusCode != HttpStatusCode.OK) return false;
+
+                using var body = await JsonDocument.ParseAsync(
+                    await response.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+                var root = body.RootElement;
+                var responseTenant = root.GetProperty("tenantId").GetString();
+                var isCurrent = root.GetProperty("isCurrent").GetBoolean();
+                var position = root.GetProperty("projectionPosition").GetInt64();
+                var target = root.GetProperty("projectionTargetPosition").GetInt64();
+                lastProjectionState =
+                    $"tenant={responseTenant}, current={isCurrent}, position={position}, target={target}";
+                return responseTenant == tenant && isCurrent && position >= target;
+            }, $"Finance authenticated trial-balance HTTP and projection recovery for {tenant}");
+        }
+        catch (TimeoutException exception) when (
+            lastStatus is not null &&
+            exception.Message.Contains("did not complete within 90 seconds.", StringComparison.Ordinal))
+        {
+            throw new TimeoutException(
+                $"{exception.Message} Last trial-balance HTTP status: {(int)lastStatus.Value}; " +
+                $"last projection response: {lastProjectionState}.", exception);
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendFinanceWithTimeoutAsync(HttpRequestMessage request)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        timeout.CancelAfter(FinanceHttpRequestTimeout);
+        try
+        {
+            return await fixture.Finance.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (!Cancellation.IsCancellationRequested)
+        {
+            var requestUri = request.RequestUri
+                ?? throw new InvalidOperationException("The Finance request does not have a URI.");
+            var target = requestUri.IsAbsoluteUri
+                ? requestUri
+                : new Uri(fixture.Finance.BaseAddress!, requestUri);
+            throw new TimeoutException(
+                $"Finance HTTP request to {target} did not respond within {FinanceHttpRequestTimeout.TotalSeconds:0} seconds.",
+                exception);
+        }
     }
 
     public static async Task AssertStatusAsync(HttpStatusCode expected, HttpResponseMessage response)
@@ -132,7 +195,7 @@ internal sealed class IdentityProbe(AspireFixture fixture)
                 {
                     using var request = new HttpRequestMessage(HttpMethod.Get, "/api/finance/trial-balance");
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auditor);
-                    using var response = await fixture.Finance.SendAsync(request, Cancellation);
+                    using var response = await SendFinanceWithTimeoutAsync(request);
                     if (response.StatusCode != HttpStatusCode.OK) return false;
 
                     using var body = await JsonDocument.ParseAsync(

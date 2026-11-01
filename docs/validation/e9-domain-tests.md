@@ -1014,7 +1014,7 @@ finalization explains the missing completed TRX; a blame sequence is not
 guaranteed for an externally terminated run. Its absence is not evidence that
 no tests executed.
 
-**Next bounded diagnostic approach, not yet executed:** run the restart,
+**Next bounded diagnostic approach at the time of this review:** run the restart,
 isolated Finance recovery, and a single failing AccessPolicy case in that
 explicit order in one fixture; capture case-start/case-finish and fixture
 phase records to a repository-owned progress log with flushes. Check Finance
@@ -1025,6 +1025,8 @@ The leading hypothesis is stale proxy/endpoint mapping after restart or
 interference from the isolated Finance harness lifecycle; the existing
 evidence does not yet distinguish them. Do not retry the whole suite blindly
 or lengthen timeouts as a fix.
+The later lifecycle follow-ups below document the bounded attempts and what
+they did and did not establish.
 
 The default fixture now passes **`DemoFaults:Enabled=false` explicitly**, and
 the opted-in fixture passes `true`. A builder assertion verifies the effective
@@ -1074,3 +1076,95 @@ Final targeted-run cleanup: no test executable or DCP remained, fixed ports
 The previously inventoried Finance/Aspire processes, including unmatched PID
 18247, were untouched. No commit, push, shared-resource reset, or `.squad`
 state write was performed. `git diff --check` passed.
+
+### Post-restart HTTP lifecycle follow-up — 2026-10-31
+
+A temporary ordered diagnostic ran the Finance restart case, all eight
+`FinanceJournalRecoveryTests` cases, then the previously failing
+`AccessPolicyTests.BankRolesEnforceOwnershipReadOnlyLimitsAndCrossBankDenial`
+for `demobank` / `auditor`, all in one Aspire fixture. It completed **1/1**
+with no failures. The restart replaced Finance PID **27733 → 27818** while the
+fixture client and refreshed Aspire client continued to use
+`http://localhost:18082/`. DCP PID **27627** owned the fixed `18082` listener;
+the Finance child PID exposed no separate TCP listener in the process-scoped
+`lsof` check, so a direct service-port comparison was not available. Both
+clients returned health `200` and authenticated trial-balance `200` after
+restart and after every isolated harness disposal. The first post-restart
+trial-balance response was current only after catch-up (`projection=1`,
+`target=2` initially; `2/2` after the first recovery harness); it ultimately
+remained current through the auditor case (`4/4`). This ordered chain alone
+did not reproduce the timeout.
+
+The bounded combined selector
+`FinanceServiceRestartTests|FinanceJournalRecoveryTests|AccessPolicyTests|ServiceProvenanceTests`
+did reproduce the failure: **29/42 passed, 13 failed**. The first 20-second
+bounded run and a repeated run after trying awaited isolated-host disposal had
+the same result. In the retained TRX timeline, the restart passed at 19:47:51;
+`TrackedDurableAccountOpenedRetriesTransientPersistenceFailureThenCommitsOnce`
+then failed its post-harness-disposal Finance `/health` probe (19:48:36–19:48:58).
+All 12 subsequent AccessPolicy cases failed their baseline authenticated
+trial-balance request to the same fixed Aspire endpoint. The remaining
+Finance-recovery and all ServiceProvenance cases passed. This localizes the
+failure to the shared Finance HTTP path after the isolated recovery test in the
+expanded sequence, not to restart endpoint rebinding alone. Replacing the
+harness's synchronous `IHost.Dispose()` with awaited async disposal did not
+change the result and was reverted; no production code was changed. The
+available environment had no `dotnet-stack`, `dotnet-dump`, or `dotnet-trace`,
+so no process stack was captured.
+
+`IdentityProbe` now bounds these HTTP requests to **20 seconds** while keeping
+the existing 90-second projection-freshness condition and all tenant/current
+assertions. The restart test and transient-retry harness test also assert
+Finance health plus authenticated, current trial-balance HTTP after their
+respective lifecycle transitions. The 42-case selector still fails as noted
+above; the full suite was not rerun. Root cause remains unresolved, so this is
+diagnostic/regression coverage, not a claim that the suite is green. Test-owned
+resources were disposed; after both runs, Podman had no containers and fixed
+ports `18080–18087` / `15888` were clear. PID **18247** and all pre-existing
+Finance/Aspire processes were left untouched. No `.squad` state, commit, push,
+or shared-resource reset was performed.
+
+### Paired Finance lifecycle snapshot — 2026-10-31
+
+After the earlier first-failure run, one bounded run of the same 42-case
+selector added fresh Aspire HTTP/resource/PID samples immediately after
+restart, before isolated-harness creation, before isolated-harness disposal,
+and after disposal. The complete TRX is retained outside the repository in
+the Copilot session artifact
+`e9-paired-lifecycle/e9-paired-lifecycle.trx`. It completed in **3m37s**:
+**29 passed, 1 failed, 12 skipped**. The 12 skips were diagnostic fail-fast
+skips after the first failure; they are not passing results. The first failure
+remained
+`FinanceJournalRecoveryTests.TrackedDurableAccountOpenedRetriesTransientPersistenceFailureThenCommitsOnce`.
+
+The immediate post-restart sample recorded Finance **Running**, PID **66468**,
+process alive since **22:13:30.683881 -04:00**, and fresh health **200**.
+Before the failing isolated harness was created, the sample already recorded
+Finance **Finished**, the same PID, and fresh health **TaskCanceledException**.
+`Process.GetProcessById(66468)` was no longer able to open the process
+(`ArgumentException`); therefore its actual exit time and exit code were not
+available. Before-disposal and after-disposal samples both remained
+**Finished** with fresh health requests canceled. The test's normal fixture
+client then failed its bounded 20-second `/health` request. These paired
+observations show that the failing test's own harness disposal did not mark
+the Finance transition: the child was already gone before that harness was
+created.
+
+The transition occurred after the successful post-restart sample and before
+the failing harness creation. A `TrackedDurableAccountOpenedReplaysExhaustedErrorAfterRepairAndPersistsOnce`
+case completed in that interval, but this ordering does not prove that its
+isolated-host disposal caused the exit. Inspection of the restart test shows
+it kills only the original Finance PID, explicitly starts and waits for the
+replacement, then rolls back its test-owned database lock; it does not
+explicitly stop the replacement. No process exit time/code, child logs, or
+causal trigger was available. Root cause therefore remains **unproven**.
+
+The fail-fast skip and paired snapshot code have been removed. The permanent
+20-second Finance HTTP bound and post-restart/post-harness HTTP recovery
+assertions remain; no production behavior was changed. This run does not
+justify another selector or full-suite run. The next decision is whether to
+authorize a narrower trace at the interval after the restart test—especially
+the preceding exhausted-replay harness disposal—before conducting any further
+test run. The test-owned DCP listener, containers and runner were cleaned up;
+pre-existing/uncertain processes were left untouched. No `.squad` state,
+commit, or push was made.

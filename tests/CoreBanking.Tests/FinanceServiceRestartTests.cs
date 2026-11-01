@@ -98,6 +98,9 @@ public sealed class FinanceServiceRestartTests(AspireFixture fixture, ITestOutpu
             Assert.NotNull(subsequent.Id);
             await probe.WaitForJournalAsync("demobank", subsequent.Id.Value);
             output.WriteLine("After restart, duplicate delivery and a subsequent account opening completed normally.");
+
+            await new IdentityProbe(fixture).AssertFinanceHttpRecoveredAsync("demobank");
+            output.WriteLine("After restart, Finance health and authenticated trial-balance HTTP recovered with a current projection.");
         }
         finally
         {
