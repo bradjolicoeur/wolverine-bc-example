@@ -217,8 +217,11 @@ validation-owned AppHost runs. Their scoped evidence is in the
 [authorization](docs/validation/e10-authorization-walkthrough.md), and
 [month-end](docs/validation/e10-month-end-walkthrough.md) reports. The
 [CritterWatch navigation report](docs/validation/e10-critterwatch-navigation.md)
-records a separate live UI inspection. These validations do not close every
-E10-S2 acceptance gate; each report states its own limits.
+records a separate live UI inspection. The [fresh-clone smoke
+report](docs/validation/e12-fresh-clone-smoke.md) records the documented build
+and AppHost run from a clean local clone, including its CritterWatch alert and
+telemetry limits. These validations do not close every E10-S2 acceptance gate;
+each report states its own limits.
 
 Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
 only names beginning `SYNTHETIC ` and documents beginning `DEMO-`; do not send real
