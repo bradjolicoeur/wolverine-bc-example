@@ -25,9 +25,10 @@ These results validate only the exercised package set and named scenarios; they
 do not close behavior gates merely by suite size.
 
 The plan's original aggregate remains **28 explicit checks: 26 supported, 2
-exhaustive identity-matrix checks open**. The account-concurrency race is a
-separately identified behavior gap/recommendation and is not added to that
-denominator.
+exhaustive identity-matrix checks open**. Concurrent available-funds safety has
+not been demonstrated. On 2026-11-03, Brad accepted this limitation for the
+teaching example and directed the team to move on without race testing. This
+does not demonstrate concurrent safety or change the aggregate denominator.
 
 ## Resolved package and API pins
 
@@ -67,16 +68,14 @@ package/API check does not imply a guarantee for untested versions or topologies
 - Rabbit queue ownership, durable endpoints, native-DLX choice, and error replay: **resolved for the selected sample configuration**; no claim about universal DLX policy or broker failure/load tests.
 - Stronger user-delegation/token-exchange markers: **accepted limitation**, not a hidden implementation task. The actor headers remain context only.
 - Identity cross-product: **still unverified**. Keep both original aggregate checklist entries open. E9's accepted example scope is not acceptance of the exhaustive issuer/audience/lifetime/role/route/tenant/provenance matrix and does not close either checklist item.
-- Account concurrency race: a **separately identified behavior gap/recommendation**, not an original aggregate check. The implementation and sequential tests are evidence, not a substitute for a race test; obtain approval before adding this as a plan acceptance requirement.
+- Account concurrency race: an **accepted example limitation**, not an original aggregate check. Concurrent available-funds safety has not been demonstrated; sequential tests are not a substitute for race testing. Brad directed the team to document the limitation and move on without implementing that coverage.
 
 ## Recommended next bounded block
 
-If Brad approves a follow-up, Backend/Tester could add and run a focused
-competing-withdrawal plus hold/withdrawal race test against one synthetic
-account, asserting no invalid final available balance and no duplicate
-committed facts, and recording the losing command's expected response. This
-recommendation is outside the plan's original 28-check denominator. Do not
-broaden it into load testing or a production concurrency guarantee. Keep holiday calendars, one-shot schedule lifecycle, human delegation, audit
+Move on from concurrency testing under Brad's accepted example scope. The
+next proposed block is the task-based demo portal; confirm its stack, dedicated
+OIDC client, callback and hosting choices before implementation. Keep holiday
+calendars, one-shot schedule lifecycle, human delegation, audit
 retention, and containerized Keycloak as unimplemented/unverified boundaries.
 The exhaustive identity matrix is not accepted out of scope: both original
 aggregate entries remain explicitly open.

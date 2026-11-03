@@ -690,6 +690,9 @@ not a stable-package migration or containerized API backchannel. See the
 [E15 compatibility-gate report](docs/validation/e15-compatibility-gates.md) for
 evidence and the explicit limits on calendar policy, one-shot scheduling,
 concurrent account writes, identity delegation, and audit retention.
+Concurrent available-funds safety has not been demonstrated. This is an
+accepted teaching-example limitation; concurrent withdrawal/hold race testing
+is not part of the current scope, and no concurrent-safety guarantee is claimed.
 
 ## Reset and cleanup
 
