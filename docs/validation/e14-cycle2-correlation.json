@@ -1,0 +1,47 @@
+{
+  "scope": "One synthetic EOD fault; keyless CritterWatch read evidence; no envelope bodies",
+  "jobId": "66da8d3e-728a-48e8-a018-093e9d82b835",
+  "conversationId": "15754457073b5b7669946e5ceb4b468e",
+  "envelopeId": "08df39e6-0e5b-cbae-cecf-5fe5c6c00000",
+  "injectedFaultCount": 1,
+  "jobHttpStatuses": {
+    "elapsed0Through50Seconds": 404,
+    "elapsed60Through120Seconds": 200
+  },
+  "handlerHops": [
+    {
+      "service": "CoreBanking.Finance.Service",
+      "handler": "CoreBanking.Finance.Service.EndOfDayRunHandler",
+      "messageId": "08df39e6-0e5b-cbae-cecf-5fe5c6c00000",
+      "status": "Error",
+      "statusDescription": "DevelopmentDemoFaultException",
+      "startTime": "2026-11-03T20:07:15.636182+00:00",
+      "durationMs": 60115.07
+    },
+    {
+      "service": "CoreBanking.Finance.Service",
+      "handler": "CoreBanking.Finance.Service.EndOfDayRunHandler",
+      "messageId": "08df39e6-0e5b-cbae-cecf-5fe5c6c00000",
+      "status": "Ok",
+      "startTime": "2026-11-03T20:08:15.715028+00:00",
+      "durationMs": 36.212
+    }
+  ],
+  "persistedEodEvent": {
+    "id": "7837c6ba-1dfa-486c-a058-4087e4f8f6ed",
+    "streamId": "66da8d3e-728a-48e8-a018-093e9d82b835",
+    "type": "end_of_day_run_started",
+    "version": 1,
+    "sequence": 1,
+    "correlationId": "15754457073b5b7669946e5ceb4b468e",
+    "countForExactStream": 1
+  },
+  "durableEnvelopeStatus": "Handled",
+  "financeDemoBankDeadLetterCount": 0,
+  "limitations": [
+    "Completed Error hop observed after cooldown/recovery, not a live pre-recovery badge",
+    "Conversation summary hasFailure was false despite Error hop; inspect hop statuses",
+    "Handler metrics stayed empty; internal cause not proven",
+    "No paid operator actions, fault repetition, message replay or quarantine discard"
+  ]
+}

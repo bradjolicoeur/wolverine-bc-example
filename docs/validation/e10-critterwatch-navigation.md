@@ -4,6 +4,17 @@
 
 **Result:** Verified the local CritterWatch UI navigation and read-only views against a validation-owned AppHost. No operator actions or business HTTP requests were issued. This confirms the navigation paths and the fresh runtime's empty-state displays; it does not prove that the UI displayed events from the separate walkthrough runs.
 
+**Upgraded-stack follow-up (E14, 2026-11-03):** a controlled EOD run now has
+exact Error/`DevelopmentDemoFaultException` and Ok hops for the same envelope
+through the keyless `GET /api/critterwatch/conversations/{conversationId}`
+surface. The native Conversations When view compacted it to `handled` with
+a retry glyph, and summary `hasFailure=false` did not reflect the historical
+Error hop. Use individual hop status/description, not that summary flag.
+The completed error hop appeared after the retry cooldown, not immediately
+at injection; Messaging Explorer metrics stayed blank. See
+[E14 evidence and limitations](e14-visible-recovery-demo.md#critterwatch-observation-and-limitations)
+for the actual response screenshot, exact correlation and presenter steps.
+
 ## Runtime and data provenance
 
 Before startup, ports `18080–18087` had no listeners, the AppHost process was

@@ -111,6 +111,8 @@ if (demoFaultsEnabled)
 {
     finance.WithEnvironment("DemoFaults__Enabled", "true");
     accruals.WithEnvironment("DemoFaults__Enabled", "true");
+    if (builder.Configuration["DemoFaults:FirstRetryDelayMilliseconds"] is { } retryDelay)
+        finance.WithEnvironment("DemoFaults__FirstRetryDelayMilliseconds", retryDelay);
 }
 
 var licenseEnvironment = CoreBanking.AppHost.CritterWatchLicenseKeyPropagation.GetEnvironmentOverride(builder.Configuration);

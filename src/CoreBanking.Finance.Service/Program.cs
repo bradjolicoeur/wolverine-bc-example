@@ -22,6 +22,9 @@ builder.AddServiceDefaults();
 builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
 var demoFaultSwitch = new DevelopmentFaultSwitch(DevelopmentFaultSwitch.IsEnabled(
     builder.Environment.EnvironmentName, builder.Configuration.GetValue<bool>("DemoFaults:Enabled")));
+var demoFaultFirstRetryDelay = DevelopmentDemoFaultRetryPolicy.ResolveFirstRetryDelay(
+    demoFaultSwitch.Enabled,
+    builder.Configuration.GetValue<int?>("DemoFaults:FirstRetryDelayMilliseconds"));
 builder.Services.AddSingleton(demoFaultSwitch);
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
@@ -42,7 +45,7 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedBankTenantException>().MoveToErrorQueue();
     options.Policies.OnException<DevelopmentDemoFaultException>()
-        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .RetryWithCooldown(demoFaultFirstRetryDelay, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
     options.Policies.OnException<NpgsqlException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))

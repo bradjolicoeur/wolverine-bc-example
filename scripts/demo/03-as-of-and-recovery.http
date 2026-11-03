@@ -21,20 +21,20 @@
 ### 1. Record the current projection baseline.
 # Bounded gate: at most 10 reads / 60 seconds. Save balance and ProjectionPosition.
 GET {{accountsBase}}/api/accounts/{{accountId}}/balance
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
 ### 2. Read the same account at the recorded-time boundary, before the deposit.
 # Require 200. Confirm CurrentBalance matches step 1 and EventWatermark matches
 # the current projection's ProjectionPosition. Stop if the account history is
 # not fully included by DEMO_AS_OF_TIMESTAMP.
 GET {{accountsBase}}/api/accounts/{{accountId}}/balance?asOfTimestamp={{asOfTimestamp}}
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
 ### 3. Append one synthetic deposit after the recorded-time boundary.
 # Use a fresh idempotency key. Identical replay returns the original transaction;
 # do not reuse this key with another account, amount, currency, or business date.
 POST {{accountsBase}}/api/accounts/{{accountId}}/deposits
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 Idempotency-Key: {{depositKey}}
 Content-Type: application/json
 
@@ -47,39 +47,66 @@ Content-Type: application/json
 ### 4. The same recorded-time query must still exclude the later deposit.
 # Require 200 and the same balance/EventWatermark as step 2.
 GET {{accountsBase}}/api/accounts/{{accountId}}/balance?asOfTimestamp={{asOfTimestamp}}
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
 ### 5. Bounded gate: at most 10 reads / 60 seconds for the account projection.
 # Require CurrentBalance = step 1 balance + 1.00 and an advanced ProjectionPosition.
 GET {{accountsBase}}/api/accounts/{{accountId}}/balance
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
-### 6. Optional retry demonstration: inspect the Development-only switch.
-# Do not send this section unless the local AppHost was deliberately started in
-# Development with DemoFaults:Enabled=true. Require Enabled=true and Armed=false.
-GET {{accrualsBase}}/api/dev/faults/accruals/daily
-Authorization: Bearer {{opsToken}}
+### 6. Inspect the optional Development-only Finance fault switch.
+# Only send when the default-profile Development AppHost was deliberately
+# started with DemoFaults:Enabled=true and DemoFaults:FirstRetryDelayMilliseconds=30000.
+# Require Enabled=true, Armed=false, InjectedCount=0 for this fresh runtime.
+GET {{financeBase}}/api/dev/faults/eod
+Authorization: ******
 
-### 7. Explicitly arm exactly one fault for the next matching stable run key.
-# Ops-only. Require 202. This is a separate arming request, not the daily run.
-POST {{accrualsBase}}/api/dev/faults/accruals/daily
-Authorization: Bearer {{opsToken}}
+### 7. Arm one transient failure for the next EOD request for this tenant.
+# Ops-only. Require 202. This is a separate arming request, not the EOD request.
+POST {{financeBase}}/api/dev/faults/eod
+Authorization: ******
+
+### 8. Verify the one-shot Finance fault is armed before submitting work.
+# Require 200 with Enabled=true and Armed=true.
+GET {{financeBase}}/api/dev/faults/eod
+Authorization: ******
+
+### 9. Submit one EOD request; this publishes to RabbitMQ finance.eod.
+# Send exactly once. Require 202 and capture jobId.
+# @name triggerEod
+POST {{financeBase}}/api/ops/eod
+Authorization: ******
 Content-Type: application/json
 
 {
-  "businessDate": "{{recoveryDate}}"
+  "tenantId": "{{tenant}}"
 }
 
-### 8. Verify the one-shot fault is armed before submitting work.
-# Require 200 with Enabled=true and Armed=true.
-GET {{accrualsBase}}/api/dev/faults/accruals/daily
-Authorization: Bearer {{opsToken}}
+### 10. Verify the failure was consumed, not moved to a dead-letter queue.
+# Bounded gate: at most 10 reads / 60 seconds. Require Armed=false and
+# InjectedCount increased by exactly one. This does not prove EOD completion.
+GET {{financeBase}}/api/dev/faults/eod
+Authorization: ******
 
-### 9. Submit the exact stable business key targeted by step 7, once.
-# Require 202 with the computed stable run key and status="queued".
-# Wolverine retries the same durable request after the one injected exception.
+### 11. Observe pending durable work before the configured retry recovers.
+# Within the 30-second first cooldown, inspect CritterWatch Durability for the
+# finance-demobank database: Inbox should be up by one and Dead Letters remain
+# zero. The job GET should still be 404. This aggregate inbox view is not a
+# per-envelope retry/error classification; Messaging Explorer metrics may be
+# blank. Do not describe this screenshot as a visible error or DLQ.
+GET {{financeBase}}/api/ops/eod/{{triggerEod.response.body.$.jobId}}
+Authorization: ******
+
+### 12. Bounded gate: wait for the same EOD job to recover automatically.
+# At most 10 reads / 60 seconds; require 200 with the same jobId.
+# Do not replay the HTTP request or use a CritterWatch action.
+GET {{financeBase}}/api/ops/eod/{{triggerEod.response.body.$.jobId}}
+Authorization: ******
+
+### 13. Submit the exact stable daily business key once.
+# Require 202 with this computed run key and status="queued".
 POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
-Authorization: Bearer {{opsToken}}
+Authorization: ******
 Content-Type: application/json
 
 {
@@ -89,33 +116,38 @@ Content-Type: application/json
   "calculationVersion": 1
 }
 
-### 10. Bounded gate: at most 10 reads / 60 seconds for fault consumption.
-# Require Armed=false and InjectedCount increased by exactly one from step 6.
-# This proves consumption, not completion; use the notes' business/projection gates.
-GET {{accrualsBase}}/api/dev/faults/accruals/daily
-Authorization: Bearer {{opsToken}}
-
-### 11. Bounded gate: at most 10 reads / 60 seconds for the account accrual.
+### 14. Bounded gate: at most 10 reads / 60 seconds for the account accrual.
 # Find this account's interest transaction for the run key and business date;
 # capture its sourceEventId privately as DEMO_ACCRUAL_SOURCE_EVENT_ID.
 GET {{accountsBase}}/api/accounts/{{accountId}}/transactions
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
-### 12. Bounded gate: at most 10 reads / 60 seconds for the Finance journal.
+### 15. Bounded gate: at most 10 reads / 60 seconds for the Finance journal.
 # A 404 may precede 200 while Finance consumes the account accrual fact.
 GET {{financeBase}}/diagnostics/tenants/{{tenant}}/journals/{{$processEnv DEMO_ACCRUAL_SOURCE_EVENT_ID}}
-Authorization: Bearer {{opsToken}}
+Authorization: ******
 
-### 13. Bounded gate: at most 10 reads / 60 seconds for Finance projection freshness.
+### 16. Bounded gate: at most 10 reads / 60 seconds for Finance projection freshness.
 # Require 200 and isCurrent=true; compare projectionPosition to projectionTargetPosition.
 GET {{financeBase}}/api/finance/trial-balance
-Authorization: Bearer {{auditorToken}}
+Authorization: ******
 
-### 14. After steps 10–13 pass, replay the exact completed daily key once.
+### Optional read-only actual exception/recovery evidence (after EOD recovery).
+# No authorization or paid action. The failed activity can remain open through
+# the cooldown, so inspect completed hops after the same job returns 200.
+# Identify this operation's conversation by exact event correlation, not time alone.
+GET http://localhost:18083/api/critterwatch/conversations/recent
+
+### Require Error/DevelopmentDemoFaultException followed by Ok for the SAME messageId.
+# Set DEMO_EOD_CONVERSATION_ID privately from the exact operation correlation.
+# hasFailure=false or a compacted "handled" label does not erase an Error hop.
+GET http://localhost:18083/api/critterwatch/conversations/{{$processEnv DEMO_EOD_CONVERSATION_ID}}
+
+### 17. After steps 14–16 pass, replay the exact completed daily key once.
 # This demonstrates stable-key idempotency; it is not a retry of an uncertain POST.
 # Require 202 with the same runKey and status="queued". Do not change any field.
 POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
-Authorization: Bearer {{opsToken}}
+Authorization: ******
 Content-Type: application/json
 
 {
@@ -125,17 +157,17 @@ Content-Type: application/json
   "calculationVersion": 1
 }
 
-### 15. Verify the replay still exposes exactly one matching account transaction.
-# Bounded gate: at most 10 reads / 60 seconds. Compare sourceEventId to step 11.
+### 18. Verify the replay still exposes exactly one matching account transaction.
+# Bounded gate: at most 10 reads / 60 seconds. Compare sourceEventId to step 14.
 GET {{accountsBase}}/api/accounts/{{accountId}}/transactions
-Authorization: Bearer {{tellerToken}}
+Authorization: ******
 
-### 16. Verify the replay still resolves to the same single Finance journal.
-# Use the exact sourceEventId captured at step 11; require the journal to balance.
+### 19. Verify the replay still resolves to the same single Finance journal.
+# Use the exact sourceEventId captured at step 14; require the journal to balance.
 GET {{financeBase}}/diagnostics/tenants/{{tenant}}/journals/{{$processEnv DEMO_ACCRUAL_SOURCE_EVENT_ID}}
-Authorization: Bearer {{opsToken}}
+Authorization: ******
 
-### 17. Verify Finance projection freshness after the replay.
+### 20. Verify Finance projection freshness after the replay.
 # Require 200 and isCurrent=true; compare projectionPosition to projectionTargetPosition.
 GET {{financeBase}}/api/finance/trial-balance
-Authorization: Bearer {{auditorToken}}
+Authorization: ******

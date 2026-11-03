@@ -36,4 +36,37 @@ public sealed class DevelopmentFaultSwitchTests
         Assert.False(faults.TryConsume());
         Assert.Equal(new DevelopmentFaultState(false, false, 0), faults.State());
     }
+
+    [Fact]
+    public void Demo_fault_retry_delay_defaults_to_the_existing_cooldown()
+    {
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(50),
+            DevelopmentDemoFaultRetryPolicy.ResolveFirstRetryDelay(enabled: true, configuredMilliseconds: null));
+    }
+
+    [Fact]
+    public void Demo_fault_retry_delay_override_is_ignored_when_faults_are_disabled()
+    {
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(50),
+            DevelopmentDemoFaultRetryPolicy.ResolveFirstRetryDelay(enabled: false, configuredMilliseconds: 30_000));
+    }
+
+    [Fact]
+    public void Demo_fault_retry_delay_can_be_extended_only_for_the_enabled_demo()
+    {
+        Assert.Equal(
+            TimeSpan.FromSeconds(30),
+            DevelopmentDemoFaultRetryPolicy.ResolveFirstRetryDelay(enabled: true, configuredMilliseconds: 30_000));
+    }
+
+    [Theory]
+    [InlineData(49)]
+    [InlineData(60_001)]
+    public void Demo_fault_retry_delay_override_is_bounded(int milliseconds)
+    {
+        Assert.Throws<InvalidOperationException>(
+            () => DevelopmentDemoFaultRetryPolicy.ResolveFirstRetryDelay(enabled: true, milliseconds));
+    }
 }

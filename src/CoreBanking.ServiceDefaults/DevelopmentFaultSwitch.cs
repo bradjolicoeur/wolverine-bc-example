@@ -51,3 +51,20 @@ public sealed class DevelopmentFaultSwitch(bool enabled)
 public sealed record DevelopmentFaultState(bool Enabled, bool Armed, int InjectedCount);
 
 public sealed class DevelopmentDemoFaultException() : Exception("Development-only demo failure.");
+
+public static class DevelopmentDemoFaultRetryPolicy
+{
+    private static readonly TimeSpan DefaultFirstRetryDelay = TimeSpan.FromMilliseconds(50);
+
+    public static TimeSpan ResolveFirstRetryDelay(bool enabled, int? configuredMilliseconds)
+    {
+        if (!enabled || configuredMilliseconds is null)
+            return DefaultFirstRetryDelay;
+
+        if (configuredMilliseconds is < 50 or > 60_000)
+            throw new InvalidOperationException(
+                "The development demo fault retry delay must be between 50 and 60000 milliseconds.");
+
+        return TimeSpan.FromMilliseconds(configuredMilliseconds.Value);
+    }
+}
