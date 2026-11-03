@@ -96,9 +96,11 @@ exact issuer**, requires `tenant_id` equality and a subject/display actor, then
 sets an internal `core_banking_tenant` claim for Wolverine tenant sessions. Any
 same-named token claim is removed first. Role/tenant authorization happens before
 endpoint sessions. `/ping` returns the authenticated bank's tenant. HTTPS metadata
-is required outside Development. There is no banking browser UI, but a public
-authorization-code client with mandatory S256 PKCE supports an actual local browser
-login (callback `http://localhost:18084/callback`):
+is required outside Development. There is no banking browser UI; a proposed
+portal is documented in the [demo portal specification](docs/plans/06-core-banking-demo-portal-spec.md)
+and is not implemented. A public authorization-code client with mandatory S256
+PKCE supports an actual local browser login (callback
+`http://localhost:18084/callback`):
 
 ```sh
 python3 src/CoreBanking.AppHost/scripts/browser-login.py demobank
