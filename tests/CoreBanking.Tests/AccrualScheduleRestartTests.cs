@@ -117,7 +117,8 @@ public sealed class AccrualScheduleRestartTests(AspireFixture fixture)
                 options.PersistMessagesWithPostgresql(connectionString, schema);
                 options.Discovery.IncludeType<ScheduleOccurrenceHandler>();
                 options.Schedules.ScheduleRecurring<ScheduleOccurrence>(
-                    ScheduleName, CronExpression, occurrence => new ScheduleOccurrence(occurrence), TimeZoneInfo.Utc);
+                        ScheduleName, CronExpression, occurrence => new ScheduleOccurrence(occurrence), TimeZoneInfo.Utc)
+                    .UseScheduledMessages();
             })
             .Build();
     }

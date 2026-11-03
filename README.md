@@ -679,8 +679,8 @@ and remains limited to `USD` in this synthetic slice.
 
 Versions are centrally pinned in [`Directory.Packages.props`](Directory.Packages.props)
 and the SDK is pinned in [`global.json`](global.json): Aspire **13.6.1**,
-Keycloak hosting/authentication **13.6.1-preview.1.26506.6**, Wolverine **6.51.1**,
-Marten **9.50.3**, explicit `WolverineFx.RuntimeCompilation` **6.51.1**, CritterWatch/Wolverine.CritterWatch **1.0.1**, OpenTelemetry
+Keycloak hosting/authentication **13.6.1-preview.1.26506.6**, Wolverine **6.56.0**,
+Marten **9.57.0**, explicit `WolverineFx.RuntimeCompilation` **6.56.0**, CritterWatch/Wolverine.CritterWatch **1.1.1**, OpenTelemetry
 **1.20.0**. MessagePack **2.5.307** is transitively pinned to avoid the advisory
 in the monitoring stack's older transitive dependency.
 

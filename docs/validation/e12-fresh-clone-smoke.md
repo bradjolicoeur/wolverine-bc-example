@@ -389,3 +389,9 @@ Final `git diff --check` passed; both fixtures disposed their resources.
 There were no remaining listeners on 18080–18087 / 15888 and no running
 Podman containers. No processes outside those fixtures were terminated;
 no volumes were deleted or purged.
+
+### Package-upgrade follow-up
+
+The pre-upgrade diagnosis and observations above are preserved as historical
+evidence. The stable package upgrade and post-upgrade tenant-position
+verification are recorded separately in [E13](e13-package-upgrade.md).
