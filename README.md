@@ -682,7 +682,14 @@ and the SDK is pinned in [`global.json`](global.json): Aspire **13.6.1**,
 Keycloak hosting/authentication **13.6.1-preview.1.26506.6**, Wolverine **6.56.0**,
 Marten **9.57.0**, explicit `WolverineFx.RuntimeCompilation` **6.56.0**, CritterWatch/Wolverine.CritterWatch **1.1.1**, OpenTelemetry
 **1.20.0**. MessagePack **2.5.307** is transitively pinned to avoid the advisory
-in the monitoring stack's older transitive dependency.
+in the monitoring stack's older transitive dependency. Wolverine **6.56.0** is the
+verified compatibility baseline exercised with CritterWatch 1.1.1; it is not a
+claim that later Wolverine versions are incompatible. The Aspire Keycloak packages
+remain previews; E0/E11 validate the pinned local image and browser issuer flow,
+not a stable-package migration or containerized API backchannel. See the
+[E15 compatibility-gate report](docs/validation/e15-compatibility-gates.md) for
+evidence and the explicit limits on calendar policy, one-shot scheduling,
+concurrent account writes, identity delegation, and audit retention.
 
 ## Reset and cleanup
 
