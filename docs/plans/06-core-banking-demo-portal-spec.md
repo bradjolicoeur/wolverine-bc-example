@@ -75,7 +75,7 @@ requires explicit per-service CORS, refresh/expiry and cross-origin policy
 decisions. Do not use localStorage for tokens. Select this only if the team
 prefers that trade-off.
 
-## Users, tenant selection and navigation
+## User identity and task-first navigation
 
 Show the two configured demo banks (`demobank` / Demo Bank and `harborcu` /
 Harbor Credit Union) as **sign-in issuer choices**, not as an authorization
@@ -84,62 +84,91 @@ claim or a trusted tenant selector. The validated issuer and its canonical
 validated session; do not let a path, query parameter, form field or header
 change the user's bank. A bank mismatch or unknown issuer must fail closed.
 
-| Bank role | Portal affordances (API remains authoritative) |
+| Bank role | Tasks/actions the API permits (portal gating is only a convenience) |
 |---|---|
-| `customer` | Read only own Party profile and own accounts; no onboarding, account opening, product management or Finance operations. Account APIs deliberately return 404 for another party's account. |
-| `teller` | Read same-bank accounts, register synthetic Parties, read onboarding status, and open/service accounts. |
-| `customer-service` | Register/update synthetic Party profiles and read onboarding status; same-bank account reads only. |
-| `ops` | Read same-bank accounts; create/manage Products; trigger Accruals daily work and Finance EOD, period close and statement issue/reissue; read EOD job and development-only journal diagnostics. |
-| `auditor` | Read same-bank accounts and Party status/profile, and Finance trial balance, closed periods and statements. No write controls. |
+| `customer` | Review own Party profile and read own accounts only. No onboarding, account opening, product management or Finance operations. Account APIs deliberately return 404 for another party's account. |
+| `teller` | Onboard synthetic Parties, read onboarding status, open accounts, and service same-bank accounts including deposits, withdrawals, holds and lifecycle changes. |
+| `customer-service` | Onboard/update synthetic Party profiles and read onboarding status; same-bank account reads only. Cannot open or service accounts. |
+| `ops` | Prepare/manage Products, trigger daily Accruals and Finance EOD/period/statement operations; read EOD jobs and Development-only journal diagnostics. Can read same-bank accounts. |
+| `auditor` | Review same-bank accounts and Party status/profile, trial balance, closed periods and statements. No write controls. |
 
-Render only the navigation relevant to the signed-in role:
+The home screen is a **task launcher**, not a row of context-owned CRUD tabs.
+Show task cards only when at least one API action in that task is permitted by
+the signed-in role; label blocked cross-role steps with the required role
+instead of offering an unauthorized action. A task card describes a business
+goal, its prerequisites, the next permitted action and the result the APIs can
+actually confirm. Where a workflow crosses roles, provide a handoff containing
+only safe synthetic resource IDs and the next-step instructions; each person
+signs in with their own bank identity. Never switch roles, impersonate another
+user, or imply one person can complete steps their token cannot authorize.
 
-1. **Home / Demo status:** resolved bank, identity role, API readiness links,
-   guided journey cards, and links to Aspire and CritterWatch consoles.
-2. **Party onboarding:** synthetic registration form and onboarding state,
-   including API-provided reason and projection watermarks.
-3. **Products:** published catalog by explicit business date; ops-only draft,
-   terms, publish and retire actions.
-4. **Accounts:** opening flow and account detail/workbench with balance,
-   transaction history, holds and lifecycle operations.
-5. **Operations & Finance:** separate EOD acceptance, daily accrual, period
-   close, statement issue/reissue, and read-only trial balance/statement views.
-6. **Access denied / session:** explain reauthentication or role/bank mismatch
-   without exposing claims, tokens or secrets.
+Initial task cards:
+
+| User goal | Permitted action / role | Prerequisites and observable outcome |
+|---|---|---|
+| **Onboard a synthetic customer** | Register profile and read onboarding state — teller or customer-service | Synthetic name/document; keep returned Party ID and onboarding case ID. Status API exposes its own state/reason and projection position; allow for initial 404/Pending. |
+| **Prepare a deposit product** | Draft, define effective terms and publish — ops | Explicit effective date and valid terms. Keep returned product ID/version; use the published catalog for the chosen business date to confirm availability. |
+| **Open and fund an account** | Open, read and post opening or later deposit — teller | Handoff from Party onboarding and ops product setup: eligible Party ID, published product ID/version, explicit bank business date, currency. Keep the created account ID and use a stable key per idempotent write. Balance/transaction projections may lag. |
+| **Manage funds and holds** | Deposit, withdraw, place/release a hold — teller | Existing account ID, matching currency, positive two-decimal amount, explicit business date and a stable key for each supported write; read account projections for the resulting transaction. |
+| **Change account status** | Freeze/unfreeze, mark dormant/reactivate or close — teller | Existing account ID, allowed current lifecycle state, reason code and business date; close also requires zero balance and no active holds. The API response and subsequent account read are evidence; no UI-only transition. |
+| **Run daily accrual** | Queue explicit-date run — ops | Configured bank, date, timezone and exact stable run key. The 202 response confirms queued work only; no public batch-status/read endpoint exists. |
+| **Complete month-end close** | Request Development-only month-end capitalization and Finance close — ops | Completed month-end date; close also requires daily/capitalization receipts and a fresh balanced trial balance. These cross-service receipt checks have no general public read endpoint, so do not mark prerequisites satisfied from client-side assumptions. Keep this task follow-up/manual until its completion evidence can be safely established; accepted requests and a closed-period read remain distinct. |
+| **Review statements** | Read trial balance, closed periods and statements — auditor; issue/reissue remains ops-only | Use an existing period/statement ID. Read-only review shows the Finance API's projection freshness and immutable statement revision; no list/search route is currently available. |
+| **Investigate a failure or delayed operation** | Read EOD audit job or Development-only journal diagnostic — ops; read trial balance/statement evidence — auditor | Start with an ID returned from the operation or supplied by the presenter. Existing reads show only the evidence they expose; they are not a general failed-message or workflow-status API. A missing resource or queued state is not a fabricated failure diagnosis. |
+
+Keep the global shell small: **Tasks** (role-filtered task cards), **My recent
+items** (only IDs/outcomes observed in the current browser session; not a new
+backend history), sign-in/session controls, and a contextual **Behind the
+scenes** disclosure on a task step. That disclosure may identify the owning
+context, API route, known event/message path, and API-returned projection
+watermarks or status. Do not make context names the primary navigation, or
+invent workflow-status APIs, correlation IDs, telemetry, progress, or deep
+links. The existing API route/role mapping later in this specification is an
+integration appendix, not a navigation model.
 
 There is no current account-list/search API and no Party collection/search
-route in the reviewed HTTP surface. For MVP, open an account from the creation
-response and let a user enter an existing synthetic account ID for a read;
-do not make up list/search behavior or scan IDs. A separate account search,
-party directory or customer self-service expansion is a future API/design
-decision.
+route in the reviewed HTTP surface. A task must begin from the creation
+response or an existing synthetic resource ID supplied by the presenter; do
+not make up list/search behavior or scan IDs. A separate account search, party
+directory or customer self-service expansion is a future API/design decision.
 
 ## Demonstration journeys
 
-### MVP: Party to account to Finance evidence
+### MVP: Role-separated task handoff from Party to Finance evidence
 
-1. Sign in to one configured bank with a role that can perform the intended
-   actions. Identify the bank from the validated session, not the chosen
-   selector alone.
-2. Teller/customer-service registers a `SYNTHETIC ...` Party using a `DEMO-...`
-   document. Read its onboarding status until the real API reports the final
-   state. Show `Pending`/not-yet-projected separately from approved or rejected.
-3. Ops creates and publishes an effective-dated synthetic product version;
-   read the catalog for an explicitly selected `asOf` date.
-4. Teller opens an account for the eligible Party and published Product with
-   one stable `Idempotency-Key`. Show the returned account ID, then read the
-   account balance and transaction view as their projections catch up.
-5. Teller posts a deposit or hold using its own stable idempotency key and an
-   explicit business date. Show the returned transaction ID, then refresh the
-   account projections; do not claim the write was rolled back if a projection
-   temporarily lags.
-6. Ops separately requests Finance EOD acceptance and, if demonstrated,
-   Accruals daily processing. Show that Finance EOD is an audit/job acceptance,
-   not an orchestration of Accruals. Show Accruals' `queued` response as
-   **accepted, not completed**.
-7. Auditor reads trial balance and checks the API's
-   `isCurrent`/journal-target watermarks before presenting it as current.
-   Finance journal/projection evidence is separately owned by Finance.
+Run the business goals as separate role-authenticated tasks, with explicit
+handoffs:
+
+1. **Teller/customer-service — Onboard a synthetic customer.** Register a
+   `SYNTHETIC ...` Party with a `DEMO-...` document and preserve the returned
+   Party/case IDs in the current session. Read the actual onboarding endpoint;
+   distinguish a temporary 404/Pending projection from a final API state.
+2. **Ops — Prepare a deposit product.** Create the synthetic product, define
+   and publish an effective-dated version, then confirm it through the catalog
+   for an explicit business date. Hand off product ID/version and terms, not an
+   ops credential.
+3. **Teller — Open and fund an account.** Continue only with an eligible Party
+   and published Product. Submit one stable idempotency key and explicit
+   business date; preserve the returned account ID. Read balance/transactions,
+   post a distinct teller deposit when intended, and show projection freshness
+   as returned by Accounts.
+4. **Teller — Manage funds/holds or change account status.** From the known
+   account ID, use the relevant task action, explicit date, reason/currency
+   fields and stable key. The API validates available funds and allowed
+   lifecycle transitions.
+5. **Ops — Run daily accrual or request Finance EOD.** Treat these as separate
+   operations. The EOD job records acceptance/provenance; the Accruals 202
+   response means queued only. Neither implies the other completed.
+6. **Auditor — Review Finance.** Read the trial balance and compare its
+   `projectionPosition` with `projectionTargetPosition`; call it current only
+   when the Finance response says so. Read statements/closed periods by known
+   IDs. Do not infer completion from an ops screen or CritterWatch status.
+
+No single identity is expected or allowed to perform this entire journey.
+Each handoff uses returned IDs, stable request keys where the API defines them,
+and a new sign-in as the next authorized bank role. The portal may preserve
+non-secret IDs in its current session for resumption, but that is navigation
+state—not persisted workflow state or a server-side saga.
 
 ### Follow-up journey: month-end and statements
 
@@ -152,7 +181,7 @@ immutable revisions; reissue requires a reason and must not overwrite the old
 revision. This is a follow-up until end-to-end gates and the exact supported
 date range are verified in the portal's runtime environment.
 
-## Existing API mapping and response semantics
+## Appendix A — HTTP integration reference
 
 The route templates and input/output shapes below are from the current context
 HTTP surface. Keep URLs, request DTO fields, methods and statuses aligned with
@@ -197,6 +226,20 @@ known retryable projection windows next to the relevant action.
   workflow stages only when supported by a real read endpoint or documented
   API evidence. No status endpoint means state “completion not observable in
   this UI,” not a made-up progress bar or green check.
+- **Task progress:** organize the screen around the user's business goal and
+  show only the next actionable step, prerequisites, and evidence returned by
+  real API calls. Distinguish a step not started, request in flight, accepted,
+  observed by a read endpoint, and outcome unknown as **client interaction
+  states**, not server workflow statuses. Never infer that a prior context's
+  action completed from a later context's queued response. Keep an authorized
+  role handoff explicit; starting a new session as another role does not
+  promote or impersonate the current user.
+- **Behind the scenes:** make context ownership, API route and known message
+  flow a secondary, expandable explanation for the current task step. Show
+  correlation IDs, traces or event details only if an existing response
+  actually provides them and they are safe to display. Use only returned
+  projection positions/timestamps for freshness; do not generate fake
+  telemetry to fill gaps.
 - **Projection polling:** first read immediately, then bounded refresh with
   backoff and an explicit manual refresh affordance; at most 10 reads or 60
   seconds per gate, whichever comes first, matching existing demo practice.
@@ -248,47 +291,67 @@ monitor. The portal should display the Finance API's own freshness response
 and link to monitoring with the discrepancy clearly treated as an independent
 diagnostic.
 
-## Incremental delivery plan and exit gates
+## Incremental task-delivery plan and exit gates
 
-1. **Approve product/auth decisions.** Confirm BFF/SPA choice, new Keycloak
-   client and redirect/logout contract, portal port, role-specific scope and
-   local-only deployment. No implementation starts before this gate.
-2. **Host and identity shell.** Add only the approved Aspire portal resource,
-   same-origin session flow, allowlisted token-forwarding foundation and
-   accessible role-aware shell. Exit when both bank issuers can sign in,
-   sign-out/expiry works, API `401/403` remain intact, and no token appears in
-   browser storage, logs or assets.
-3. **Party and Product setup.** Implement the existing synthetic registration,
-   onboarding status, catalog and ops-only product workflow. Exit with
-   two-bank role/error coverage, visible async freshness and safe idempotent
-   replays.
-4. **Account workbench.** Add open, read, balance/transactions and selected
-   servicing operations. Exit with ownership/tenant tests, exact decimal/date
-   behavior, stable idempotency and no false completion when projections lag.
-5. **Operations and Finance evidence.** Add Accruals/EOD accepted states and
-   Finance trial-balance/period/statement reads. Add close/reissue controls
-   only after their receipt and freshness prerequisites are proven from
-   existing API contracts. Exit with `202` explicitly distinct from completed
-   and auditable watermarks visible.
-6. **Demo hardening.** Run documented end-to-end journeys against a disposable
-   Aspire stack, add accessible error/loading/empty states, keyboard and
-   responsive checks, sanitize screenshots, and document reset/replay
-   limitations. Do not use the unsettled CritterWatch discrepancy as a
-   business-correctness assertion.
+1. **Approve task scope and product/auth decisions.** Confirm the initial
+   business goals and cross-role handoffs, BFF/SPA choice, new Keycloak client
+   and redirect/logout contract, portal port and local-only deployment. No
+   implementation starts before this gate.
+2. **Host, identity and task launcher.** Add only the approved Aspire portal
+   resource, same-origin session flow, allowlisted token-forwarding foundation
+   and accessible role-aware task cards. Exit when both bank issuers can sign
+   in, role-specific cards match the API permissions, sign-out/expiry works,
+   API `401/403` remain intact, and no token appears in browser storage, logs
+   or assets.
+3. **Onboard a synthetic customer / prepare a product.** Deliver these as
+   separate tasks for teller/customer-service and ops respectively, with safe
+   ID handoff and a new authorized session between roles. Exit with two-bank
+   role/error coverage, actual onboarding/catalog evidence, visible projection
+   freshness where returned, and safe same-key replay.
+4. **Open and fund / manage funds / change account status.** Build guided
+   teller tasks from existing account APIs, preserving returned IDs and
+   per-operation idempotency keys. Exit with ownership/tenant tests, exact
+   decimal/date behavior and no false completion when projections lag.
+5. **Run daily accrual / month-end / review statements / investigate.** Add
+   ops and auditor task cards only for their permitted actions and actual
+   reads. Keep month-end follow-up/manual until prerequisites unavailable in
+   the public API can be demonstrated without assumptions. Exit with `202`
+   explicitly distinct from completion and only API-backed Finance freshness,
+   period and statement evidence.
+6. **Demo hardening.** Run the role-separated tasks against a disposable Aspire
+   stack, test handoff/resumption, add accessible loading/stale/queued/unknown
+   states, keyboard and responsive checks, sanitize screenshots, and document
+   reset/replay limitations. Do not use the unsettled CritterWatch discrepancy
+   as a business-correctness assertion.
 
 No estimates are assigned; order reflects API/auth dependencies, not a schedule.
 
 ## Acceptance criteria and validation strategy
 
+- Every primary card starts with a user goal (onboard, open/fund, service or
+  change account status, run accrual/close, review or investigate), not a
+  context name or generic CRUD action. The card identifies the permitted role,
+  prerequisites, next API action and evidence that can actually confirm it.
 - A presenter can sign in as approved local roles in each bank and see the
   validated bank/role. Wrong-bank, wrong-role, anonymous and expired-session
   cases produce the existing `401/403` behavior without cross-tenant data.
-- The MVP journey uses only the mapped APIs and visibly distinguishes submitted,
-  accepted/queued, projected and completed states. All eventual-consistency
+  Cross-role tasks require a new authorized session; the portal never elevates
+  privileges or implies the complete journey is a single-user workflow.
+- Tasks use only mapped APIs and visibly distinguish a request in flight,
+  accepted/queued, observed by an actual read, and unknown outcome as UI
+  interaction states—not invented backend statuses. All eventual-consistency
   waiting is bounded; no unbounded polling or repeat write occurs.
+- A user can resume a task in the current session from API-returned resource
+  IDs and reuse a documented stable key only with the identical request.
+  There is no implied server-side task history, workflow status endpoint or
+  cross-context transaction.
 - Duplicate/replayed writes use the exact same request and key when supported;
   changed-body key conflicts remain visible. A timed-out non-idempotent request
   is never silently repeated.
+- Behind-the-scenes details are secondary and tied to the selected task step.
+  Context ownership, API routes and known message paths are factual; correlation,
+  tracing and workflow progress are shown only when actual API/approved runtime
+  evidence supplies them.
 - Customer account/profile access is limited to the validated `party_id`;
   staff role controls match the existing API policy matrix. UI gating tests are
   not substitutes for API authorization tests.
@@ -319,8 +382,9 @@ No estimates are assigned; order reflects API/auth dependencies, not a schedule.
    18084 helper callback unchanged?
 3. Should MVP be internal-staff-only, or include customer self-service despite
    the lack of account/Party listing APIs?
-4. Which initial staff journeys are required: Party/Product/account opening,
-   servicing, daily accrual/EOD, or period-close/statements? Month-end remains
-   Development-only and prerequisite-heavy.
+4. Which task cards should be in the first staff release, and should the
+   role-separated handoff include the whole Onboard → Prepare product → Open
+   and fund journey? Month-end remains Development-only, prerequisite-heavy
+   and limited by unavailable public receipt reads.
 5. Is a manual account-ID lookup acceptable for MVP, or should a separate
    account-list/search API be designed before portal implementation?
