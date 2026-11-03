@@ -39,16 +39,26 @@ those local paths from broker-routed contracts.
 | Bank client | Accounts HTTP requests and service-local handlers; public open/transaction command contracts are not routed | Accounts API HTTP endpoints → local handlers | Accounts API | Implemented; no broker hop |
 | Accruals scheduler / operations | recurring `ScheduledBankDay` or HTTP `StartDailyAccrual`; handlers dispatch per-product `RunDailyAccrualV1` | durable local scheduling and queues in Accruals Service | Accruals Service | Implemented; explicit New York business date and stable run keys |
 | Accruals Service | `PostAccountAccrualV1`, `CapitalizeInterestV1` | `accounts.accruals` | Accounts API | Implemented; durable outbox/inbox and publisher/tenant validation |
-| Accounts API | `AccountOpened` | `accounts.events` → `finance.account-opened` | Finance Service | Implemented; durable outbox/inbox |
-| Accounts API | `AccountTransactionPostedV1` | `accounts.events` → `finance.account-transactions` | Finance Service | Implemented; durable outbox/inbox |
+| Accounts API | `AccountOpened` | topic `accounts.events.v2`, key `account-opened` → `finance.account-opened` | Finance Service | Implemented; durable outbox/inbox |
+| Accounts API | `AccountTransactionPostedV1` | topic `accounts.events.v2`, key `account-transactions` → `finance.account-transactions` | Finance Service | Implemented; durable outbox/inbox |
 | Party API | `PartyEligibleV1`, `PartyIneligibleV1` | `party.events` → `accounts.party-eligibility` | Accounts API | Implemented; authenticated durable tenant eligibility read model |
 | Products Service | `ProductVersionPublishedV1`, `ProductRetiredV1` | `products.events` → `accounts.product-catalog` | Accounts API | Implemented; authenticated durable tenant product read model |
-| Accounts API | `AccountLifecycleChangedV1`, `AccountAccrualPostedV1` | `accounts.events` → `accruals.account-events` | Accruals Service | Implemented; tenant and Accounts publisher validated |
+| Accounts API | `AccountLifecycleChangedV1`, `AccountAccrualPostedV1` | topic `accounts.events.v2`, keys `account-lifecycle` / `account-accrual` → `accruals.account-events` | Accruals Service | Implemented; tenant and Accounts publisher validated |
 | Accruals Service | `InterestAccruedV1`, `FeeAssessedV1`, `DailyAccrualCompletedV1`, `PeriodCapitalizationCompletedV1` | `accruals.events` → `finance.accruals` | Finance Service | Implemented; durable outbox/inbox and Accruals publisher validated |
 | Finance operations endpoint / jobs | `EndOfDayRunRequested` | `finance.eod` | Finance Service | Implemented; durable service-identity job command |
 | Finance operator | `CloseAccountingPeriodV1` | `finance.period-close` | Finance Service | Implemented; validates completion receipts and fresh balanced trial balance |
 | Finance operator | `IssueStatementV1`, `ReissueStatementV1` | `finance.statements` | Finance Service | Implemented; immutable revision stream and asynchronous read model |
 | Finance Service | `StatementAvailableV1`, `AccountingPeriodClosedV1` | `finance.events` | Bank client / interested contexts | Implemented publisher; no consumer binding currently configured |
+
+`accruals.account-events` binds `#` to receive all four Accounts fact types.
+Finance queues bind only their contract-specific keys: sharing a fanout
+exchange previously delivered opening facts to the transaction mapper and
+vice versa, correctly triggering fail-closed master quarantine. The versioned
+topic exchange avoids redeclaring an existing RabbitMQ fanout exchange with
+an incompatible type. Existing `accounts.events` bindings, pending outbox
+destinations and quarantined envelopes are not migrated or purged by this
+change; retained deployments require an explicit operator drain/migration
+plan before retiring the old exchange.
 
 `EndOfDayRunRequested` currently creates a single Finance event-stream audit
 record for an accepted job; it is not an end-to-end scheduler or an accrual
@@ -76,7 +86,7 @@ dispatch evidence are recorded in
 
 ## Exchange and queue topology
 
-The Accounts API listens on `accounts` and consumes from `accounts.party-eligibility`, `accounts.product-catalog`, and `accounts.accruals`. It publishes account facts to `accounts.events`, bound to Finance's `finance.account-opened` and `finance.account-transactions` queues and Accruals' `accruals.account-events` queue. Products publishes `ProductVersionPublishedV1` and `ProductRetiredV1` on `products.events`, bound to `accounts.product-catalog`; Party publishes eligibility facts on `party.events`, bound to `accounts.party-eligibility`. Accruals consumes `accruals.account-events`, sends account commands to `accounts.accruals`, and publishes accrual facts on `accruals.events`, bound to `finance.accruals`. Finance consumes the account and accrual queues, control queues `finance.period-close` / `finance.statements`, and `finance.eod`; it publishes close/statement facts on `finance.events`, which currently has no consumer binding. The `accounts`, `products`, `party`, `accruals`, and `finance` control queues also serve their respective CritterWatch connections.
+The Accounts API listens on `accounts` and consumes from `accounts.party-eligibility`, `accounts.product-catalog`, and `accounts.accruals`. It publishes account facts to topic `accounts.events.v2`, with contract-specific Finance bindings and the Accruals `#` binding described above. Products publishes `ProductVersionPublishedV1` and `ProductRetiredV1` on `products.events`, bound to `accounts.product-catalog`; Party publishes eligibility facts on `party.events`, bound to `accounts.party-eligibility`. Accruals consumes `accruals.account-events`, sends account commands to `accounts.accruals`, and publishes accrual facts on `accruals.events`, bound to `finance.accruals`. Finance consumes the account and accrual queues, control queues `finance.period-close` / `finance.statements`, and `finance.eod`; it publishes close/statement facts on `finance.events`, which currently has no consumer binding. The `accounts`, `products`, `party`, `accruals`, and `finance` control queues also serve their respective CritterWatch connections.
 
 Queue consumers use durable inboxes and service-specific envelope mappers that validate transport publisher identity and tenant provenance before tenant routing. Invalid ingress is quarantined or moved to the configured Wolverine error queue, not routed to a fallback tenant. Each service uses RabbitMQ `AutoProvision()` for local development and `.DisableDeadLetterQueueing()` to disable native Rabbit dead-letter queueing. The AppHost provisions a shared development broker; its local shared-vhost credentials are not per-bank ACL isolation. All routes in the matrix are registered by the checked-in services; `StartOnboardingV1` and the `finance.events` consumer side are not routed. Provision exchanges and bindings deliberately outside local development.
 

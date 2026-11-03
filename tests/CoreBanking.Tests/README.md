@@ -24,6 +24,14 @@ Use Docker by omitting those two environment settings. Run the suite without ano
 
 Coverage includes Accounts health, discovery issuer, anonymous/authenticated ping, tampered signature rejection, CritterWatch HTTP response, teller account creation/readback, auditor/anonymous denial, Accounts event actor/issuer/tenant metadata, and one balanced Finance journal. Database assertions use Aspire-resolved connection strings without logging credentials. E7 additions below cover HTTP idempotency, duplicate broker delivery, transient retry and error-queue replay; their live validation remains Backend-owned.
 
+`FinanceOriginalDeliveryTests` opens and deposits through production HTTP and
+observes the original durable-outbox broker deliveries, without republishing
+captured facts. It checks contract-specific Finance topic bindings, both
+original envelope identities, committed journals and inbox acknowledgements,
+and absence of those exact identities from Finance master and both tenant
+quarantines. Replay/idempotency tests alone cannot detect an additional
+wrong-contract delivery caused by an overly broad exchange binding.
+
 Fast identity registry checks can run without containers:
 
 ```sh

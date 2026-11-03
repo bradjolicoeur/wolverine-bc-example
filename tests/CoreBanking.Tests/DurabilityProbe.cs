@@ -29,8 +29,8 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
         using var declared = await _management.PutAsJsonAsync(QueueUrl,
             new { durable = true, auto_delete = false, arguments = new { } }, Cancellation);
         declared.EnsureSuccessStatusCode();
-        using var bound = await _management.PostAsJsonAsync($"/api/bindings/%2F/e/accounts.events/q/{_queue}",
-            new { routing_key = "", arguments = new { } }, Cancellation);
+        using var bound = await _management.PostAsJsonAsync($"/api/bindings/%2F/e/accounts.events.v2/q/{_queue}",
+            new { routing_key = "#", arguments = new { } }, Cancellation);
         bound.EnsureSuccessStatusCode();
     }
 
@@ -47,6 +47,25 @@ internal sealed class DurabilityProbe(AspireFixture fixture) : IAsyncDisposable
             return captured is not null;
         }, "Capture of the committed typed AccountOpened outbox message");
         return captured!;
+    }
+
+    public async Task AssertFinanceFactBindingsAsync()
+    {
+        using var response = await _management!.GetAsync(
+            "/api/exchanges/%2F/accounts.events.v2/bindings/source", Cancellation);
+        response.EnsureSuccessStatusCode();
+        using var bindings = await response.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
+        foreach (var (queue, key) in new[]
+                 {
+                     ("finance.account-opened", "account-opened"),
+                     ("finance.account-transactions", "account-transactions")
+                 })
+        {
+            var keys = bindings!.RootElement.EnumerateArray()
+                .Where(binding => binding.GetProperty("destination").GetString() == queue)
+                .Select(binding => binding.GetProperty("routing_key").GetString()).ToArray();
+            Assert.Equal(new[] { key }, keys);
+        }
     }
 
     public async Task<JsonArray> CaptureAllAsync(string resource)

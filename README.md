@@ -583,8 +583,9 @@ curl -i -H "Authorization: Bearer $HARBOR_TOKEN" -H 'Content-Type: application/j
 unset HARBOR_TOKEN
 ```
 
-Both banks share the `accounts.events` exchange and the Finance account-opened and
-account-transaction listeners, plus the Accruals account-event listener; each
+Both banks share the `accounts.events.v2` topic exchange. Contract-specific keys
+route opening and transaction facts to their respective Finance listeners;
+Accruals receives all Accounts facts through its account-event listener. Each
 message's canonical contract/envelope tenant selects its **own** durable tenant
 inbox and business DB. Before Finance inbox routing, Finance decorates Wolverine's
 native Rabbit mapper to check the contract, registry, issuer and audit context.
@@ -657,8 +658,11 @@ and remains limited to `USD` in this synthetic slice.
   automatic transactions and Wolverine error queues (Rabbit native DLX disabled).
   Accounts explicitly publishes `CoreBanking.Accounts.Contracts.AccountOpened`
   (pinned wire identity `CoreBanking.Contracts.AccountOpened`) to the
-  `accounts.events` exchange, bound to Finance's durable account-opened and
-  account-transaction inboxes and Accruals' account-event inbox. The `accounts`,
+  `accounts.events.v2` topic exchange with the `account-opened` key, bound only to
+  Finance's durable account-opened inbox and Accruals' account-event inbox.
+  Transaction facts use the separate `account-transactions` key and Finance
+  inbox. Existing `accounts.events` destinations require an explicit drain/migration;
+  they are not automatically purged. The `accounts`,
   `products`, `party`, `accruals`, and `finance` queues are CritterWatch control queues.
 - `CoreBanking.Accounts.Contracts.AccountOpened` is an Accounts-owned integration DTO, separate
   from the Accounts internal event. Finance validates contract/envelope/header

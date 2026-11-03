@@ -95,7 +95,7 @@ modify shared schedules to force it. Use a fresh run ID when needed.
 3. Accounts records its local `AccountOpened` with immutable terms and human
    audit provenance, and publishes the distinct integration `AccountOpened`
    through its transactional outbox.
-   `accounts.events` → `finance.account-opened` delivers it through Finance's
+   topic `accounts.events.v2` (key `account-opened`) → `finance.account-opened` delivers it through Finance's
    trusted-publisher durable inbox; Finance appends `GLJournalPosted` once,
    using the account GUID as journal stream ID. Accounts' balance projection
    runs asynchronously.

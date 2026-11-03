@@ -85,7 +85,15 @@ public static class AccountTransactionPostedHandler
     public static void ValidateContext(
         AccountTransactionPostedV1 message, Envelope envelope, BankTenantRegistry tenants)
     {
+        if (ContextValidationFailures(message, envelope, tenants).Length > 0)
+            throw new InvalidOperationException("Untrusted account transaction tenant, publisher, actor, or contract context.");
+    }
+
+    internal static string[] ContextValidationFailures(
+        AccountTransactionPostedV1 message, Envelope envelope, BankTenantRegistry tenants)
+    {
         var headers = envelope.Headers;
+        var failures = new List<string>();
         if (message.ContractVersion != 1 ||
             string.IsNullOrWhiteSpace(message.TenantId) ||
             message.CorrelationId == Guid.Empty ||
@@ -103,20 +111,33 @@ public static class AccountTransactionPostedHandler
             (message.SourceEventTimestamp is { } sourceTimestamp && sourceTimestamp == default) ||
             message.SourceStreamVersion is <= 0 ||
             message.Currency is not ("USD" or "CAD" or "EUR") ||
-            message.TransactionType is not ("Deposit" or "Withdrawal" or "HoldPlaced" or "HoldReleased") ||
-            envelope.TenantId != message.TenantId ||
-            !headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId ||
-            !headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer) ||
-            !headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor) ||
-            actor != envelope.UserName ||
-            !headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject) ||
-            !headers.TryGetValue("source_event_id", out var sourceEventId) ||
-            sourceEventId != message.SourceEventId.ToString("D") ||
-            !headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human" ||
-            !headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service" ||
-            headers.ContainsKey("service_token") ||
-            !headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api" ||
-            envelope.Source != publisher)
-            throw new InvalidOperationException("Untrusted account transaction tenant, publisher, actor, or contract context.");
+            message.TransactionType is not ("Deposit" or "Withdrawal" or "HoldPlaced" or "HoldReleased"))
+            failures.Add("account-transaction-contract");
+        if (envelope.TenantId != message.TenantId)
+            failures.Add("envelope-tenant");
+        if (!headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId)
+            failures.Add("tenant-header");
+        if (!headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer))
+            failures.Add("tenant-issuer-allowlist");
+        if (!headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor))
+            failures.Add("actor-header");
+        else if (actor != envelope.UserName)
+            failures.Add("actor-user-name");
+        if (!headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject))
+            failures.Add("actor-id-header");
+        if (!headers.TryGetValue("source_event_id", out var sourceEventId) ||
+            sourceEventId != message.SourceEventId.ToString("D"))
+            failures.Add("source-event-id");
+        if (!headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human")
+            failures.Add("actor-kind");
+        if (!headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service")
+            failures.Add("authenticated-service");
+        if (headers.ContainsKey("service_token"))
+            failures.Add("service-token-absent");
+        if (!headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api")
+            failures.Add("publisher-header");
+        if (envelope.Source != publisher)
+            failures.Add("envelope-source");
+        return failures.ToArray();
     }
 }

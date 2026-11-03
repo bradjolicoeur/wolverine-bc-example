@@ -57,6 +57,8 @@ public sealed class FinanceInvariantTests
 
         if (mutation == "valid")
         {
+            Assert.Empty(AccountOpenedHandler.ContextValidationFailures(
+                message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer)));
             AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer));
             return;
         }
@@ -66,7 +68,52 @@ public sealed class FinanceInvariantTests
         else
             envelope.Headers[mutation] = mutation == "actor_id" ? "" : "untrusted";
 
+        Assert.NotEmpty(AccountOpenedHandler.ContextValidationFailures(
+            message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer)));
         Assert.Throws<InvalidOperationException>(() =>
             AccountOpenedHandler.ValidateContext(message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer)));
+    }
+
+    [Fact]
+    public void AccountTransactionValidationReportsSafeFailureCodes()
+    {
+        var sourceEventId = Guid.NewGuid();
+        var message = new AccountTransactionPostedV1(
+            SyntheticTestData.DemoBankTenant,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            1,
+            sourceEventId,
+            sourceEventId,
+            "synthetic-diagnostic",
+            SyntheticTestData.BusinessDate,
+            10m,
+            "USD",
+            "Deposit")
+        {
+            SourceEventTimestamp = SyntheticTestData.EventTime,
+            SourceStreamVersion = 2
+        };
+        var envelope = new Envelope(message)
+        {
+            TenantId = SyntheticTestData.DemoBankTenant,
+            UserName = "teller1",
+            Source = "CoreBanking.Accounts.Api"
+        };
+        envelope.Headers["tenant_id"] = SyntheticTestData.DemoBankTenant;
+        envelope.Headers["issuer"] = SyntheticTestData.DemoIssuer;
+        envelope.Headers["actor"] = "unexpected-actor";
+        envelope.Headers["actor_id"] = "synthetic-subject";
+        envelope.Headers["source_event_id"] = sourceEventId.ToString("D");
+        envelope.Headers["actor_kind"] = "human";
+        envelope.Headers["authenticated_service_id"] = "accounts-service";
+        envelope.Headers["publisher"] = "CoreBanking.Accounts.Api";
+
+        var failures = AccountTransactionPostedHandler.ContextValidationFailures(
+            message, envelope, new BankTenantRegistry(SyntheticTestData.DemoIssuer));
+
+        Assert.Equal(new[] { "actor-user-name" }, failures);
+        Assert.DoesNotContain("unexpected-actor", string.Join(", ", failures), StringComparison.Ordinal);
     }
 }

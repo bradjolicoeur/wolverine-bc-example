@@ -65,25 +65,24 @@ builder.Host.UseWolverine(options =>
         .UseInterop((runtime, endpoint) =>
             new AccrualCommandEnvelopeMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), tenants))
         .UseDurableInbox().DisableDeadLetterQueueing();
+    rabbitMq.DeclareExchange("accounts.events.v2", exchange =>
+    {
+        exchange.ExchangeType = ExchangeType.Topic;
+        exchange.BindQueue("finance.account-opened", "account-opened");
+        exchange.BindQueue("finance.account-transactions", "account-transactions");
+        exchange.BindQueue("accruals.account-events", "#");
+    });
     options.PublishMessage<AccountOpened>()
-        .ToRabbitExchange("accounts.events", exchange =>
-        {
-            exchange.BindQueue("finance.account-opened");
-            exchange.BindQueue("accruals.account-events");
-        })
+        .ToRabbitRoutingKey("accounts.events.v2", "account-opened", exchange => exchange.ExchangeType = ExchangeType.Topic)
         .UseDurableOutbox();
     options.PublishMessage<AccountTransactionPostedV1>()
-        .ToRabbitExchange("accounts.events", exchange =>
-        {
-            exchange.BindQueue("finance.account-transactions");
-            exchange.BindQueue("accruals.account-events");
-        })
+        .ToRabbitRoutingKey("accounts.events.v2", "account-transactions", exchange => exchange.ExchangeType = ExchangeType.Topic)
         .UseDurableOutbox();
     options.PublishMessage<AccountLifecycleChangedV1>()
-        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("accruals.account-events"))
+        .ToRabbitRoutingKey("accounts.events.v2", "account-lifecycle", exchange => exchange.ExchangeType = ExchangeType.Topic)
         .UseDurableOutbox();
     options.PublishMessage<AccountAccrualPostedV1>()
-        .ToRabbitExchange("accounts.events", exchange => exchange.BindQueue("accruals.account-events"))
+        .ToRabbitRoutingKey("accounts.events.v2", "account-accrual", exchange => exchange.ExchangeType = ExchangeType.Topic)
         .UseDurableOutbox();
     options.Policies.PropagateIncomingHeadersToOutgoing(
         "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "source_event_id",

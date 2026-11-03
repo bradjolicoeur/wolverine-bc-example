@@ -11,27 +11,48 @@ public static class AccountOpenedHandler
 {
     public static void ValidateContext(AccountOpened message, Envelope envelope, BankTenantRegistry tenants)
     {
+        if (ContextValidationFailures(message, envelope, tenants).Length > 0)
+            throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
+    }
+
+    internal static string[] ContextValidationFailures(AccountOpened message, Envelope envelope, BankTenantRegistry tenants)
+    {
         var headers = envelope.Headers;
+        var failures = new List<string>();
         if (message.ContractVersion != 1 || message.AccountId == Guid.Empty ||
             message.OpenedAt == default ||
             message.OpeningAmount < 0 || decimal.Round(message.OpeningAmount, 2) != message.OpeningAmount ||
             message.Currency is not ("USD" or "CAD" or "EUR") ||
             !Guid.TryParse(message.PartyId, out var partyId) || partyId == Guid.Empty ||
             message.BusinessDate is null ||
-            !ValidTerms(message.Terms, message.Currency, message.BusinessDate.Value) ||
-            envelope.TenantId != message.TenantId ||
-            !headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId ||
-            !headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer) ||
-            !headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor) ||
-            actor != envelope.UserName ||
-            !headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject) ||
-            headers.TryGetValue("source_event_id", out var sourceEventId) && sourceEventId != message.AccountId.ToString("D") ||
-            !headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human" ||
-            !headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service" ||
-            headers.ContainsKey("service_token") ||
-            !headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api" ||
-            envelope.Source != publisher)
-            throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
+            !ValidTerms(message.Terms, message.Currency, message.BusinessDate.Value))
+            failures.Add("account-opening-contract");
+        if (envelope.TenantId != message.TenantId)
+            failures.Add("envelope-tenant");
+        if (!headers.TryGetValue("tenant_id", out var tenant) || tenant != message.TenantId)
+            failures.Add("tenant-header");
+        if (!headers.TryGetValue("issuer", out var issuer) || !tenants.IsKnown(tenant, issuer))
+            failures.Add("tenant-issuer-allowlist");
+        if (!headers.TryGetValue("actor", out var actor) || string.IsNullOrWhiteSpace(actor))
+            failures.Add("actor-header");
+        else if (actor != envelope.UserName)
+            failures.Add("actor-user-name");
+        if (!headers.TryGetValue("actor_id", out var subject) || string.IsNullOrWhiteSpace(subject))
+            failures.Add("actor-id-header");
+        if (headers.TryGetValue("source_event_id", out var sourceEventId) &&
+            sourceEventId != message.AccountId.ToString("D"))
+            failures.Add("source-event-id");
+        if (!headers.TryGetValue("actor_kind", out var actorKind) || actorKind != "human")
+            failures.Add("actor-kind");
+        if (!headers.TryGetValue("authenticated_service_id", out var serviceId) || serviceId != "accounts-service")
+            failures.Add("authenticated-service");
+        if (headers.ContainsKey("service_token"))
+            failures.Add("service-token-absent");
+        if (!headers.TryGetValue("publisher", out var publisher) || publisher != "CoreBanking.Accounts.Api")
+            failures.Add("publisher-header");
+        if (envelope.Source != publisher)
+            failures.Add("envelope-source");
+        return failures.ToArray();
     }
 
     private static bool ValidTerms(AccountProductTermsSnapshotV1? terms, string currency, DateOnly businessDate) =>

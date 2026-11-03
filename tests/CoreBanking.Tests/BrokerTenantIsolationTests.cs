@@ -30,8 +30,8 @@ public sealed class BrokerTenantIsolationTests(AspireFixture fixture)
         declared.EnsureSuccessStatusCode();
         try
         {
-            using var bound = await management.PostAsJsonAsync($"/api/bindings/%2F/e/accounts.events/q/{queue}",
-                new { routing_key = "", arguments = new { } }, TestContext.Current.CancellationToken);
+            using var bound = await management.PostAsJsonAsync($"/api/bindings/%2F/e/accounts.events.v2/q/{queue}",
+                new { routing_key = "#", arguments = new { } }, TestContext.Current.CancellationToken);
             bound.EnsureSuccessStatusCode();
             var probe = new IdentityProbe(fixture);
             var token = await probe.TokenAsync("demobank", "teller");

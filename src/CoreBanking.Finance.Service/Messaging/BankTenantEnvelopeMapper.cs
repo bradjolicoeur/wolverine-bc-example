@@ -30,6 +30,7 @@ public sealed class BankTenantEnvelopeMapper(
         native.MapIncomingToEnvelope(envelope, incoming);
         var includesBearerToken = envelope.Headers.Remove("service_token");
         envelope.Headers.Remove("authenticated_service_id");
+        string[]? validationFailures = null;
         try
         {
             if (includesBearerToken || !string.Equals(incoming.UserId, expectedPublisherUserId, StringComparison.Ordinal))
@@ -39,13 +40,17 @@ public sealed class BankTenantEnvelopeMapper(
             {
                 var message = JsonSerializer.Deserialize<AccountTransactionPostedV1>(envelope.Data!, Json)
                     ?? throw new InvalidOperationException("Missing account transaction tenant contract.");
-                AccountTransactionPostedHandler.ValidateContext(message, envelope, tenants);
+                validationFailures = AccountTransactionPostedHandler.ContextValidationFailures(message, envelope, tenants);
+                if (validationFailures.Length > 0)
+                    throw new InvalidOperationException("Untrusted account transaction tenant, publisher, actor, or contract context.");
             }
             else
             {
                 var message = JsonSerializer.Deserialize<AccountOpened>(envelope.Data!, Json)
                     ?? throw new InvalidOperationException("Missing account-opening tenant contract.");
-                AccountOpenedHandler.ValidateContext(message, envelope, tenants);
+                validationFailures = AccountOpenedHandler.ContextValidationFailures(message, envelope, tenants);
+                if (validationFailures.Length > 0)
+                    throw new InvalidOperationException("Untrusted account-opening tenant, publisher or actor context.");
             }
         }
         catch (Exception exception) when (exception is InvalidOperationException or JsonException)
@@ -55,7 +60,9 @@ public sealed class BankTenantEnvelopeMapper(
             envelope.Headers.Remove("authenticated_service_id");
             envelope.Headers["rejected-tenant-id"] = envelope.TenantId;
             envelope.Headers["rejected-message-type"] = envelope.MessageType;
-            envelope.Headers["tenant-rejection-reason"] = exception.Message;
+            envelope.Headers["tenant-rejection-reason"] = validationFailures is { Length: > 0 }
+                ? $"Validation checks failed: {string.Join(", ", validationFailures)}. {exception.Message}"
+                : exception.Message;
             envelope.TenantId = null;
             envelope.SetMessageType<RejectedBankEnvelope>();
         }
