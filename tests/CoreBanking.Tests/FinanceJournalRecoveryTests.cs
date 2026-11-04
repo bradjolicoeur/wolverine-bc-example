@@ -157,8 +157,9 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
 
     public sealed class JournalPostingProbeHandler
     {
-        public static IStartStream Handle(JournalPostingProbe message) =>
-            GLJournalPosting.StartStream(message.Posted);
+        public static Task<IStartStream> Handle(
+            JournalPostingProbe message, IDocumentSession session, CancellationToken cancellationToken) =>
+            GLJournalPosting.StartStreamAsync(message.Posted, session, cancellationToken);
     }
 
     private sealed class FinanceTestHarness : IAsyncDisposable

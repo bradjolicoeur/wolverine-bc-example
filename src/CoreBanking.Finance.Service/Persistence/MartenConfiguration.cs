@@ -36,6 +36,8 @@ public static class MartenConfiguration
         options.Schema.For<DailyAccrualCompletionReceipt>().UseOptimisticConcurrency(true);
         options.Schema.For<PeriodCapitalizationCompletionReceipt>().UseOptimisticConcurrency(true);
         options.Projections.Add<TrialBalanceProjection>(ProjectionLifecycle.Async);
+        options.Schema.For<StatementReadModel>().Index(s => s.AccountId);
+        options.Schema.For<StatementReadModel>().Index(s => new { s.PeriodEnd, s.PeriodStart });
         options.Projections.Add<StatementProjection>(ProjectionLifecycle.Async);
         options.Events.MetadataConfig.UserNameEnabled = true;
         options.Events.MetadataConfig.HeadersEnabled = true;

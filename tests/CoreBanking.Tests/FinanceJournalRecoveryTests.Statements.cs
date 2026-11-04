@@ -37,6 +37,8 @@ public sealed partial class FinanceJournalRecoveryTests
         var opening = Fact(start, 100m);
         var withdrawal = Fact(new DateOnly(2026, 1, 15), -12.50m);
         var closing = Fact(end, 2.25m);
+        var otherProduct = Fact(start, 500m) with { ProductId = Guid.NewGuid() };
+        var otherVersion = Fact(start, 400m) with { ProductVersion = 2 };
         GLJournalPosted[] facts =
         [
             opening, withdrawal, closing,
@@ -44,8 +46,8 @@ public sealed partial class FinanceJournalRecoveryTests
             Fact(end.AddDays(1), 800m),
             Fact(null, 700m),
             Fact(start, 600m) with { AccountId = Guid.NewGuid() },
-            Fact(start, 500m) with { ProductId = Guid.NewGuid() },
-            Fact(start, 400m) with { ProductVersion = 2 }
+            otherProduct,
+            otherVersion
         ];
         foreach (var fact in facts)
             await PostAsync(tenant, fact);
@@ -73,11 +75,15 @@ public sealed partial class FinanceJournalRecoveryTests
         StatementJournalLine[] expected =
         [
             new(opening.SourceEventId, opening.TransactionId, start, currency, "deposit-liability", 100m),
+            new(otherProduct.SourceEventId, otherProduct.TransactionId, start, currency, "deposit-liability", 500m),
+            new(otherVersion.SourceEventId, otherVersion.TransactionId, start, currency, "deposit-liability", 400m),
             new(withdrawal.SourceEventId, withdrawal.TransactionId, new DateOnly(2026, 1, 15),
                 currency, "deposit-liability", -12.50m),
             new(closing.SourceEventId, closing.TransactionId, end, currency, "deposit-liability", 2.25m)
         ];
-        Assert.Equal(expected, firstRevision.Lines);
+        Assert.Equal(expected.OrderBy(line => line.BusinessDate).ThenBy(line => line.SourceEventId), firstRevision.Lines);
+        Assert.Null(firstRevision.Balances);
+        Assert.Equal("Unavailable", firstRevision.BalanceStatus);
         Assert.Equal(firstJournalPosition, firstRevision.EventWatermark);
         Assert.True(firstRevision.ProjectionWatermark >= firstRevision.EventWatermark);
         Assert.Equal(tenant, firstRevision.TenantId);
@@ -136,14 +142,12 @@ public sealed partial class FinanceJournalRecoveryTests
         Assert.True(staleStatement.StatementProjectionWatermark < staleStatement.ProjectionTargetPosition);
         Assert.Equal(originalJson, JsonSerializer.Serialize(Assert.Single(staleStatement.Revisions)));
 
-        StatementJournalLine[] correctedExpected =
-        [
-            expected[0], expected[1],
-            new(late.SourceEventId, late.TransactionId, new DateOnly(2026, 1, 20),
-                currency, "deposit-liability", 1.75m),
-            expected[2]
-        ];
+        var lateLine = new StatementJournalLine(late.SourceEventId, late.TransactionId,
+            new DateOnly(2026, 1, 20), currency, "deposit-liability", 1.75m);
+        var correctedExpected = expected.Append(lateLine).OrderBy(line => line.BusinessDate)
+            .ThenBy(line => line.SourceEventId).ToArray();
         Assert.Equal(correctedExpected, secondRevision.Lines);
+        Assert.Null(secondRevision.Balances);
         Assert.Equal(lateEvent.Sequence, secondRevision.EventWatermark);
         Assert.True(secondRevision.ProjectionWatermark >= lateEvent.Sequence);
         Assert.Equal(2, secondRevision.Revision);

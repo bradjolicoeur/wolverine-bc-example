@@ -41,88 +41,35 @@ public static class AccountingPeriodCloseHandler
             throw new InvalidOperationException("Accounting period identity was already used for a different period.");
         }
 
-        var events = await session.Events.QueryAllRawEvents().ToListAsync(cancellationToken);
-        var latestJournalPosition = FinanceEventWatermarks.LatestSequence<GLJournalPosted>(events);
-        var dailyReceipts = await session.Query<DailyAccrualCompletionReceipt>()
-            .Where(receipt => receipt.BusinessDate >= message.PeriodStart &&
-                              receipt.BusinessDate <= message.PeriodEnd)
-            .ToListAsync(cancellationToken);
-        var openingFacts = events
-            .Select(@event => @event.Data)
-            .OfType<GLJournalPosted>()
-            .Where(posted => posted.SourceFactType == nameof(AccountOpened) &&
-                             posted.BusinessDate <= message.PeriodEnd)
-            .ToList();
-        for (var date = message.PeriodStart; date <= message.PeriodEnd; date = date.AddDays(1))
+        var evidence = await AccountingPeriodEvidence.ReadAsync(session, store, message.PeriodId,
+            message.PeriodStart, message.PeriodEnd, timeProvider, cancellationToken);
+        if (evidence.JournalsInFlight)
+            throw new InvalidOperationException("Accounting period cannot close while Finance journals are in flight; retry after they commit.");
+        if (evidence.MissingDailyCompletions.Count != 0)
         {
-            var expectedProducts = openingFacts
-                .Where(opening => opening.BusinessDate <= date && opening.ProductId is not null &&
-                                  opening.ProductVersion is not null)
-                .Select(opening => (ProductId: opening.ProductId!.Value, ProductVersion: opening.ProductVersion!.Value,
-                    opening.Currency))
-                .ToHashSet();
-            var completions = dailyReceipts.Where(receipt => receipt.BusinessDate == date).ToArray();
-            if (expectedProducts.Count == 0)
-            {
-                var emptyCurrencies = completions
-                    .Where(receipt => receipt.ProductId == Guid.Empty && receipt.ProductVersion == 0)
-                    .Select(receipt => receipt.Currency)
-                    .ToHashSet(StringComparer.Ordinal);
-                if (!new[] { "USD", "CAD", "EUR" }.All(emptyCurrencies.Contains))
-                    throw new InvalidOperationException(
-                        $"Accounting period cannot close until E5 reports empty-batch completion for every supported currency on {date:yyyy-MM-dd}.");
-            }
-            else
-            {
-                var completedProducts = completions
-                    .Where(receipt => receipt.ProductId != Guid.Empty && receipt.ProductVersion > 0)
-                    .Select(receipt => (receipt.ProductId, receipt.ProductVersion, receipt.Currency))
-                    .ToHashSet();
-                if (!expectedProducts.IsSubsetOf(completedProducts))
-                    throw new InvalidOperationException(
-                        $"Accounting period cannot close until E5 reports daily accrual completion for every opened product and currency on {date:yyyy-MM-dd}.");
-            }
+            var missing = evidence.MissingDailyCompletions[0];
+            throw new InvalidOperationException(missing.ProductId == Guid.Empty
+                ? $"Accounting period cannot close until E5 reports empty-batch completion for every supported currency on {missing.BusinessDate:yyyy-MM-dd}."
+                : $"Accounting period cannot close until E5 reports daily accrual completion for every opened product and currency on {missing.BusinessDate:yyyy-MM-dd}.");
         }
-
-        var expectedCapitalizationCurrencies = openingFacts
-            .Select(opening => opening.Currency)
-            .ToHashSet(StringComparer.Ordinal);
-        if (expectedCapitalizationCurrencies.Count == 0)
-            expectedCapitalizationCurrencies.UnionWith(["USD", "CAD", "EUR"]);
-        var capitalizationReceipts = await session.Query<PeriodCapitalizationCompletionReceipt>()
-            .Where(receipt => receipt.PeriodId == message.PeriodId &&
-                              receipt.BusinessDate == message.PeriodEnd)
-            .ToListAsync(cancellationToken);
-        var capitalizedCurrencies = capitalizationReceipts
-            .Select(receipt => receipt.Currency)
-            .ToHashSet(StringComparer.Ordinal);
-        if (!expectedCapitalizationCurrencies.IsSubsetOf(capitalizedCurrencies))
-            throw new InvalidOperationException(
-                "Accounting period cannot close until E5 reports month-end capitalization completion for every expected currency.");
-
-        var statistics = await store.Advanced.FetchEventStoreStatistics(message.TenantId, cancellationToken);
-        var progressRows = await store.Advanced.AllProjectionProgress(message.TenantId, cancellationToken);
-        var trialBalanceProgress = progressRows
-            .Where(row => row.ShardName.StartsWith(nameof(TrialBalanceReadModel), StringComparison.Ordinal))
-            .MaxBy(row => row.Sequence);
-        var watermark = statistics.EventSequenceNumber;
-        if (trialBalanceProgress is null || trialBalanceProgress.Sequence < latestJournalPosition)
-            throw new InvalidOperationException("Accounting period cannot close while the Finance trial balance projection is stale.");
-
-        var trialBalance = await session.LoadAsync<TrialBalanceReadModel>(
-            TrialBalanceReadModel.ProjectionId, cancellationToken);
-        if (trialBalance?.Balances.Any(currency => currency.Value.Values.Sum() != 0) == true)
-            throw new InvalidOperationException("Accounting period cannot close because the Finance trial balance is unbalanced.");
+        if (evidence.MissingCapitalizationCurrencies.Count != 0)
+            throw new InvalidOperationException("Accounting period cannot close until E5 reports month-end capitalization completion for every expected currency.");
+        if (evidence.TrialBalanceFresh != true)
+            throw new InvalidOperationException("Accounting period cannot close while the Finance trial balance projection is stale or absent.");
+        if (evidence.TrialBalanceBalanced != true)
+            throw new InvalidOperationException("Accounting period cannot close because the Finance trial balance is unbalanced or absent.");
+        var watermark = evidence.EventWatermark;
+        var trialBalanceWatermark = evidence.TrialBalanceProjectionPosition;
 
         var closedAt = timeProvider.GetUtcNow();
         var closed = new AccountingPeriodClosedEvent(
             message.TenantId, message.PeriodId, message.PeriodStart, message.PeriodEnd, closedAt,
-            watermark, trialBalanceProgress.Sequence);
+            watermark, trialBalanceWatermark);
         var output = new AccountingPeriodClosedV1(
             message.TenantId, message.CorrelationId, message.PeriodId, message.PeriodStart, message.PeriodEnd, closedAt)
         {
             EventWatermark = watermark,
-            TrialBalanceWatermark = trialBalanceProgress.Sequence
+            TrialBalanceWatermark = trialBalanceWatermark
         };
         await context.PublishAsync(output, new DeliveryOptions { TenantId = message.TenantId });
         session.LastModifiedBy = envelope.Headers["actor_id"];

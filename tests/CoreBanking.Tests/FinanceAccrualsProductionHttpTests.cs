@@ -37,6 +37,8 @@ public sealed class FinanceAccrualsProductionHttpTests(
         {
             "/api/finance/trial-balance",
             "/api/finance/periods/{periodId:guid}",
+            "/api/finance/periods/{periodId:guid}/readiness",
+            "/api/finance/accounts/{accountId:guid}/statements",
             "/api/finance/accounts/{accountId:guid}/statements/{statementId:guid}",
             "/api/finance/periods/close",
             "/api/finance/statements",
@@ -45,6 +47,7 @@ public sealed class FinanceAccrualsProductionHttpTests(
             Assert.Contains(route, financeRoutes);
         var accrualRoutes = Routes(contexts.Accruals);
         Assert.Contains("/api/tenants/{tenantId}/accruals/daily", accrualRoutes);
+        Assert.Contains("/api/tenants/{tenantId}/accruals/accounts/{accountId:guid}/input-status", accrualRoutes);
         Assert.Contains("/api/dev/tenants/{tenantId}/accruals/month-end", accrualRoutes);
         Assert.DoesNotContain("/api/tenants/{tenantId}/accruals/month-end", accrualRoutes);
     }

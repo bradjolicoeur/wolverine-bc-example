@@ -12,7 +12,10 @@ public sealed record StatementCollectionItem(
     DateOnly PeriodEnd,
     int Revision,
     long StatementProjectionPosition,
-    DateTimeOffset? LastStatementProjectedAt);
+    DateTimeOffset? LastStatementProjectedAt)
+{
+    public string BalanceStatus { get; init; } = "Unavailable";
+}
 
 public sealed record StatementCollectionFreshness(
     long ProjectionPosition,
@@ -21,6 +24,8 @@ public sealed record StatementCollectionFreshness(
     DateTimeOffset CheckedAt)
 {
     public string Kind => "async";
+    public DateTimeOffset? LastProjectionProgressUpdatedAt { get; init; }
+    public double? ProjectionProgressUpdateAgeSeconds { get; init; }
 }
 
 public sealed record StatementCollectionPage<T>(

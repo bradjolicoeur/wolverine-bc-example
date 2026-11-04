@@ -22,7 +22,7 @@ public sealed record GetTrialBalanceResponse(
 public static class GetTrialBalanceEndpoint
 {
     [WolverineGet("/api/finance/trial-balance")]
-    [Authorize(Policy = BankAuthentication.Policies.Auditor)]
+    [Authorize(Policy = BankAuthentication.Policies.FinanceRead)]
     public static async Task<IResult> Get(
         HttpContext http,
         BankTenantRegistry tenants,
@@ -33,18 +33,20 @@ public static class GetTrialBalanceEndpoint
         var tenantId = tenants.ResolveTenant(http.User);
         if (tenantId is null) return Results.Forbid();
 
-        await using var session = store.QuerySession(tenantId);
-        var balance = await session.LoadAsync<TrialBalanceReadModel>(
-            TrialBalanceReadModel.ProjectionId, cancellationToken);
-        var statistics = await store.Advanced.FetchEventStoreStatistics(tenantId, cancellationToken);
-        var events = await session.Events.QueryAllRawEvents().ToListAsync(cancellationToken);
-        var projectionTarget = FinanceEventWatermarks.LatestSequence<GLJournalPosted>(events);
         var projectionRows = await store.Advanced.AllProjectionProgress(tenantId, cancellationToken);
         var progress = projectionRows
             .Where(row => row.ShardName.StartsWith(nameof(TrialBalanceReadModel) + ":", StringComparison.Ordinal))
             .MaxBy(row => row.Sequence);
-        // PostgreSQL's unused sequence starts at 1 even when there are no events to project.
-        var currentPosition = statistics.EventCount == 0 ? 0 : statistics.EventSequenceNumber;
+        // Progress is observed before the evidence snapshot, never after it: newer
+        // daemon progress must not certify an older materialized balance.
+        await using var capture = await FinanceJournalFence.TryCaptureAsync(store, tenantId, cancellationToken);
+        var balance = capture is null ? null : await capture.Session.LoadAsync<TrialBalanceReadModel>(
+            TrialBalanceReadModel.ProjectionId, cancellationToken);
+        var events = capture is null ? [] : await capture.Session.Events.QueryAllRawEvents()
+            .Where(e => e.EventTypeName == "gl_journal_posted" && e.Sequence <= capture.EventWatermark)
+            .ToListAsync(cancellationToken);
+        var projectionTarget = FinanceEventWatermarks.LatestSequence<GLJournalPosted>(events);
+        var currentPosition = capture?.EventWatermark ?? 0;
         var projectionPosition = progress?.Sequence ?? 0;
         double? progressAge = progress?.LastUpdated is { } updatedAt
             ? Math.Max(0, (timeProvider.GetUtcNow() - updatedAt).TotalSeconds)
@@ -61,7 +63,7 @@ public static class GetTrialBalanceEndpoint
             projectionPosition,
             currentPosition,
             projectionTarget,
-            projectionPosition >= projectionTarget,
+            capture is not null && (projectionTarget == 0 || progress is not null && projectionPosition >= projectionTarget),
             progress?.LastUpdated,
             progressAge,
             balance?.LastProjectedAt,

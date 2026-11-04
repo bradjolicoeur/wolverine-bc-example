@@ -17,6 +17,7 @@ public sealed class StatementReadModel
     public int CurrentRevision { get; set; }
     public long ProjectionPosition { get; set; }
     public DateTimeOffset? LastProjectedAt { get; set; }
+    public StatementBalanceSnapshot? Balances { get; set; }
     public List<StatementRevisionIssuedEvent> Revisions { get; set; } = [];
 }
 
@@ -36,6 +37,7 @@ public sealed class StatementProjection : SingleStreamProjection<StatementReadMo
         model.PeriodStart = issued.PeriodStart;
         model.PeriodEnd = issued.PeriodEnd;
         model.CurrentRevision = issued.Revision;
+        model.Balances = issued.Balances;
         model.ProjectionPosition = @event.Sequence;
         model.LastProjectedAt = @event.Timestamp;
         model.Revisions.Add(issued);
@@ -55,6 +57,7 @@ public sealed class StatementProjection : SingleStreamProjection<StatementReadMo
             PeriodStart = issued.PeriodStart,
             PeriodEnd = issued.PeriodEnd,
             CurrentRevision = issued.Revision,
+            Balances = issued.Balances,
             ProjectionPosition = @event.Sequence,
             LastProjectedAt = @event.Timestamp,
             Revisions = [issued]

@@ -79,7 +79,7 @@ public static class AccountTransactionPostedHandler
         logger.LogInformation(
             "Recording balanced {TransactionType} journal for source event {SourceEventId}, tenant {TenantId}",
             message.TransactionType, message.SourceEventId, message.TenantId);
-        return GLJournalPosting.StartStream(posted);
+        return await GLJournalPosting.StartStreamAsync(posted, session, cancellationToken);
     }
 
     public static void ValidateContext(

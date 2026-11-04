@@ -114,7 +114,7 @@ public static class AccrualFactJournalPosting
         logger.LogInformation(
             "Recording balanced {SourceFactType} journal for source event {SourceEventId}, tenant {TenantId}",
             fact.SourceFactType, fact.SourceEventId, fact.TenantId);
-        return GLJournalPosting.StartStream(posted);
+        return await GLJournalPosting.StartStreamAsync(posted, session, cancellationToken);
     }
 
 }

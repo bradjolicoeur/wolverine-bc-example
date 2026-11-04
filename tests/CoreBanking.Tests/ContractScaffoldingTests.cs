@@ -173,7 +173,8 @@ public sealed class ContractScaffoldingTests
         using var stored = JsonDocument.Parse(revisionJson);
         Assert.False(stored.RootElement.TryGetProperty("Balances", out _));
         Assert.False(stored.RootElement.TryGetProperty("balances", out _));
-        Assert.Null(typeof(FinanceDomain.StatementRevisionIssuedEvent).GetProperty("Balances"));
+        Assert.Null(revision.Balances);
+        Assert.Equal("Unavailable", revision.BalanceStatus);
         Assert.Equal(new[]
         {
             "TenantId", "StatementId", "AccountId", "ProductId", "ProductVersion", "Currency", "PeriodStart",

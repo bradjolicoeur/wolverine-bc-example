@@ -135,7 +135,29 @@ public sealed record StatementRevisionIssuedEvent(
     DateTimeOffset IssuedAt,
     long EventWatermark,
     long ProjectionWatermark,
-    StatementJournalLine[] Lines);
+    StatementJournalLine[] Lines)
+{
+    public StatementBalanceSnapshot? Balances { get; init; }
+    public string BalanceStatus => Balances is null ? "Unavailable" : "Available";
+}
+
+public sealed record StatementBalanceSnapshot(decimal OpeningBalance, decimal ClosingBalance, int CalculationVersion = 1);
+
+public sealed record StatementSnapshot(long EventWatermark, long ProjectionWatermark, string Currency,
+    StatementJournalLine[] Lines, StatementBalanceSnapshot? Balances)
+{
+    public void Validate(string currency)
+    {
+        if (Currency != currency || EventWatermark < 0 || ProjectionWatermark < EventWatermark ||
+            Lines.Any(line => line.Currency != currency || line.Account != "deposit-liability" ||
+                decimal.Round(line.Amount, 2) != line.Amount) ||
+            Balances is { } balances && (balances.CalculationVersion != 1 ||
+                decimal.Round(balances.OpeningBalance, 2) != balances.OpeningBalance ||
+                decimal.Round(balances.ClosingBalance, 2) != balances.ClosingBalance ||
+                balances.OpeningBalance + Lines.Sum(line => line.Amount) != balances.ClosingBalance))
+            throw new InvalidOperationException("Invalid Finance deposit-liability ledger balance snapshot.");
+    }
+}
 
 public sealed class StatementArtifact
 {
@@ -148,6 +170,7 @@ public sealed class StatementArtifact
     public DateOnly PeriodStart { get; set; }
     public DateOnly PeriodEnd { get; set; }
     public int CurrentRevision { get; set; }
+    public StatementBalanceSnapshot? Balances { get; set; }
     public List<StatementRevisionIssuedEvent> Revisions { get; set; } = [];
 
     public void Apply(StatementRevisionIssuedEvent issued)
@@ -161,6 +184,7 @@ public sealed class StatementArtifact
         PeriodStart = issued.PeriodStart;
         PeriodEnd = issued.PeriodEnd;
         CurrentRevision = issued.Revision;
+        Balances = issued.Balances;
         Revisions.Add(issued);
     }
 }

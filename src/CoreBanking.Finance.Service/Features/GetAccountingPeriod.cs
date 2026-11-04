@@ -17,7 +17,7 @@ public sealed record GetAccountingPeriodResponse(
 public static class GetAccountingPeriodEndpoint
 {
     [WolverineGet("/api/finance/periods/{periodId:guid}")]
-    [Authorize(Policy = BankAuthentication.Policies.Auditor)]
+    [Authorize(Policy = BankAuthentication.Policies.FinanceRead)]
     public static async Task<IResult> Get(
         Guid periodId,
         HttpContext http,

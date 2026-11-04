@@ -34,8 +34,7 @@ public sealed class AccrualAndFinanceClockTests
         var lateLine = new StatementJournalLine(
             lateEventId, null, new DateOnly(2026, 1, 15), "USD", "deposit-liability", 10m);
         var originalClock = new ManualTimeProvider(new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero));
-        var originalSnapshot = (EventWatermark: 20L, ProjectionWatermark: 20L, Currency: "USD",
-            Lines: new[] { originalLine });
+        var originalSnapshot = new StatementSnapshot(20, 20, "USD", [originalLine], new(0, 100));
         var original = StatementIssuance.CreateRevisionEvent(
             "demobank", statementId, accountId, productId, 1, "USD", periodStart, periodEnd,
             1, null, null, originalSnapshot, originalClock);
@@ -51,8 +50,7 @@ public sealed class AccrualAndFinanceClockTests
         Assert.Equal(lateLine.BusinessDate, lateJournal.BusinessDate);
 
         var correctionClock = new ManualTimeProvider(new DateTimeOffset(2026, 2, 4, 9, 30, 0, TimeSpan.Zero));
-        var correctedSnapshot = (EventWatermark: 22L, ProjectionWatermark: 22L, Currency: "USD",
-            Lines: new[] { originalLine, lateLine });
+        var correctedSnapshot = new StatementSnapshot(22, 22, "USD", [originalLine, lateLine], new(0, 110));
         var correction = StatementIssuance.CreateRevisionEvent(
             "demobank", statementId, accountId, productId, 1, "USD", periodStart, periodEnd,
             2, 1, "Late source fact posted after period close", correctedSnapshot, correctionClock);
