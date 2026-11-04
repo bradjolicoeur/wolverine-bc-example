@@ -255,6 +255,51 @@ accumulated full suite passed 367/367, and Brad accepted the completed E9-S1
 example scope described above. See the
 [route matrix and cleanup evidence](../../docs/validation/e9-domain-tests.md#production-party-and-products-alba-http--2026-11-01).
 
+### Party directory concurrency regression coverage
+
+`PartyDirectoryConcurrencyTests` adds six deterministic PostgreSQL tests alongside
+`PartyDirectoryTests`: profile replacement versus KYC, KYC versus profile
+replacement, and backfill versus a live profile replacement, each with an existing
+and a missing directory document. Profile/backfill tests use a test-only proxy
+around real Marten sessions to commit after the source read completes. KYC tests
+invoke the actual production handler through a scoped Wolverine `IMessageBus`;
+a test-only Marten save listener commits the competing profile transaction after
+KYC's reads and before its save. There are no timing sleeps or production hooks.
+
+All three writers load the directory and its optimistic version **before** reading
+Party/profile state. An existing directory update then conflicts if another writer
+commits in that window. A missing directory uses `Insert`, not an unversioned upsert,
+so concurrent initialization also conflicts without overwriting the winner. Profile
+and backfill retry in fresh sessions; KYC uses Wolverine's fresh transactional retry.
+The KYC invocation exercises the production `Program` retry policies for both
+`ConcurrencyException` and `DocumentAlreadyExistsException` (including wrapped
+failures), asserting two distinct Marten sessions before a successful return.
+Replay verifies exactly one screening/completion and preserved profile names/locality.
+Profile and hosted backfill already catch both conflict types, including aggregates,
+in their own bounded fresh-session loops; backfill is not a Wolverine handler.
+Removing only the insert-conflict policies makes the missing-directory KYC case
+fail while the existing-directory case passes. Backfill also verifies a repeated
+reconciliation is harmless.
+
+```sh
+dotnet test tests/CoreBanking.Tests --no-restore \
+  --filter 'FullyQualifiedName~PartyDirectory' --verbosity quiet
+```
+
+Tester insert-conflict revision validation on 2026-11-04: solution build passed;
+directory **9/9** (concurrency **6/6**), all Party-related tests **91/91**,
+contracts **67/67**, exact CI fast selector **143/143**, with zero failures/skips.
+The policy-removal mutation failed only the missing-directory KYC case; policies
+were restored before final validation. These are fixture-driven tests, not a
+separate live Aspire/demo run.
+
+Revision validation on 2026-11-04: directory **9/9** (including six new races),
+all Party-related tests **91/91**, contracts **67/67**, and the exact CI fast group
+**143/143**, all with zero failures/skips. The solution build passed. Temporarily
+restoring the rejected source-before-directory ordering made **all six** new race
+tests fail; the correct ordering was restored before final validation. These are
+fixture-driven test runs, not a separate live AppHost/demo run.
+
 ### Production Finance and Accruals HTTP coverage
 
 `FinanceAccrualsProductionHttpTests` runs the actual Finance and Accruals

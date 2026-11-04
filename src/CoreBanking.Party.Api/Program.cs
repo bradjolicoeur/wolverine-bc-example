@@ -37,6 +37,18 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<TimeoutException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
+    options.Policies.OnException<JasperFx.ConcurrencyException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnInnerException<JasperFx.ConcurrencyException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnException<JasperFx.DocumentAlreadyExistsException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnInnerException<JasperFx.DocumentAlreadyExistsException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
     options.Policies.OnException<ConcurrentUpdateException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();

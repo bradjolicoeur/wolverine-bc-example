@@ -15,7 +15,7 @@ public sealed record PartyDirectoryQuery(
     int PageSize = 20)
 {
     public bool IsValid() => Query is not null && Query.Length is >= 2 and <= 120 &&
-        Query == Query.Trim() && Enum.IsDefined(Eligibility) && Page >= 1 && PageSize is >= 1 and <= 100;
+        Query == Query.Trim() && Enum.IsDefined(Eligibility) && Page >= 1 && PageSize is >= 1 and <= 100 && (long)(Page - 1) * PageSize <= int.MaxValue;
 }
 
 public sealed record PartyDirectoryLocality(string City, string Country);

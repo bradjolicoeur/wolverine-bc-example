@@ -6,8 +6,13 @@ public sealed class Party
     public int Version { get; set; }
     public Guid OnboardingCaseId { get; set; }
     public string State { get; set; } = "Pending";
+    public DateTimeOffset? EligibilityDecisionAt { get; set; }
     public void Apply(PartyRegistered registered) => OnboardingCaseId = registered.OnboardingCaseId;
-    public void Apply(PartyScreened screened) => State = screened.Approved ? "Eligible" : "Ineligible";
+    public void Apply(PartyScreened screened)
+    {
+        State = screened.Approved ? "Eligible" : "Ineligible";
+        EligibilityDecisionAt = screened.ScreenedAt;
+    }
 }
 
 public sealed record PartyRegistered(Guid OnboardingCaseId, DateTimeOffset RegisteredAt);

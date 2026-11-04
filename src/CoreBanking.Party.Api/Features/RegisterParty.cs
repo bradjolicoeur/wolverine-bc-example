@@ -1,5 +1,6 @@
 using CoreBanking.DemoFixtures;
 using CoreBanking.Party.Api.Domain;
+using CoreBanking.Party.Api.Persistence;
 using CoreBanking.ServiceDefaults;
 using Marten;
 using Wolverine;
@@ -43,6 +44,8 @@ public static class RegisterPartyHandler
             new OnboardingStarted(command.PartyId, command.SyntheticName, command.SyntheticDocument, now));
         if (profile is not null)
             session.Store(new PartyProfile { Id = command.PartyId, Profile = profile });
+        session.Store(PartyDirectoryMaterializer.Create(command.PartyId, profile, command.SyntheticName,
+            command.SyntheticDocument, "Pending", null));
         if (command.IdempotencyId is not null)
             session.Store(new PartyRegistrationIdempotency(command.IdempotencyId, command.RequestDigest!, command.PartyId, caseId));
         await messages.PublishAsync(new RunSyntheticKyc(caseId), delivery ?? new DeliveryOptions { TenantId = session.TenantId });

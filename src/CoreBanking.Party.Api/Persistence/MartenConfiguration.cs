@@ -21,6 +21,7 @@ public static class MartenConfiguration
             .AddAsyncDaemon(DaemonMode.Solo)
             .IntegrateWithWolverine(options => options.MainDatabaseConnectionString = master);
         builder.Services.AddResourceSetupOnStartup();
+        builder.Services.AddHostedService<PartyDirectoryBackfillService>();
     }
 
     public static void Configure(StoreOptions options, TenantDatabaseRegistry databases)
@@ -31,7 +32,14 @@ public static class MartenConfiguration
                 mapping.AddSingleTenantDatabase(database.ConnectionString, database.TenantId);
         });
         options.Schema.For<PartyRegistrationIdempotency>();
-        options.Schema.For<PartyProfile>();
+        options.Schema.For<PartyProfile>().UseOptimisticConcurrency(true);
+        var directory = options.Schema.For<PartyDirectoryEntry>();
+        directory.UseOptimisticConcurrency(true);
+        directory.Index(x => x.DisplayNameNormalized);
+        directory.Index(x => x.LegalNameNormalized);
+        directory.Index(x => x.TradingNameNormalized);
+        directory.Index(x => x.SyntheticNameNormalized);
+        directory.Index(x => x.Eligibility);
         options.Events.AddEventType<PartyRegistered>();
         options.Events.AddEventType<PartyScreened>();
         options.Events.AddEventType<OnboardingStarted>();
