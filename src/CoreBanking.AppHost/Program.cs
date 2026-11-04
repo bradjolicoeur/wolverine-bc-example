@@ -1,4 +1,5 @@
 using CoreBanking.ServiceDefaults;
+using Microsoft.Extensions.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
 var tenants = new BankTenantRegistry(BankTenantRegistry.DevelopmentBanks);
@@ -104,6 +105,17 @@ var accruals = builder.AddProject<Projects.CoreBanking_Accruals_Service>("accrua
     .WithReference(keycloak)
     .WaitFor(accrualsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
 
+var portal = builder.AddProject<Projects.CoreBanking_Portal>("core-banking-portal")
+    .WithHttpEndpoint(port: 18088, name: "http")
+    .WithHttpHealthCheck("/health")
+    .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithReference(keycloak).WithReference(party).WithReference(products)
+    .WithReference(accounts).WithReference(finance)
+    .WaitFor(keycloak).WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance);
+if (builder.Environment.IsDevelopment())
+    portal.WithEnvironment("Portal__UseDevelopmentHttp", "true");
+
 var demoFaultsConfigured = bool.TryParse(builder.Configuration["DemoFaults:Enabled"], out var configured) && configured;
 var demoFaultsEnabled = DevelopmentFaultSwitch.IsEnabled(
     builder.Environment.EnvironmentName, demoFaultsConfigured);
@@ -135,6 +147,12 @@ for (var index = 0; index < tenants.All.Count; index++)
     foreach (var service in new[] { accounts, finance, party })
         service.WithEnvironment("ServiceProvenance__AccountsClientSecret", accountsClientSecret)
             .WithEnvironment("ServiceProvenance__FinanceClientSecret", financeClientSecret);
+
+    portal.WithEnvironment($"BankTenants__{index}__TenantId", bank.TenantId)
+        .WithEnvironment($"BankTenants__{index}__Realm", bank.Realm)
+        .WithEnvironment($"BankTenants__{index}__Issuer", bank.Issuer)
+        .WithEnvironment($"BankTenants__{index}__AccountsConnectionName", bank.AccountsConnectionName)
+        .WithEnvironment($"BankTenants__{index}__FinanceConnectionName", bank.FinanceConnectionName);
 
     products.WithEnvironment($"BankTenants__{index}__TenantId", bank.TenantId)
         .WithEnvironment($"BankTenants__{index}__Realm", bank.Realm)

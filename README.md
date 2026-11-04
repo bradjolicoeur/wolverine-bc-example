@@ -14,6 +14,8 @@ teaching slices, not production banking, accounting or regulatory functionality.
 ## Prerequisites and run
 
 - .NET SDK **10.0.401** (see `global.json`, `latestFeature` roll-forward).
+- Node.js **20.19+** and npm. The first Portal project build runs `npm ci` and
+  builds its pinned React/TypeScript client; subsequent builds reuse `node_modules`.
 - Docker, or Podman with a running machine. On macOS ARM64 this was exercised
   with the `aspire-rosetta` Podman machine and `/opt/podman/bin/podman`.
 - Internet access for NuGet and first container pulls. No Aspire workload or CLI
@@ -29,6 +31,18 @@ dotnet build CoreBanking.slnx
 dotnet run --project src/CoreBanking.AppHost
 # Alternatively, with Aspire CLI installed: aspire run
 ```
+
+The portal is also included in `dotnet publish src/CoreBanking.Portal -c Release
+-o artifacts/portal-publish`: Node.js/npm are needed **on the build machine**;
+the post-client-build publish target includes `ClientApp/dist/index.html` and
+its assets even when `dist` did not exist at project evaluation. Run
+`dotnet CoreBanking.Portal.dll` from that output directory. Outside local
+Development, configure trusted HTTPS `BankTenants` issuers and host over HTTPS;
+the local HTTP realm defaults are not valid Production OIDC authorities.
+Frontend regression tests: `cd src/CoreBanking.Portal/ClientApp && npm ci &&
+npm test && npm run build`. With the local AppHost running, `npx playwright
+install chromium && npm run test:logout` checks both-bank sign-out/role handoff
+using only the local synthetic realm fixtures (no credential or token output).
 
 Aspire 13.6.1 reads **`ASPIRE_CONTAINER_RUNTIME`** (not
 `DOTNET_ASPIRE_CONTAINER_RUNTIME`). Keep it set in the shell running the AppHost.
@@ -46,6 +60,7 @@ login link; keep the access token private.
 | Party health | `http://localhost:18085/health` |
 | Products health | `http://localhost:18086/health` |
 | Accruals health | `http://localhost:18087/health` |
+| Staff demo portal | `http://localhost:18088` |
 | CritterWatch | `http://localhost:18083` |
 | RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
 
@@ -53,7 +68,8 @@ Party uses its own `party-master` Wolverine coordination database and isolated
 `party-demobank` / `party-harborcu` tenant databases. Aspire creates these before
 starting Party, waits for Keycloak/RabbitMQ/CritterWatch, and supplies the same
 explicit two-bank registry as Accounts and Finance. Port `18084` remains reserved
-for the browser-login helper; Party uses `18085` and Products uses `18086`. Products
+for the browser-login helper; Party uses `18085`, Products uses `18086`, and the
+staff portal uses `18088`. Products
 has its own `products-master` coordination database and isolated `products-demobank` /
 `products-harborcu` tenant databases.
 
@@ -96,10 +112,72 @@ exact issuer**, requires `tenant_id` equality and a subject/display actor, then
 sets an internal `core_banking_tenant` claim for Wolverine tenant sessions. Any
 same-named token claim is removed first. Role/tenant authorization happens before
 endpoint sessions. `/ping` returns the authenticated bank's tenant. HTTPS metadata
-is required outside Development. There is no banking browser UI; a proposed
-portal is documented in the [demo portal specification](docs/plans/06-core-banking-demo-portal-spec.md)
-and is not implemented. A public authorization-code client with mandatory S256
-PKCE supports an actual local browser login (callback
+is required outside Development. The **staff-only demo portal** is at
+`http://localhost:18088`. Aspire enables an explicit Development-only HTTP
+cookie mode for that local endpoint: the session and CSRF cookies use distinct
+non-`__Host` names (`corebanking.portal.dev` and `corebanking.csrf.dev`), remain
+HttpOnly, and omit Secure because this endpoint is HTTP. OIDC correlation and
+nonce cookies remain Secure for the `form_post` callback on trusted localhost.
+Outside Development, the override is ignored: host the portal over HTTPS and
+the production `__Host` cookies use `SecurePolicy.Always`. Do not expose the
+local HTTP mode beyond development. Both local realms use dedicated
+`core-banking-portal` public clients with authorization code + mandatory S256
+PKCE and server-side ticket storage for OIDC tokens; writes require an
+antiforgery token. Callbacks
+are `/signin-oidc/demobank` and `/signin-oidc/harborcu`; logout callbacks are
+`/signout-callback/demobank` and `/signout-callback/harborcu`. The existing
+`core-banking-api` password-grant client and `core-banking-browser` helper client
+are unchanged. Port `18084` remains reserved for the helper.
+Sign out is a CSRF-protected **top-level POST form**, not a fetch or unsafe GET.
+It clears the local ticket, navigates to the validated issuer's logout, asks
+for Keycloak logout confirmation, and returns through its exact logout callback.
+No `id_token_hint` is put in the URL: the request uses the portal `client_id`.
+The CSP retains `connect-src 'self'` and permits form navigation only to self
+and the exact configured issuer logout endpoints (no wildcard).
+
+The role-gated portal tasks guide **synthetic Party onboarding**
+(teller/customer-service), **effective-dated product preparation** (ops), and
+**account opening/funding** (teller). The teller must verify the Party API's
+`Eligible` state and the product catalog's availability for the explicit bank
+business date before opening. Account opening and deposits use stable
+idempotency keys; returned account IDs can be resumed in the current tab.
+Account detail, balance and transaction reads show API results and projection
+positions without claiming a stale projection is current. Database sequence
+positions and per-account stream versions are distinct observed watermarks,
+not comparable catch-up targets; balance freshness remains **unknown**.
+After a deposit, bounded transaction reads look for its actual returned
+transaction ID. Observing that ID confirms only that transaction in that
+projection, not the freshness of a separate balance snapshot. Party, published
+product and deposit-transaction checks use bounded polling and report pending
+or unobserved evidence rather than inventing completion.
+For Party/draft/open/deposit submissions, a first definitive validation or
+precondition `400` unlocks inputs for correction and a new request/key.
+Conflicts, 5xx, network loss and timeouts retain the immutable body/key;
+a subsequent `400` does not settle an earlier unknown outcome.
+
+Auditors can read the existing Finance trial balance and view a statement only
+when they have its known Account ID and Statement ID. There is no statement
+list/search route, statement issuance/reissue task, daily accrual, month-end
+close, account servicing, or general Party/account lookup in this portal slice.
+Party/product/account IDs are session-scoped navigation state, cleared when the
+validated tenant changes. Live local browser validation completed synthetic
+onboarding, product publication, account opening and an additional deposit;
+the auditor also read the Finance trial balance and a known-ID issued statement.
+Statement issuance and period close remain Ops/Finance API operations outside
+the portal; an auditor must be given the known Account ID and Statement ID.
+The [E16 validation report](docs/validation/e16-portal-statement.md) records
+the existing month-end close/issuance workflow and successful portal review.
+OIDC tokens remain in the server-side ticket store; the browser receives only
+the environment-appropriate HttpOnly session cookie.
+Customers are denied staff API routes; customer self-service is not part of
+this slice. See
+the [portal specification](docs/plans/06-core-banking-demo-portal-spec.md) for
+exact route mapping, role handoffs, security boundaries and remaining gates.
+The [portal review-fix report](docs/validation/portal-review-fixes.md) records
+submission, freshness, publish/startup and real both-bank logout validation.
+
+A separate public authorization-code client with mandatory S256
+PKCE supports the existing helper login (callback
 `http://localhost:18084/callback`):
 
 ```sh

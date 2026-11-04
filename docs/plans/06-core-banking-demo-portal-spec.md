@@ -1,9 +1,18 @@
 # Core Banking Demo Portal — UI Specification
 
-**Status:** Proposal for review; not implemented. The frontend stack, browser
-authentication client, hosting and the scope gates below require approval
-before implementation. This specification consumes the existing context HTTP
-APIs; it does not authorize new business routes or changes to domain behavior.
+**Status:** Approved staff-only MVP; the Party → Products → Accounts task path
+and auditor read-only statement lookup are implemented. Live PKCE sign-in,
+role handoffs, synthetic account opening/funding, tenant isolation and
+staff-only rejection have been exercised. A known-ID statement read has also
+been verified in the auditor task after issuance through the existing Finance
+workflow; see the [E16 validation report](../validation/e16-portal-statement.md).
+Statement review still requires a known, already-issued Statement ID. This is
+not a complete Finance operations or account-servicing console.
+The approved shape is a .NET 10 BFF serving a React/TypeScript client, separate
+local Keycloak portal clients, internal staff roles only, and the role-separated
+Onboard → Prepare product → Open/fund journey. This specification consumes
+only existing context HTTP APIs; it does not authorize new business routes or
+changes to domain behavior.
 
 ## Purpose and boundaries
 
@@ -33,7 +42,7 @@ invented amounts. Never collect actual customer data or bank credentials.
   existing console as a separate read-only diagnostic surface; do not claim an
   unverified pre-filtered/deep link.
 
-## Recommended implementation shape (proposal)
+## Selected implementation shape
 
 **Recommend:** a small .NET 10 ASP.NET Core portal/BFF, composed as a new
 Aspire project, serving a Vite-built React/TypeScript UI from the same origin.
@@ -44,8 +53,17 @@ rules, data stores, scheduled jobs or elevated service identities in the BFF.
 This fits the .NET/Aspire host and existing Keycloak setup while keeping
 bearer tokens out of browser storage and avoiding browser-to-service CORS
 configuration. Use an OIDC authorization-code flow with S256 PKCE, a
-server-side protected session, an `HttpOnly`, `Secure`, appropriately
-`SameSite` cookie, CSRF defenses for writes, and allowlisted BFF forwarding.
+server-side protected session, an `HttpOnly`, appropriately `SameSite` cookie,
+CSRF defenses for writes, and allowlisted BFF forwarding. The documented
+Aspire launch is Development over HTTP at `http://localhost:18088`; Aspire sets
+`Portal__UseDevelopmentHttp=true` only when the AppHost itself is in
+Development. That explicit local-only mode uses distinct non-`__Host` cookie
+names (`corebanking.portal.dev`, `corebanking.csrf.dev`) without Secure so the
+session and CSRF cookies work on this HTTP endpoint. OIDC correlation/nonce
+cookies remain Secure for the `form_post` callback on trusted localhost.
+Outside Development, the override is ignored: use HTTPS and the `__Host`
+cookies with `SecurePolicy.Always`. Do not expose the HTTP mode beyond local
+development.
 Forward the **validated signed-in user's access token** to the target context
 API; never substitute a client-credentials/service token, elevate roles,
 rewrite tenant identity or log tokens. Protect session/token material and
@@ -58,17 +76,37 @@ helper's client. The existing helper
 `core-banking-browser` client with authorization code + S256 PKCE and callback
 `http://localhost:18084/callback`. That callback is reserved by the helper. It
 only validates the token against Accounts `/ping`, saves no token, and does not
-provide a portal session or UI. Neither client is a portal client, and the
-current setup has no portal/BFF callback or browser-to-context CORS contract.
-Do not silently repurpose either client/callback or add client credentials to
-frontend assets. Before implementation, agree the portal's OIDC client and
-flow, exact local callback/logout URLs, issuer allowlist and any secret delivery
-through Aspire parameters/user-secrets; do not assume or introduce a
-client-credentials flow for a human portal. Choose a new local portal port that
-does not collide with existing services. No API CORS change should be needed
-if browser traffic is same-origin to the BFF.
+provide a portal session or UI. The portal adds a distinct
+`core-banking-portal` public client in each realm, code flow with S256 PKCE, no
+direct grants, exact callbacks `http://localhost:18088/signin-oidc/{realm}` and
+logout callbacks `http://localhost:18088/signout-callback/{realm}`. The BFF
+has fixed issuer handlers for the two provisioned banks, validates
+issuer/audience/lifetime and signed `tenant_id`/role claims, and stores the OIDC ticket (including tokens) in a server-side in-memory ticket
+store. The browser only receives an environment-appropriate HttpOnly cookie and
+no bearer token. The code response uses `form_post`, keeping the authorization
+code out of the callback URL. No client
+credentials, password grant, third-party proxy route, or API CORS change is
+added.
 
-**Alternative:** a browser-only SPA using a new public Keycloak client and
+Sign-out uses a native top-level form POST to `/auth/logout` with the
+antiforgery request token in its hidden form field. The protected POST clears
+the server-held local ticket and navigates to the validated bank's end-session
+endpoint, with `client_id` and the standard callback/state, but **without an
+`id_token_hint` in the URL**. Keycloak asks for logout confirmation before
+returning to `/signout-callback/{realm}` and the anonymous launcher. Complete
+that confirmation before another staff role signs in. CSP keeps
+`connect-src 'self'`; `form-action` permits self and only the exact logout
+endpoints derived from configured trusted issuers, never a wildcard.
+
+Build/publish requires Node.js 20.19+ and npm on the build machine.
+`dotnet publish src/CoreBanking.Portal -c Release -o artifacts/portal-publish`
+builds the client and adds generated files **after** the client build to
+publish output under `ClientApp/dist`, including on a clean checkout without
+that directory at project evaluation. Start from the publish directory.
+Production requires configured HTTPS authorities and HTTPS hosting; local
+HTTP fixture issuers require the documented explicit Development mode.
+
+**Not selected:** a browser-only SPA using a new public Keycloak client and
 authorization code + PKCE, with access tokens in memory and direct calls to the
 five services. This avoids a BFF but exposes tokens to browser JavaScript and
 requires explicit per-service CORS, refresh/expiry and cross-origin policy
@@ -222,6 +260,12 @@ known retryable projection windows next to the relevant action.
   not *failed*; allow reconciliation by the returned resource ID where one is
   known. EOD lacks an idempotency/list-recovery surface, so an ambiguous EOD
   timeout needs operator reconciliation, not another POST.
+  For the implemented Party/draft/open/deposit routes, an initial definitive
+  `400` validation/precondition rejection releases the pending body/key and
+  allows corrected input as a new submission. Display the API's error/detail
+  or validation field messages. A network/timeout/5xx outcome or `409` retains
+  the exact body/key, including if a later retry returns `400`: that later
+  rejection cannot prove the earlier request did not execute.
 - **Queued work:** preserve HTTP `202` as Accepted/Queued. Show separate
   workflow stages only when supported by a real read endpoint or documented
   API evidence. No status endpoint means state “completion not observable in
@@ -245,6 +289,14 @@ known retryable projection windows next to the relevant action.
   seconds per gate, whichever comes first, matching existing demo practice.
   Stop on unexpected `400/401/403/409`, 5xx or exhausted budget. Surface the
   returned positions/timestamps and leave a stale indicator visible.
+  Account projection database positions and per-account stream versions are
+  different coordinates: **never compare them** or label a snapshot caught up.
+  An ordinary account refresh displays observed watermarks and freshness
+  unknown. Deposit POST returns a real `transactionId`; bounded transaction
+  polling may confirm that exact ID appears in the existing transactions API,
+  or report it unobserved. It does not prove a separate balance read current.
+  Manual refresh retains that deposit observation target for the account in
+  the current mounted UI. No read-target API or domain endpoint is added.
 - **Errors:** `401` → sign in again; `403` → explain role/bank access denied
   without suggesting a tenant override; `400` → show field-level validation
   safely; `404` → distinguish resource not found from documented projection
@@ -293,38 +345,79 @@ diagnostic.
 
 ## Incremental task-delivery plan and exit gates
 
-1. **Approve task scope and product/auth decisions.** Confirm the initial
-   business goals and cross-role handoffs, BFF/SPA choice, new Keycloak client
-   and redirect/logout contract, portal port and local-only deployment. No
-   implementation starts before this gate.
-2. **Host, identity and task launcher.** Add only the approved Aspire portal
-   resource, same-origin session flow, allowlisted token-forwarding foundation
-   and accessible role-aware task cards. Exit when both bank issuers can sign
-   in, role-specific cards match the API permissions, sign-out/expiry works,
-   API `401/403` remain intact, and no token appears in browser storage, logs
-   or assets.
-3. **Onboard a synthetic customer / prepare a product.** Deliver these as
-   separate tasks for teller/customer-service and ops respectively, with safe
-   ID handoff and a new authorized session between roles. Exit with two-bank
-   role/error coverage, actual onboarding/catalog evidence, visible projection
-   freshness where returned, and safe same-key replay.
-4. **Open and fund / manage funds / change account status.** Build guided
-   teller tasks from existing account APIs, preserving returned IDs and
-   per-operation idempotency keys. Exit with ownership/tenant tests, exact
-   decimal/date behavior and no false completion when projections lag.
-5. **Run daily accrual / month-end / review statements / investigate.** Add
-   ops and auditor task cards only for their permitted actions and actual
-   reads. Keep month-end follow-up/manual until prerequisites unavailable in
-   the public API can be demonstrated without assumptions. Exit with `202`
-   explicitly distinct from completion and only API-backed Finance freshness,
-   period and statement evidence.
-6. **Demo hardening.** Run the role-separated tasks against a disposable Aspire
+1. **Approve task scope and product/auth decisions.** Approved: internal
+   staff-only BFF + React, two-bank local portal clients, role-separated
+   journey, and returned/manual IDs. No customer self-service or new search API.
+2. **Host, identity and task launcher.** Implemented as a local Aspire resource
+   on `18088`, with realm-specific PKCE callbacks, server-side ticket storage,
+   CSRF validation, staff-only access, fixed issuer/tenant checks and
+   explicit downstream routes. Automated BFF tests cover role, tenant, CSRF and
+   route boundaries. Live Keycloak browser sign-in/sign-out is not yet verified.
+3. **Onboard a synthetic customer / prepare a product.** Implemented as
+   separate teller/customer-service and ops task cards using existing Party and
+   Products APIs. The UI preserves returned IDs in the current tab and bounds
+   onboarding reads. Live synthetic journey and two-bank browser checks remain
+   to be run before this gate can be called complete.
+4. **Open and fund.** Implemented as teller-only account opening and an
+   additional deposit action, with Party eligibility and effective published
+   product checks through existing read APIs. Account detail, balance and
+   transaction reads expose the API's own projection positions; opening and
+   deposit writes keep stable request keys for exact replay. Account holds,
+   withdrawals and lifecycle changes remain outside this portal slice.
+5. **Review statements.** Implemented as auditor-only Finance trial-balance
+   read and lookup of a known statement by account ID and statement ID. The
+   existing API has no statement list/search route, so the task requires a
+   returned or manually supplied ID and shows API freshness/revisions only.
+   Daily accrual, month-end, Finance close, statement issuance/reissue and
+   investigation operations remain unimplemented; month-end prerequisites
+   without public receipts/status reads must stay manual.
+6. **Demo hardening.** Not complete. Run the role-separated tasks against a disposable Aspire
    stack, test handoff/resumption, add accessible loading/stale/queued/unknown
    states, keyboard and responsive checks, sanitize screenshots, and document
    reset/replay limitations. Do not use the unsettled CritterWatch discrepancy
    as a business-correctness assertion.
 
 No estimates are assigned; order reflects API/auth dependencies, not a schedule.
+
+## Current implementation boundary
+
+The portal exposes only these BFF operations, all bound to a validated session
+and its canonical bank:
+
+- Party: register a synthetic Party with an optional stable idempotency key and
+  read that returned Party's onboarding status.
+- Products: create a draft with an optional stable idempotency key, define
+  terms, publish the returned version, read a known product detail for
+  reconciliation, and read the catalog for an explicit `asOf` date.
+- Accounts: open through `POST /api/accounts`, read a known account, its
+  balance and transactions, and post a deposit through the existing account
+  transaction route. Opening and deposit mutations require a stable
+  `Idempotency-Key`; downstream APIs remain authoritative for domain validation.
+- Finance: read the existing trial balance and a statement only by known
+  account/statement IDs. No Finance command or new list/search API is exposed.
+
+No arbitrary URL/method forwarding is exposed. The BFF does not accept a
+caller-supplied tenant, and mutation routes require an antiforgery header.
+Tellers/customer-service see onboarding; ops sees product preparation; teller
+opens/funds accounts; auditors read Finance. A customer identity is rejected
+from the staff BFF. Party onboarding, published-product availability and
+account projections use bounded refreshes of at most 10 reads/60 seconds per
+attempt; a remaining 404, pending onboarding, unavailable product version or
+unobserved deposit is shown as unconfirmed, not as a fabricated workflow
+state. Account watermarks alone leave freshness unknown. A timed-out mutation is
+outcome-unknown; registration/draft replay with the exact same body/key, and
+account opening/deposit replay with their exact same body/key, are supported.
+Product terms have no write idempotency key; an uncertain result
+must be reconciled through the existing product-detail read before another
+write. Holds, withdrawals, lifecycle changes, accrual, Finance command
+operations, statement issuance/reissue, and general account/Party lookup remain
+unfinished. The local browser run completed synthetic onboarding, product
+publication, account opening and an additional deposit; the auditor read the
+trial balance. No known issued Statement ID was available in the fresh local
+sample. Closing an accounting period to issue one is outside this portal
+release, so statement display still requires a manually supplied known ID.
+Resource IDs are saved in tab session storage only and cleared when the
+validated tenant changes; tokens remain server-side.
 
 ## Acceptance criteria and validation strategy
 
@@ -373,18 +466,10 @@ No estimates are assigned; order reflects API/auth dependencies, not a schedule.
   portal exists. The existing E10 request-file walkthroughs remain the manual
   fallback until this browser coverage passes.
 
-## Approval questions
+## Approved scope constraints
 
-1. Approve the recommended .NET BFF + React/TypeScript hosting shape, or select
-   the direct SPA alternative?
-2. Approve a separate local Keycloak portal client, new callback/logout URLs
-   and a new Aspire HTTP port, keeping `core-banking-api` and the existing
-   18084 helper callback unchanged?
-3. Should MVP be internal-staff-only, or include customer self-service despite
-   the lack of account/Party listing APIs?
-4. Which task cards should be in the first staff release, and should the
-   role-separated handoff include the whole Onboard → Prepare product → Open
-   and fund journey? Month-end remains Development-only, prerequisite-heavy
-   and limited by unavailable public receipt reads.
-5. Is a manual account-ID lookup acceptable for MVP, or should a separate
-   account-list/search API be designed before portal implementation?
+The approved first-release journey is Onboard → Prepare product → Open/fund →
+Review Finance evidence, with role handoffs and manual/returned IDs rather than
+new search APIs. The portal does not implement full account servicing,
+accrual/month-end commands or statement issuance. Do not make month-end appear
+complete where the public API has no receipt read.

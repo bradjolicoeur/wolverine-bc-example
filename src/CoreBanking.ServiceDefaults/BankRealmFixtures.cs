@@ -12,7 +12,7 @@ public static class BankRealmFixtures
             var realm = document.RootElement;
             if (realm.GetProperty("realm").GetString() != bank.Realm || !realm.GetProperty("enabled").GetBoolean())
                 throw new InvalidOperationException($"Realm fixture does not match provisioned bank {bank.TenantId}.");
-            foreach (var clientId in new[] { "core-banking-api", bank.ServiceClientId, "accounts-service", "core-banking-browser", "core-banking-short-lived" })
+            foreach (var clientId in new[] { "core-banking-api", bank.ServiceClientId, "accounts-service", "core-banking-browser", "core-banking-portal", "core-banking-short-lived" })
             {
                 var client = realm.GetProperty("clients").EnumerateArray()
                     .Single(x => x.GetProperty("clientId").GetString() == clientId);
@@ -69,6 +69,25 @@ public static class BankRealmFixtures
                 browser.GetProperty("directAccessGrantsEnabled").GetBoolean() ||
                 browser.GetProperty("attributes").GetProperty("pkce.code.challenge.method").GetString() != "S256")
                 throw new InvalidOperationException($"Browser fixture must require authorization code with PKCE for {bank.TenantId}.");
+
+            var portal = realm.GetProperty("clients").EnumerateArray()
+                .Single(x => x.GetProperty("clientId").GetString() == "core-banking-portal");
+            var callback = $"http://localhost:18088/signin-oidc/{bank.Realm}";
+            var logoutCallback = $"http://localhost:18088/signout-callback/{bank.Realm}";
+            var portalTenantMapper = portal.GetProperty("protocolMappers").EnumerateArray()
+                .Single(x => x.GetProperty("name").GetString() == "bank-tenant");
+            var portalRolesMapper = portal.GetProperty("protocolMappers").EnumerateArray()
+                .Single(x => x.GetProperty("name").GetString() == "bank-roles");
+            if (!portal.GetProperty("publicClient").GetBoolean() ||
+                !portal.GetProperty("standardFlowEnabled").GetBoolean() ||
+                portal.GetProperty("directAccessGrantsEnabled").GetBoolean() ||
+                portal.GetProperty("attributes").GetProperty("pkce.code.challenge.method").GetString() != "S256" ||
+                !portal.GetProperty("redirectUris").EnumerateArray().Any(uri => uri.GetString() == callback) ||
+                portal.GetProperty("attributes").GetProperty("post.logout.redirect.uris").GetString() != logoutCallback ||
+                portalTenantMapper.GetProperty("config").GetProperty("claim.value").GetString() != bank.TenantId ||
+                portalTenantMapper.GetProperty("config").GetProperty("id.token.claim").GetString() != "true" ||
+                portalRolesMapper.GetProperty("config").GetProperty("id.token.claim").GetString() != "true")
+                throw new InvalidOperationException($"Portal fixture is not configured for validated staff OIDC and callbacks for {bank.TenantId}.");
         }
     }
 }

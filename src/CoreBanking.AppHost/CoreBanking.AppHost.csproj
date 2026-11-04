@@ -15,6 +15,7 @@
     <ProjectReference Include="../CoreBanking.CritterWatchConsole/CoreBanking.CritterWatchConsole.csproj" />
     <ProjectReference Include="../CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
     <ProjectReference Include="../CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
+    <ProjectReference Include="../CoreBanking.Portal/CoreBanking.Portal.csproj" />
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />

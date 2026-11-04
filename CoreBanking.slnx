@@ -2,12 +2,14 @@
   <Folder Name="/tests/">
     <Project Path="tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj" />
     <Project Path="tests/CoreBanking.Tests/CoreBanking.Tests.csproj" />
+    <Project Path="tests/CoreBanking.Portal.Tests/CoreBanking.Portal.Tests.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
     <Project Path="src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
     <Project Path="src/CoreBanking.Contracts.Abstractions/CoreBanking.Contracts.Abstractions.csproj" />
     <Project Path="src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" />
+    <Project Path="src/CoreBanking.Portal/CoreBanking.Portal.csproj" />
     <Project Path="src/CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
     <Project Path="src/CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
     <Project Path="src/CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />

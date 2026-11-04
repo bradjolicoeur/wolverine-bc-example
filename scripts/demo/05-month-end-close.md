@@ -28,6 +28,10 @@ Finance close; each **202 Accepted** response confirms queueing only.
   does not create products or accounts. See the [open-account walkthrough](01-open-account.md)
   for synthetic setup; ensure the account business dates, product terms, and
   run date are compatible before starting accrual work.
+- The optional statement request in step 9 additionally requires
+  `DEMO_USD_PRODUCT_ID` and `DEMO_USD_PRODUCT_VERSION` for the same USD account.
+  Use the Ops identity to issue only after the closed-period and fresh,
+  balanced-trial-balance gates; statement issuance is not a portal operation.
 - The example date is **2026-09-30**, a completed month-end in
   `America/New_York` as of this walkthrough. The trigger rejects a missing,
   non-month-end, or future business date. Its stable root run key is
@@ -89,6 +93,18 @@ Finance close; each **202 Accepted** response confirms queueing only.
    `periodStart`, `periodEnd`, `eventWatermark`, and `trialBalanceWatermark`;
    require the period dates to match and the trial-balance watermark to be at
    least the event watermark. Recheck the trial balance with step 8.
+7. **Optionally issue and review a statement.** Only after step 7 returned the
+   closed period and step 8 is current and balanced, Ops may send step 9 once
+   with the known same-tenant USD account, product/version and a new statement
+   ID. Finance returns **202** when it queues issuance; this is not proof the
+   statement is ready, and the request must not be retried to poll. Sign in
+   separately to the staff portal as an `auditor`, select **Review the
+   statement and Finance evidence**, and enter the known Account ID and
+   Statement ID. Allow at most 10 reads or 60 seconds for the statement
+   projection; require the Finance API result to match the tenant, account,
+   period and revision and report `isFresh:true`. The portal has no statement
+   list/search or issuance operation. See the [E16 portal statement report](../../docs/validation/e16-portal-statement.md)
+   for a successful end-to-end observation.
 
 Use a bounded manual gate of at most **10 reads or 60 elapsed seconds,
 whichever comes first**. Stop on unexpected **400/401/403/409**, **5xx**, a
@@ -104,6 +120,9 @@ See the [E10 month-end report](../../docs/validation/e10-month-end-walkthrough.m
 for the synthetic setup, direct HTTP responses, persisted events/receipts,
 projection and replay evidence, close watermarks, and cleanup. This is not a
 test-proxy or browser/UI validation.
+The [E16 report](../../docs/validation/e16-portal-statement.md) separately
+records a real closed-period statement issuance and the known-ID read through
+the auditor portal task; it does not change this walkthrough's E10 history.
 
 The verified Aspire integration test
 [`MonthEndCapitalizationTests`](../../tests/CoreBanking.Tests/MonthEndCapitalizationTests.cs)

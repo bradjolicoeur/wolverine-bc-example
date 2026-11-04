@@ -5,12 +5,18 @@
 # DEMO_DEMOBANK_AUDITOR_TOKEN.
 # Optional account IDs for transaction checks:
 # DEMO_USD_ACCOUNT_ID, DEMO_CAD_ACCOUNT_ID, DEMO_EUR_ACCOUNT_ID.
+# Optional statement issuance additionally needs DEMO_USD_PRODUCT_ID and
+# DEMO_USD_PRODUCT_VERSION for the same account.
 @opsToken = {{$processEnv DEMO_DEMOBANK_OPS_TOKEN}}
 @tellerToken = {{$processEnv DEMO_DEMOBANK_TELLER_TOKEN}}
 @auditorToken = {{$processEnv DEMO_DEMOBANK_AUDITOR_TOKEN}}
 @usdAccountId = {{$processEnv DEMO_USD_ACCOUNT_ID}}
+@usdProductId = {{$processEnv DEMO_USD_PRODUCT_ID}}
+@usdProductVersion = {{$processEnv DEMO_USD_PRODUCT_VERSION}}
 @cadAccountId = {{$processEnv DEMO_CAD_ACCOUNT_ID}}
 @eurAccountId = {{$processEnv DEMO_EUR_ACCOUNT_ID}}
+@statementId = {{$guid}}
+@statementCorrelationId = {{$guid}}
 @accrualsBase = http://localhost:18087
 @accountsBase = http://localhost:18081
 @financeBase = http://localhost:18082
@@ -115,3 +121,22 @@ Authorization: Bearer {{auditorToken}}
 ### 8. Recheck Finance projection freshness and currency balance after close.
 GET {{financeBase}}/api/finance/trial-balance
 Authorization: Bearer {{auditorToken}}
+
+### 9. Optional: queue a statement for the now-closed USD account/period.
+# Send only after step 7 returned the closed period and step 8 is fresh/balanced.
+# The account and product/version must be from the same tenant and match.
+# 202 means queued only. Do not retry this request to poll for completion.
+POST {{financeBase}}/api/finance/statements
+Authorization: {{opsToken}}
+Content-Type: application/json
+
+{
+  "tenantId": "{{tenant}}",
+  "correlationId": "{{statementCorrelationId}}",
+  "statementId": "{{statementId}}",
+  "accountId": "{{usdAccountId}}",
+  "productId": "{{usdProductId}}",
+  "productVersion": {{usdProductVersion}},
+  "periodStart": "{{periodStart}}",
+  "periodEnd": "{{businessDate}}"
+}
