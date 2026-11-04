@@ -1,0 +1,1 @@
+{"OpeningAmount":500.00,"Currency":"USD","OpenedAt":"2026-10-01T14:00:00+00:00","PartyId":"50a2b3c4-d5e6-4789-8a01-1234567890ab","Terms":{"ProductId":"60a2b3c4-d5e6-4789-8a01-1234567890ab","ProductVersion":1,"EffectiveFrom":"2026-10-01","Currency":"USD","AnnualInterestRate":0.02,"FeeRules":[],"DayCountConvention":"Actual365","RoundingPolicy":"ToEven"},"BusinessDate":"2026-10-01"}

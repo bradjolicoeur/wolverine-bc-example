@@ -26,6 +26,9 @@ public static class BankAuthentication
         public const string PartyRead = "PartyRead";
         public const string PartyProfileRead = "PartyProfileRead";
         public const string ProductRead = "ProductRead";
+        public const string StaffDirectoryRead = "StaffDirectoryRead";
+        public const string AccountDirectoryRead = "AccountDirectoryRead";
+        public const string FinanceRead = "FinanceRead";
     }
 
     public static void AddBankAuthentication(this WebApplicationBuilder builder, BankTenantRegistry tenants)
@@ -91,42 +94,49 @@ public static class BankAuthentication
             });
         }
 
-        builder.Services.AddAuthorization(options =>
-        {
-            options.DefaultPolicy = CreateBankPolicy(tenants);
-            options.AddPolicy(Policies.BankTenant, CreateBankPolicy(tenants));
-            options.AddPolicy(Policies.Teller, CreateRolePolicy("teller", tenants));
-            options.AddPolicy(Policies.Customer, CreateRolePolicy("customer", tenants));
-            options.AddPolicy(Policies.CustomerService, CreateRolePolicy("customer-service", tenants));
-            options.AddPolicy(Policies.Operations, CreateRolePolicy("ops", tenants));
-            options.AddPolicy(Policies.Auditor, CreateRolePolicy("auditor", tenants));
-            options.AddPolicy(Policies.PartyWrite, policy => policy.AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser().RequireRole("teller", "customer-service")
-                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
-            options.AddPolicy(Policies.ProductRead, policy => policy.AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser().RequireRole("ops", "teller", "customer-service", "auditor")
-                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
-            options.AddPolicy(Policies.PartyRead, policy => policy.AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor")
-                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
-            options.AddPolicy(Policies.PartyProfileRead, policy => policy.AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor", "customer")
-                .RequireAssertion(context =>
-                {
-                    var http = context.Resource as HttpContext;
-                    return AllowsRequest(context.User, http, tenants) &&
-                        (!context.User.IsInRole("customer") ||
-                         Guid.TryParse(context.User.FindFirst("party_id")?.Value, out var owner) &&
-                         http?.Request.RouteValues["partyId"] is { } route &&
-                         Guid.TryParse(route.ToString(), out var partyId) && owner == partyId);
-                }));
-            options.AddPolicy(Policies.AccountRead, policy => policy
-                .AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser()
-                .RequireRole("customer", "teller", "customer-service", "ops", "auditor")
-                .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
-        });
+        builder.Services.AddAuthorization(options => ConfigureAuthorizationPolicies(options, tenants));
         builder.Services.AddHttpClient("bank-realm-discovery", client => client.Timeout = TimeSpan.FromSeconds(30));
+    }
+
+    public static void ConfigureAuthorizationPolicies(AuthorizationOptions options, BankTenantRegistry tenants)
+    {
+        options.DefaultPolicy = CreateBankPolicy(tenants);
+        options.AddPolicy(Policies.BankTenant, CreateBankPolicy(tenants));
+        options.AddPolicy(Policies.Teller, CreateRolePolicy("teller", tenants));
+        options.AddPolicy(Policies.Customer, CreateRolePolicy("customer", tenants));
+        options.AddPolicy(Policies.CustomerService, CreateRolePolicy("customer-service", tenants));
+        options.AddPolicy(Policies.Operations, CreateRolePolicy("ops", tenants));
+        options.AddPolicy(Policies.Auditor, CreateRolePolicy("auditor", tenants));
+        options.AddPolicy(Policies.PartyWrite, policy => policy.AddAuthenticationSchemes(Scheme)
+            .RequireAuthenticatedUser().RequireRole("teller", "customer-service")
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+        options.AddPolicy(Policies.ProductRead, policy => policy.AddAuthenticationSchemes(Scheme)
+            .RequireAuthenticatedUser().RequireRole("ops", "teller", "customer-service", "auditor")
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+        options.AddPolicy(Policies.PartyRead, policy => policy.AddAuthenticationSchemes(Scheme)
+            .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor")
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+        options.AddPolicy(Policies.PartyProfileRead, policy => policy.AddAuthenticationSchemes(Scheme)
+            .RequireAuthenticatedUser().RequireRole("teller", "customer-service", "auditor", "customer")
+            .RequireAssertion(context =>
+            {
+                var http = context.Resource as HttpContext;
+                return AllowsRequest(context.User, http, tenants) &&
+                    (!context.User.IsInRole("customer") ||
+                     Guid.TryParse(context.User.FindFirst("party_id")?.Value, out var owner) &&
+                     http?.Request.RouteValues["partyId"] is { } route &&
+                     Guid.TryParse(route.ToString(), out var partyId) && owner == partyId);
+            }));
+        options.AddPolicy(Policies.AccountRead, policy => policy
+            .AddAuthenticationSchemes(Scheme)
+            .RequireAuthenticatedUser()
+            .RequireRole("customer", "teller", "customer-service", "ops", "auditor")
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants)));
+        options.AddPolicy(Policies.StaffDirectoryRead, CreateRoleSetPolicy(
+            ["teller", "customer-service", "ops", "auditor"], tenants));
+        options.AddPolicy(Policies.AccountDirectoryRead, CreateRoleSetPolicy(
+            ["teller", "customer-service", "ops", "auditor"], tenants));
+        options.AddPolicy(Policies.FinanceRead, CreateRoleSetPolicy(["ops", "auditor"], tenants));
     }
 
     private static AuthorizationPolicy CreateBankPolicy(BankTenantRegistry tenants) =>
@@ -138,6 +148,13 @@ public static class BankAuthentication
         new AuthorizationPolicyBuilder(Scheme)
             .RequireAuthenticatedUser()
             .RequireRole(role)
+            .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants))
+            .Build();
+
+    private static AuthorizationPolicy CreateRoleSetPolicy(string[] roles, BankTenantRegistry tenants) =>
+        new AuthorizationPolicyBuilder(Scheme)
+            .RequireAuthenticatedUser()
+            .RequireRole(roles)
             .RequireAssertion(context => AllowsRequest(context.User, context.Resource as HttpContext, tenants))
             .Build();
 

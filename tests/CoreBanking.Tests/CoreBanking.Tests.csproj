@@ -26,5 +26,6 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../realms/*-realm.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="CompatibilityFixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

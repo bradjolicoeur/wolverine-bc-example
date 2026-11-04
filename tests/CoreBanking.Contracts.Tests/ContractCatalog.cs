@@ -26,6 +26,7 @@ public static class ContractCatalog
         new object[] { "Party", "PartyIneligibleV1", true },
         new object[] { "Products", "PublishProductVersionV1", false },
         new object[] { "Products", "ProductVersionPublishedV1", true },
+        new object[] { "Products", "ProductDisplayMetadataPublishedV1", true },
         new object[] { "Products", "ProductRetiredV1", true },
         new object[] { "Accounts", "AccountOpened", true },
         new object[] { "Accounts", "OpenDepositAccountV1", false },

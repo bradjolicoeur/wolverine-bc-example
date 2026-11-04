@@ -135,6 +135,37 @@ public class ContractCompatibilityTests
         Assert.Equal("CoreBanking.Contracts.V1.ProductVersionPublishedV1", new Wolverine.Envelope(complete).MessageType);
     }
 
+    [Fact]
+    public void Product_display_metadata_published_v1_has_a_unique_wire_identity_and_nullable_legacy_labels()
+    {
+        var message = new ProductDisplayMetadataPublishedV1(
+            "demobank",
+            Guid.Parse("1df2c1cb-df00-4057-9ab4-39e3bf33c406"),
+            Guid.Parse("3f345fb9-e46e-4ed6-a401-939255d89a82"),
+            2,
+            "Legacy product",
+            null,
+            null,
+            1);
+
+        var json = JsonSerializer.Serialize(message, JsonOptions);
+        var copy = JsonSerializer.Deserialize<ProductDisplayMetadataPublishedV1>(json, JsonOptions);
+
+        Assert.Equal(message, copy);
+        Assert.Equal("CoreBanking.Contracts.V1.ProductDisplayMetadataPublishedV1",
+            new Wolverine.Envelope(message).MessageType);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(1, document.RootElement.GetProperty("contractVersion").GetInt32());
+        Assert.Equal(1, document.RootElement.GetProperty("metadataRevision").GetInt32());
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("productType").ValueKind);
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("friendlyCode").ValueKind);
+        Assert.Equal(new[]
+        {
+            "tenantId", "correlationId", "productId", "productVersion", "name", "productType", "friendlyCode",
+            "metadataRevision", "contractVersion"
+        }, document.RootElement.EnumerateObject().Select(property => property.Name));
+    }
+
     private static object Sample(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
