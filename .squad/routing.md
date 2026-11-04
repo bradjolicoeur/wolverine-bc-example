@@ -11,6 +11,7 @@ How to decide who handles what.
 | Aspire, containers, CritterWatch, observability | Platform | AppHost, ServiceDefaults, local run experience |
 | Tests | Tester | Alba tests, tracked sessions, integration scenarios |
 | Documentation | Docs | README, walkthroughs, diagrams |
+| UX, flows, mockups, UI design | Designer | Portal journeys, wireframes, clickable prototypes, lookups, accessibility |
 | API/claim verification, devil's advocate | Fact Checker | Verify Wolverine/CritterWatch APIs and package names |
 
 Preset installation adds concrete routes for the configured team. Add or edit rows

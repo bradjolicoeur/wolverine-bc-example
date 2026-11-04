@@ -17,6 +17,7 @@
 | Tester | QA Engineer | `.squad/agents/tester/charter.md` | 🧪 Active |
 | Platform | Platform / Infra Engineer | `.squad/agents/platform/charter.md` | ⚙️ Active |
 | Docs | Technical Writer | `.squad/agents/docs/charter.md` | 📝 Active |
+| Designer | UX Designer | `.squad/agents/designer/charter.md` | ⚛️ Active |
 | Scribe | Session Logger | `.squad/agents/scribe/charter.md` | 📋 Silent |
 | Ralph | Work Monitor | `.squad/agents/ralph/charter.md` | 🔄 Monitor |
 | Rai | RAI Reviewer | `.squad/agents/Rai/charter.md` | 🛡️ Background |
