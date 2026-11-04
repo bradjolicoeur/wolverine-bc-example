@@ -10,7 +10,7 @@ regulatory/compliance implementation.
 ```mermaid
 flowchart LR
     Party["Party<br/>HTTP: 18085"] -->|"PartyEligibleV1 / PartyIneligibleV1<br/>party.events → accounts.party-eligibility"| Accounts["Accounts<br/>HTTP: 18081"]
-    Products["Products<br/>HTTP: 18086"] -->|"ProductVersionPublishedV1 / ProductRetiredV1<br/>products.events → accounts.product-catalog"| Accounts
+    Products["Products<br/>HTTP: 18086"] -->|"ProductVersionPublishedV1 / ProductRetiredV1 / ProductDisplayMetadataPublishedV1<br/>products.events → accounts.product-catalog"| Accounts
     Accounts -->|"AccountOpened / AccountTransactionPostedV1<br/>accounts.events.v2 (contract-specific topic keys) → finance.account-opened / finance.account-transactions"| Finance["Finance<br/>HTTP: 18082"]
     Accounts -->|"AccountOpened, transaction, lifecycle and accrual facts<br/>accounts.events.v2 (# binding) → accruals.account-events"| Accruals["Accruals<br/>HTTP: 18087"]
     Accruals -->|"PostAccountAccrualV1 / CapitalizeInterestV1<br/>accounts.accruals"| Accounts

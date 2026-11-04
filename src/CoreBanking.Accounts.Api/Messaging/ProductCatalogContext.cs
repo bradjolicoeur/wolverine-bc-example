@@ -23,6 +23,17 @@ public static class ProductCatalogContext
             throw new InvalidOperationException("Untrusted product catalog tenant, publisher or actor context.");
     }
 
+    public static void ValidateDisplayMetadata(ProductDisplayMetadataPublishedV1 message)
+    {
+        if (message.ProductId == Guid.Empty || message.ProductVersion <= 0 || message.MetadataRevision < 0 ||
+            string.IsNullOrWhiteSpace(message.Name) || message.Name.Length > 200 ||
+            message.MetadataRevision > 0 && (message.ProductType is not ("Checking" or "Savings") ||
+                message.FriendlyCode is not { Length: >= 2 and <= 20 } ||
+                message.FriendlyCode.Any(c => c is not (>= 'A' and <= 'Z') and not (>= '0' and <= '9') and not '-')) ||
+            message.MetadataRevision == 0 && (message.ProductType is not null || message.FriendlyCode is not null))
+            throw new InvalidOperationException("Invalid product display metadata.");
+    }
+
     public static void ValidateTerms(ProductVersionPublishedV1 message)
     {
         if (message.ProductVersion <= 0 || message.EffectiveFrom == default || message.Currency is not ("USD" or "CAD" or "EUR") ||

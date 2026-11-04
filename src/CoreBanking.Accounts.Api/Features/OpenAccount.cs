@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using CoreBanking.Accounts.Contracts.V1;
+using JasperFx.Events;
 using CoreBanking.ServiceDefaults;
 using Marten;
+using Marten.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
 using Wolverine.Http;
@@ -12,14 +14,16 @@ using Wolverine.Marten;
 namespace CoreBanking.Accounts.Api.Features;
 
 public record OpenAccountRequest(decimal OpeningAmount = 0, string Currency = "USD", string? PartyId = null, Guid? ProductId = null, int? ProductVersion = null, DateOnly? AsOf = null);
-public record OpenAccountResponse(Guid Id);
+public record OpenAccountResponse(Guid Id, string? AccountReference = null);
 
 internal sealed record AccountOpenIdempotencyRecord(string Id, string RequestDigest, Guid AccountId);
 
-internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, bool Conflict = false, bool InvalidKey = false, bool IneligibleParty = false, bool IneligibleProduct = false);
+internal sealed record AccountOpenOutcome(Guid AccountId, IStartStream? Stream, string? AccountReference = null, bool Conflict = false, bool InvalidKey = false, bool IneligibleParty = false, bool IneligibleProduct = false, bool ReferenceExhausted = false);
 
 public static class OpenAccountEndpoint
 {
+    internal static string? FormatReference(string? reference) => reference is null ? null : $"••{reference}";
+
     public static IResult Before(OpenAccountRequest request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -41,21 +45,22 @@ public static class OpenAccountEndpoint
     [WolverinePost("/api/accounts")]
     [Authorize(Policy = BankAuthentication.Policies.Teller)]
     public static async Task<(IResult, IStartStream?)> Post(
-        OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
+        OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages, CancellationToken cancellationToken)
     {
-        var outcome = await OpenAccountCommand.Execute(request, http, session, messages);
+        var outcome = await OpenAccountCommand.Execute(request, http, session, messages, http.RequestAborted);
         if (outcome.IneligibleProduct) return (Results.BadRequest(new { error = "An eligible published product version matching the requested currency and business date is required." }), null);
         if (outcome.IneligibleParty) return (Results.BadRequest(new { error = "An eligible onboarded party is required to open an account." }), null);
+        if (outcome.ReferenceExhausted) return (Results.Conflict(new { error = "Account display reference allocation is exhausted: each tenant can issue at most 9,999 unique references." }), null);
         if (outcome.InvalidKey) return (Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." }), null);
         if (outcome.Conflict) return (Results.Conflict(new { error = "Idempotency-Key was already used for a different request." }), null);
-        return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenAccountResponse(outcome.AccountId)), outcome.Stream);
+        return (Results.Created($"/api/accounts/{outcome.AccountId}", new OpenAccountResponse(outcome.AccountId, FormatReference(outcome.AccountReference))), outcome.Stream);
     }
 }
 
 internal static class OpenAccountCommand
 {
     public static async Task<AccountOpenOutcome> Execute(
-        OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages)
+        OpenAccountRequest request, HttpContext http, IDocumentSession session, IMessageContext messages, CancellationToken cancellationToken)
     {
         var keys = http.Request.Headers["Idempotency-Key"];
         if (keys.Count > 1) return new AccountOpenOutcome(Guid.Empty, null, InvalidKey: true);
@@ -70,9 +75,12 @@ internal static class OpenAccountCommand
             var idempotencyId = Digest(key);
             var prior = await session.LoadAsync<AccountOpenIdempotencyRecord>(idempotencyId);
             if (prior is not null)
-                return prior.RequestDigest == requestDigest
-                    ? new AccountOpenOutcome(prior.AccountId, null)
-                    : new AccountOpenOutcome(Guid.Empty, null, Conflict: true);
+            {
+                if (prior.RequestDigest != requestDigest) return new AccountOpenOutcome(Guid.Empty, null, Conflict: true);
+                var reservation = (await session.Query<AccountReferenceReservation>()
+                    .Where(x => x.AccountId == prior.AccountId).ToListAsync()).SingleOrDefault();
+                return new AccountOpenOutcome(prior.AccountId, null, reservation?.Id);
+            }
         }
 
         if (!Guid.TryParse(request.PartyId, out var partyId) || partyId == Guid.Empty ||
@@ -89,6 +97,25 @@ internal static class OpenAccountCommand
 
         var tenantId = messages.TenantId!;
         var id = key is null ? Guid.NewGuid() : StableAccountId(tenantId, key);
+        IEventStream<AccountReferenceSequence>? allocator = null;
+        if (key is not null)
+        {
+            allocator = await session.Events.FetchForExclusiveWriting<AccountReferenceSequence>(
+                AccountReferenceAllocator.StreamId, cancellationToken);
+            var committedReceipt = await session.LoadAsync<AccountOpenIdempotencyRecord>(Digest(key), cancellationToken);
+            if (committedReceipt is not null)
+            {
+                if (committedReceipt.RequestDigest != requestDigest)
+                    return new AccountOpenOutcome(Guid.Empty, null, Conflict: true);
+                var committedReservation = (await session.Query<AccountReferenceReservation>()
+                    .Where(x => x.AccountId == committedReceipt.AccountId).ToListAsync(cancellationToken)).SingleOrDefault();
+                return new AccountOpenOutcome(committedReceipt.AccountId, null, committedReservation?.Id);
+            }
+        }
+        var (accountReference, _) = allocator is null
+            ? await AccountReferenceAllocator.AllocateAsync(session, id, cancellationToken)
+            : await AccountReferenceAllocator.AllocateAsync(session, id, allocator, cancellationToken);
+        if (accountReference is null) return new AccountOpenOutcome(Guid.Empty, null, ReferenceExhausted: true);
         var openedAt = DateTimeOffset.UtcNow;
         var actor = http.User.Identity!.Name!;
         var issuer = http.User.FindFirst("iss")!.Value;
@@ -139,7 +166,8 @@ internal static class OpenAccountCommand
             });
 
         return new AccountOpenOutcome(id, MartenOps.StartStream<DepositAccount>(id,
-            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, partyId.ToString("D"), terms, request.AsOf)));
+            new AccountOpened(request.OpeningAmount, request.Currency, openedAt, partyId.ToString("D"), terms, request.AsOf),
+            new AccountDisplayReferenceAssigned(accountReference)), accountReference);
     }
 
     private static Guid StableAccountId(string tenantId, string key)

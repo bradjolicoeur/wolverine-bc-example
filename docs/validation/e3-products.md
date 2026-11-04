@@ -131,14 +131,7 @@ from the assigned product through the same command. Conflicting restore facts
 must be reconciled before new drafting; never discard a reservation to reuse a code.
 Backfill publication reads protected stream state, not a stale async snapshot.
 
-Metadata publishing is deliberately gated by `ProductMetadataPublication:Enabled`
-(default **false**) until slice 4's Accounts consumer is deployed. The existing
-Products economic publication is unaffected. After consumer deployment, enable
-the gate and use Operations' `POST .../products/{productId}/display-metadata/publish`
-to replay metadata for all published historical versions (including retired ones).
-That replay returns 409 when the gate is disabled. It deliberately allows duplicate
-messages; the consumer must handle identical revisions as no-ops, reject conflicting
-same revisions and ignore older revisions.
+Metadata publishing is controlled by `ProductMetadataPublication:Enabled` (default **false**); Aspire explicitly enables it after the Accounts consumer is available. The existing Products economic publication is unaffected. Outside AppHost, enable the gate only after deploying the consumer, then use Operations' `POST .../products/{productId}/display-metadata/publish` to replay metadata for all published historical versions (including retired ones). That replay returns 409 when the gate is disabled. It deliberately allows duplicate messages; the consumer treats identical revisions as no-ops, rejects conflicting same revisions and ignores older revisions.
 
 The separate `ProductDisplayMetadataPublishedV1` message uses the existing
 `products.events` exchange / `accounts.product-catalog` queue and durable outbox,
@@ -147,8 +140,10 @@ and `source_event_id=productId/version` as the economic publication. Unassigned
 legacy metadata has revision 0; assignment starts at revision 1. No broker permission
 expansion is needed for this existing topology; its broad local-demo broker ACLs
 are unchanged. Incoming broker attempts to invoke local metadata commands are
-quarantined. Accounts-side metadata ACL/provenance/duplicate enforcement is slice 4,
-not implemented here, and the publisher must remain gated until that deployment.
+quarantined. Slice 4 adds the Accounts consumer, which validates the broker publisher
+identity and tenant/provenance, then enforces duplicate and revision ordering before
+maintaining its local display label. Aspire waits for Accounts before enabling the
+publisher; existing versions still require the explicit Operations replay below.
 
 Rebuild `DepositProduct` in each tenant after deploying the extended fold/indexed
 search fields so pre-existing snapshots receive normalized names and metadata.
@@ -168,3 +163,8 @@ paused/empty/caught-up progress, two-bank role/isolation checks, deterministic c
 keyed-draft/backfill/progress races, retired reservations/repair, projection rebuild,
 legacy receipt replay, real transaction rollback before outbox publication, actor
 relay/native publisher identity, and metadata duplicate/revision folding.
+
+
+### Slice 4 rollout and replay
+
+Aspire sets `ProductMetadataPublication:Enabled=true` for Products after the Accounts `accounts.product-catalog` listener and its `products-service` publisher-identity validation are deployed. Existing published product versions that were assigned metadata while publication was disabled are recovered with the Operations route `POST /api/tenants/{tenantId}/products/{productId}/display-metadata/publish` once per product and tenant. Each call republishes the current immutable display revision for every published version through the durable outbox; Accounts treats exact duplicates and older revisions as no-ops and rejects conflicting same-revision values. Legacy products without explicit display metadata remain Pending; replay does not infer a product type or code.

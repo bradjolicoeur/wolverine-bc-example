@@ -22,8 +22,8 @@ public sealed record AccountDirectoryItem(
     string ReferenceStatus,
     string Status,
     string Currency,
-    Guid ProductId,
-    int ProductVersion,
+    Guid? ProductId,
+    int? ProductVersion,
     ProductVersionDisplayLabel Product);
 
 public sealed record AccountDirectoryFreshness(DateTimeOffset CheckedAt)

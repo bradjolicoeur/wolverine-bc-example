@@ -91,6 +91,11 @@ public sealed class ContractScaffoldingTests
         var accountJson = JsonSerializer.Serialize(account, JsonOptions);
         Assert.Contains("\"partyId\":null", accountJson, StringComparison.Ordinal);
         Assert.Contains("\"accountReference\":null", accountJson, StringComparison.Ordinal);
+        var incompleteLegacy = new AccountFeatures.AccountDirectoryItem(
+            Guid.NewGuid(), null, null, "Pending", "Open", "USD", null, null, pendingLabel);
+        var incompleteJson = JsonSerializer.Serialize(incompleteLegacy, JsonOptions);
+        Assert.Contains("\"productId\":null", incompleteJson, StringComparison.Ordinal);
+        Assert.Contains("\"productVersion\":null", incompleteJson, StringComparison.Ordinal);
         Assert.DoesNotContain("balance", accountJson, StringComparison.OrdinalIgnoreCase);
 
         var statement = new FinanceFeatures.StatementCollectionItem(

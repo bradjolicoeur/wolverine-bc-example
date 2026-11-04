@@ -92,8 +92,9 @@ var products = builder.AddProject<Projects.CoreBanking_Products_Service>("produc
     .WithHttpHealthCheck("/health")
     .WithReference(productsMaster).WithReference(productsRabbit, connectionName: "rabbitmq")
     .WithEnvironment("ServiceProvenance__BrokerUserId", "products-service")
+    .WithEnvironment("ProductMetadataPublication__Enabled", "true")
     .WithReference(keycloak)
-    .WaitFor(productsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(console);
+    .WaitFor(productsMaster).WaitFor(rabbit).WaitFor(keycloak).WaitFor(accounts).WaitFor(console);
 
 var accruals = builder.AddProject<Projects.CoreBanking_Accruals_Service>("accruals-service")
     .WithHttpEndpoint(port: 18087, name: "http")

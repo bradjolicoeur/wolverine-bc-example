@@ -28,6 +28,14 @@ public sealed class ProductCatalogEnvelopeMapper(IRabbitMqEnvelopeMapper native,
                 ProductCatalogContext.ValidateTerms(m);
                 ProductCatalogContext.Validate(m.TenantId, m.ProductId, m.ContractVersion, m.CorrelationId, envelope, tenants, $"{m.ProductId:D}/{m.ProductVersion}");
             }
+            else if (envelope.MessageType == "CoreBanking.Contracts.V1.ProductDisplayMetadataPublishedV1")
+            {
+                var m = JsonSerializer.Deserialize<ProductDisplayMetadataPublishedV1>(envelope.Data!, Json)
+                    ?? throw new InvalidOperationException("Missing product display metadata payload.");
+                ProductCatalogContext.ValidateDisplayMetadata(m);
+                ProductCatalogContext.Validate(m.TenantId, m.ProductId, m.ContractVersion, m.CorrelationId,
+                    envelope, tenants, $"{m.ProductId:D}/{m.ProductVersion}");
+            }
             else if (envelope.MessageType == "CoreBanking.Contracts.V1.ProductRetiredV1")
             {
                 var m = JsonSerializer.Deserialize<ProductRetiredV1>(envelope.Data!, Json)

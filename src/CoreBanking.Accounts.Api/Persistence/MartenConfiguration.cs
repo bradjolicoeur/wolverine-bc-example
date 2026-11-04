@@ -21,6 +21,8 @@ public static class MartenConfiguration
             .AddAsyncDaemon(DaemonMode.Solo)
             .IntegrateWithWolverine(options => options.MainDatabaseConnectionString = master);
         builder.Services.AddResourceSetupOnStartup();
+        builder.Services.AddSingleton<AccountReferenceBackfillService>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<AccountReferenceBackfillService>());
     }
 
     public static void Configure(StoreOptions options, TenantDatabaseRegistry databases)
@@ -36,7 +38,14 @@ public static class MartenConfiguration
         options.Schema.For<AccountLifecycleIdempotencyRecord>();
         options.Schema.For<AccountAccrualIdempotencyRecord>();
         options.Schema.For<AccountBalanceReadModel>();
+        options.Schema.For<AccountReferenceAllocatorState>().UseOptimisticConcurrency(true);
+        options.Schema.For<AccountReferenceReservation>().UniqueIndex(x => x.AccountId);
+        options.Schema.For<ProductVersionDisplay>().UseOptimisticConcurrency(true);
+        options.Schema.For<AccountDirectoryEntry>().Index(x => x.PartyId);
+        options.Schema.For<AccountDirectoryEntry>().Index(x => x.AccountReference);
         options.Events.AddEventType<AccountOpened>();
+        options.Events.AddEventType<AccountDisplayReferenceAssigned>();
+        options.Events.AddEventType<AccountReferenceSequenceAdvanced>();
         options.Events.AddEventType<AccountDepositPosted>();
         options.Events.AddEventType<AccountWithdrawalPosted>();
         options.Events.AddEventType<AccountFundsHoldPlaced>();
@@ -53,5 +62,6 @@ public static class MartenConfiguration
         options.Events.MetadataConfig.CausationIdEnabled = true;
         options.Events.MetadataConfig.CorrelationIdEnabled = true;
         options.Projections.Add<AccountBalanceProjection>(ProjectionLifecycle.Async);
+        options.Projections.Add<AccountDirectoryProjection>(ProjectionLifecycle.Inline);
     }
 }

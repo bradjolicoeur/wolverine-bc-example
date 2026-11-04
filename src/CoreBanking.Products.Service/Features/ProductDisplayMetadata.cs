@@ -10,7 +10,7 @@ public sealed record ProductCodeReservation(string Id, Guid ProductId);
 
 public sealed class ProductMetadataPublicationOptions
 {
-    // Enable only after the Accounts metadata consumer has been deployed.
+    // Keep off unless the Accounts metadata consumer and publisher identity validation are deployed.
     public bool Enabled { get; set; }
 }
 

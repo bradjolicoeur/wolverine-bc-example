@@ -1,3 +1,5 @@
+using CoreBanking.Accounts.Api.Features;
+
 namespace CoreBanking.Accounts.Api;
 
 public record AccountOpened(decimal OpeningAmount, string Currency, DateTimeOffset OpenedAt, string? PartyId = null, AccountProductTerms? Terms = null, DateOnly? BusinessDate = null);
@@ -100,6 +102,7 @@ public class DepositAccount
     public string Currency { get; set; } = "USD";
     public string Status { get; set; } = "Open";
     public string? PartyId { get; set; }
+    public string? AccountReference { get; set; }
 
     public AccountProductTerms? Terms { get; set; }
     public DateOnly? BusinessDate { get; set; }
@@ -118,6 +121,8 @@ public class DepositAccount
         BusinessDate = opened.BusinessDate;
         LatestBusinessDate = opened.BusinessDate;
     }
+
+    public void Apply(AccountDisplayReferenceAssigned assigned) => AccountReference = assigned.Reference;
 
     public void Apply(AccountDepositPosted posted)
     {
