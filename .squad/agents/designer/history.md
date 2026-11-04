@@ -24,4 +24,9 @@
 
 ## Recent Updates
 
+- **2026-11-04:** Built `docs/mockups/portal-ux/index.html` and README: offline, task-led dashboard and four clickable flows, names-first customer/product selection, review/confirm, carry-forward journey, explicit fixture role handoffs, isolated bank state and illustrative technical trace. Browser-tested at file://: all four flows, validation (including corrected HTML Unicode-regex pattern), keyboard wizard, failure/recovery, empty search/accounts/periods, publication and tenant isolation. Five screenshots saved under session `files/portal-ux-mockup/`. README separates existing allowlisted reads from proposed party/account/statement lookups and flags statement display/journal grouping and product-type metadata decisions. No production changes or commits.
+
 ## Learnings
+
+- HTML input patterns use Unicode-set regex semantics in current Chromium: use alternation for literal hyphens rather than an unescaped hyphen inside a character class.
+- Finance artifacts contain paired journal lines, not a customer transaction/running-balance statement. Names, grouping and friendly movement descriptions require an explicit presentation/read-model decision; never sum both legs into a customer balance.
