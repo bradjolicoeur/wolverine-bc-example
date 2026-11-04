@@ -20,6 +20,7 @@ builder.AddServiceDefaults();
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
 builder.AddProductsPersistence(tenants);
+builder.Services.Configure<ProductMetadataPublicationOptions>(builder.Configuration.GetSection("ProductMetadataPublication"));
 var brokerUserId = builder.Configuration["ServiceProvenance:BrokerUserId"];
 if (brokerUserId != "products-service")
     throw new InvalidOperationException("Products must use its provisioned RabbitMQ service identity.");
@@ -40,6 +41,20 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<ConcurrentUpdateException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
+    // Concurrent drafts can collide on the stream before the receipt insert is reached.
+    // A fresh attempt re-reads the committed receipt and resolves exact/changed replay.
+    options.Policies.OnException<ExistingStreamIdCollisionException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnException<JasperFx.DocumentAlreadyExistsException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnException<JasperFx.ConcurrencyException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
+    options.Policies.OnInnerException<JasperFx.DocumentAlreadyExistsException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
+        .Then.MoveToErrorQueue();
     var rabbitMq = options.UseRabbitMq(new Uri(rabbitConnection));
     rabbitMq.DisableDeadLetterQueueing();
     if (builder.Environment.IsDevelopment()) rabbitMq.AutoProvision();
@@ -50,6 +65,9 @@ builder.Host.UseWolverine(options =>
             new RabbitMqServiceIdentityMapper(new RabbitMqEnvelopeMapper(endpoint, runtime), brokerUserId))
         .UseDurableInbox().DisableDeadLetterQueueing();
     options.PublishMessage<ProductVersionPublishedV1>()
+        .ToRabbitExchange("products.events", exchange => exchange.BindQueue("accounts.product-catalog"))
+        .UseDurableOutbox();
+    options.PublishMessage<ProductDisplayMetadataPublishedV1>()
         .ToRabbitExchange("products.events", exchange => exchange.BindQueue("accounts.product-catalog"))
         .UseDurableOutbox();
     options.PublishMessage<ProductRetiredV1>()

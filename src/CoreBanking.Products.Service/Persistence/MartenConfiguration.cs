@@ -33,6 +33,11 @@ public static class MartenConfiguration
         options.Schema.For<ProductVersionDocument>();
         options.Projections.Snapshot<DepositProduct>(SnapshotLifecycle.Async);
         options.Schema.For<ProductDraftIdempotency>();
+        options.Schema.For<ProductCodeReservation>();
+        options.Schema.For<DepositProduct>().Index(x => x.SearchName);
+        options.Schema.For<DepositProduct>().Index(x => x.FriendlyCode);
+        options.Schema.For<DepositProduct>().Index(x => x.Retired);
+        options.Events.AddEventType<ProductDisplayMetadataAssigned>();
         options.Events.AddEventType<ProductDrafted>();
         options.Events.AddEventType<ProductTermsDefined>();
         options.Events.AddEventType<ProductVersionPublished>();

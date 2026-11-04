@@ -5,7 +5,7 @@ using Wolverine.Http;
 
 namespace CoreBanking.Products.Service.Features;
 
-public sealed record DraftProductRequest(string Name);
+public sealed record DraftProductRequest(string Name, string? ProductType = null, string? FriendlyCode = null);
 
 public static class DraftProductEndpoint
 {
@@ -19,7 +19,7 @@ public static class DraftProductEndpoint
             return Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." });
         var id = key is null ? Guid.NewGuid() : new Guid(Convert.FromHexString(DraftProductHandler.Digest($"{messages.TenantId}\n{key}"))[..16]);
         var outcome = await messages.InvokeAsync<ProductCommandResult>(
-            new DraftProduct(id, request.Name, key is null ? null : DraftProductHandler.Digest(key)),
+            new DraftProduct(id, request.Name, key is null ? null : DraftProductHandler.Digest(key), request.ProductType, request.FriendlyCode),
             ProductCommandSupport.Delivery(http, messages.TenantId!));
         return ProductCommandSupport.Result(outcome, messages.TenantId!);
     }

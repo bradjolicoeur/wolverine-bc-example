@@ -14,6 +14,7 @@ public sealed record ProductTerms(DateOnly EffectiveFrom, string Currency, [prop
 }
 
 public sealed record ProductDrafted(string Name);
+public sealed record ProductDisplayMetadataAssigned(string ProductType, string FriendlyCode, int MetadataRevision);
 public sealed record ProductTermsDefined(int ProductVersion, ProductTerms Terms);
 public sealed record ProductVersionPublished(int ProductVersion, DateTimeOffset PublishedAt);
 public sealed record ProductRetired(DateTimeOffset RetiredAt);
@@ -29,9 +30,30 @@ public sealed class DepositProduct
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
+    public string? ProductType { get; set; }
+    public string? FriendlyCode { get; set; }
+    public int MetadataRevision { get; set; }
+    public string SearchName { get; set; } = "";
     public bool Retired { get; set; }
     public List<ProductVersion> Versions { get; set; } = [];
-    public void Apply(ProductDrafted e) => Name = e.Name;
+    public void Apply(ProductDrafted e)
+    {
+        Name = e.Name;
+        SearchName = e.Name.ToUpperInvariant();
+    }
+    public void Apply(ProductDisplayMetadataAssigned e)
+    {
+        if (e.MetadataRevision < MetadataRevision) return;
+        if (e.MetadataRevision == MetadataRevision)
+        {
+            if (ProductType != e.ProductType || FriendlyCode != e.FriendlyCode)
+                throw new InvalidOperationException("Conflicting product metadata revision.");
+            return;
+        }
+        ProductType = e.ProductType;
+        FriendlyCode = e.FriendlyCode;
+        MetadataRevision = e.MetadataRevision;
+    }
     public void Apply(ProductTermsDefined e) => Versions.Add(new ProductVersion { Version = e.ProductVersion, Terms = e.Terms });
     public void Apply(ProductVersionPublished e) => Versions.Single(v => v.Version == e.ProductVersion).Published = true;
     public void Apply(ProductRetired e) => Retired = true;

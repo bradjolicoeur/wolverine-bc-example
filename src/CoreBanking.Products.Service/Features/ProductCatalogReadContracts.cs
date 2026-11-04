@@ -43,6 +43,8 @@ public sealed record ProductCatalogFreshness(
     DateTimeOffset CheckedAt)
 {
     public string Kind => "async";
+    public DateTimeOffset? LastProjectionProgressUpdatedAt { get; init; }
+    public double? ProjectionProgressUpdateAgeSeconds { get; init; }
 }
 
 public sealed record ProductCatalogPage<T>(

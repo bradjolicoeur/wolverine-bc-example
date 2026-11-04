@@ -43,7 +43,8 @@ internal sealed class ProductProbe(AspireFixture fixture) : IAsyncDisposable
     public async Task<Guid> CreateDraftAsync(string tenant, string opsToken, string? name = null)
     {
         using var response = await SendAsync(HttpMethod.Post, Route(tenant), opsToken,
-            new { name = name ?? SyntheticTestData.NewUniqueResourceName("savings") });
+            new { name = name ?? SyntheticTestData.NewUniqueResourceName("savings"), productType = "Savings",
+                friendlyCode = $"TEST-{Guid.NewGuid():N}"[..20].ToUpperInvariant() });
         await EnsureStatusAsync(HttpStatusCode.Created, response);
         using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
         var productId = GetProperty(result.RootElement, "productId").GetGuid();

@@ -8,7 +8,7 @@ Add `products-service` on HTTP port 18086, `products-demobank` / `products-harbo
 
 All product routes are `/api/tenants/{tenantId}/products`. Issuer-derived tenant must match route. Writes require `ops`; reads allow `ops`, `teller`, `customer-service`, `auditor`.
 
-- POST `/products`: `{ "name": "Synthetic Savings" }` → 201 `{ productId }` (optional tenant-local `Idempotency-Key`).
+- POST `/products`: `{ "name": "Synthetic Savings", "productType": "Savings", "friendlyCode": "DEMO-SAVE" }` → 201 `{ productId }` (optional tenant-local `Idempotency-Key`).
 - POST `/products/{productId}/versions`: `{ effectiveFrom, currency, annualInterestRate, feeRules: [{ code, amount }], dayCountConvention, roundingPolicy }` → 201 `{ productId, productVersion }`. Defines an immutable candidate version. Dates must strictly increase; currency USD/CAD/EUR, annual rate 0..1 inclusive, nonnegative fees with unique nonempty codes, day count Actual365/Actual360, rounding ToEven/AwayFromZero. All terms required.
 - POST `/products/{productId}/versions/{productVersion}/publish`: → 200; publishing is idempotent. Published candidates cannot be modified; changes require a new version with a strictly later effective date.
 - POST `/products/{productId}/retire`: → 200; retirement is immediate and terminal.
@@ -75,3 +75,96 @@ Stopped the Platform-owned AppHost using `aspire stop --apphost src/CoreBanking.
 18080-18086 and 15888 were absent. The runtime-busy marker was removed and the
 runtime-free marker published. No other process was stopped; no changes were
 committed.
+
+
+## Portal slice 3 — metadata and all-status catalog (2026-11-04)
+
+New drafts require explicit `productType` (`Checking` or `Savings`) and `friendlyCode`
+(2–20 uppercase letters, digits or hyphens). Name retains its 120-character limit.
+Codes are unique within each bank, reserved atomically with drafting/assignment,
+and never released on retirement. Exact keyed draft retries compare all three
+semantic fields; pre-change receipts can still replay their original metadata-free
+request. New events add metadata without changing stored `ProductDrafted` or
+existing economic contracts. Legacy products remain null/unassigned.
+
+Staff (`ops`, `teller`, `customer-service`, `auditor`) may read:
+
+- `GET /api/tenants/{tenantId}/products/catalog?status=all&query=save&page=1&pageSize=20`.
+  Status is `all`, `draft`, `published` or `retired`; query is optional, trimmed,
+  2–120 characters and a literal case-insensitive name/code substring. Paging is
+  1-based, defaults to 20 rows and permits 1–100. Unknown/duplicate parameters,
+  invalid status/paging and overflow return 400; unmatched collections return 200.
+  Sorting is uppercase name then product ID; count/filter/page execute in PostgreSQL.
+  One item represents a product, including empty drafts, unpublished versions,
+  future-effective published versions and retired products.
+- Known-ID detail immediately folds the stream and adds nullable metadata.
+  The existing published `?asOf=yyyy-MM-dd` array retains its selection semantics
+  and adds nullable metadata. A catalog Published card is **not** account-selection
+  evidence; continue selecting an effective version through the as-of endpoint.
+
+Catalog rows use the existing async `DepositProduct` single-stream snapshot.
+`freshness` compares `DepositProduct:All` progress with the highest relevant event
+sequence in the same tenant database. Progress is observed before reading rows;
+new concurrent commits can conservatively report stale, never borrow a later
+watermark to certify an earlier read. Empty source is fresh at zero; missing
+progress with nonzero source is stale. Progress timestamp/age is included when
+available. Count/page are not a snapshot export guarantee.
+
+### Explicit operator backfill and rollout
+
+No name/rate inference or automatic classification occurs. Operations can assign
+one legacy product via `POST .../products/{productId}/display-metadata` with
+`{ "productType": "Checking", "friendlyCode": "DEMO-CHK" }`, or send an explicit
+mapping to `POST .../products/display-metadata/backfill`:
+
+```json
+{ "items": [{ "productId": "00000000-0000-0000-0000-000000000001",
+              "productType": "Checking", "friendlyCode": "DEMO-CHK" }] }
+```
+
+The GUID above illustrates an operator-selected **existing** product, not a seed.
+The batch accepts 1–100 distinct products/codes; each item commits independently
+and returns its own `ProductCommandResult` status/error. Re-run a partial batch
+with identical mappings. A repeated assignment does not append or republish;
+changed metadata/code returns 409. Missing reservation documents can be repaired
+from the assigned product through the same command. Conflicting restore facts
+must be reconciled before new drafting; never discard a reservation to reuse a code.
+Backfill publication reads protected stream state, not a stale async snapshot.
+
+Metadata publishing is deliberately gated by `ProductMetadataPublication:Enabled`
+(default **false**) until slice 4's Accounts consumer is deployed. The existing
+Products economic publication is unaffected. After consumer deployment, enable
+the gate and use Operations' `POST .../products/{productId}/display-metadata/publish`
+to replay metadata for all published historical versions (including retired ones).
+That replay returns 409 when the gate is disabled. It deliberately allows duplicate
+messages; the consumer must handle identical revisions as no-ops, reject conflicting
+same revisions and ignore older revisions.
+
+The separate `ProductDisplayMetadataPublishedV1` message uses the existing
+`products.events` exchange / `accounts.product-catalog` queue and durable outbox,
+with native RabbitMQ user `products-service`, the same actor/issuer/tenant headers
+and `source_event_id=productId/version` as the economic publication. Unassigned
+legacy metadata has revision 0; assignment starts at revision 1. No broker permission
+expansion is needed for this existing topology; its broad local-demo broker ACLs
+are unchanged. Incoming broker attempts to invoke local metadata commands are
+quarantined. Accounts-side metadata ACL/provenance/duplicate enforcement is slice 4,
+not implemented here, and the publisher must remain gated until that deployment.
+
+Rebuild `DepositProduct` in each tenant after deploying the extended fold/indexed
+search fields so pre-existing snapshots receive normalized names and metadata.
+Rebuild folds old+new events; it never classifies legacy products or emits messages.
+Reconcile known-ID details while async catch-up is pending. There are no BFF/UI
+changes or production startup backfill in this slice.
+
+### Slice validation
+
+Solution build succeeded. New focused tests: **51/51**; existing isolated Products
+and compatibility tests: **30/30**; contract suite: **67/67**; existing fast CI group:
+**143/143**. Counts overlap and must not be summed as unique tests. Focused tests
+own a standalone PostgreSQL container (Docker or Podman, random loopback port)
+and production Products Alba host with external transports stubbed; no live Aspire,
+Keycloak or RabbitMQ run was performed. Tests cover actual SQL/paging/wildcards,
+paused/empty/caught-up progress, two-bank role/isolation checks, deterministic code,
+keyed-draft/backfill/progress races, retired reservations/repair, projection rebuild,
+legacy receipt replay, real transaction rollback before outbox publication, actor
+relay/native publisher identity, and metadata duplicate/revision folding.

@@ -22,7 +22,8 @@ public static class GetProductsEndpoint
             .Where(version => version.Published && version.Terms.EffectiveFrom <= date)
             .OrderByDescending(version => version.Version).Take(1)
             .Select(version => new ProductVersionDocument(ProductCatalog.VersionId(product.Id, version.Version),
-                product.Id, product.Name, version.Version, version.Terms, true, false)));
+                product.Id, product.Name, version.Version, version.Terms, true, false)
+                { ProductType = product.ProductType, FriendlyCode = product.FriendlyCode }));
         return Results.Ok(versions.OrderBy(v => v.Name).ThenBy(v => v.ProductId).ToArray());
     }
 }

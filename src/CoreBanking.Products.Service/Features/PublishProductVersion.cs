@@ -2,6 +2,7 @@ using CoreBanking.Products.Contracts.V1;
 using CoreBanking.Products.Service.Domain;
 using CoreBanking.Products.Service.Persistence;
 using Marten;
+using Microsoft.Extensions.Options;
 using Wolverine;
 
 namespace CoreBanking.Products.Service.Features;
@@ -14,7 +15,7 @@ internal sealed record PublishProductVersionPreconditionResult(
 
 public static class PublishProductVersionHandler
 {
-    public static async Task<ProductCommandResult> Handle(PublishProductVersion command, IDocumentSession session, IMessageContext messages)
+    public static async Task<ProductCommandResult> Handle(PublishProductVersion command, IDocumentSession session, IMessageContext messages, IOptions<ProductMetadataPublicationOptions> publication)
     {
         var stream = await session.Events.FetchForWriting<DepositProduct>(command.ProductId);
         var product = stream.Aggregate;
@@ -33,6 +34,7 @@ public static class PublishProductVersionHandler
                 TenantId = session.TenantId,
                 Headers = { ["publisher"] = "CoreBanking.Products.Service", ["source_event_id"] = $"{command.ProductId:D}/{version.Version}" }
             });
+        await ProductDisplayMetadata.PublishAsync(product, version.Version, session, messages, publication.Value);
         return new(command.ProductId, version.Version);
     }
 

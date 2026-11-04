@@ -193,7 +193,7 @@ public sealed class PartyProductProductionHttpTests(AspireFixture fixture, Party
         var ops = await _identity.TokenAsync(tenant, "ops");
         var path = ProductPath(tenant);
         var name = SyntheticTestData.NewUniqueResourceName("http-product");
-        var draft = await SendAsync(contexts.Products, "POST", path, ops, 201, new DraftProductRequest(name));
+        var draft = await SendAsync(contexts.Products, "POST", path, ops, 201, new DraftProductRequest(name, "Checking", $"TEST-{Guid.NewGuid():N}"[..20].ToUpperInvariant()));
         var created = (await draft.ReadAsJsonAsync<ProductCommandResult>())!;
         Assert.NotEqual(Guid.Empty, created.ProductId);
         Assert.Equal(0, created.ProductVersion);
@@ -280,7 +280,7 @@ public sealed class PartyProductProductionHttpTests(AspireFixture fixture, Party
         var ops = await _identity.TokenAsync(tenant, "ops");
         var path = ProductPath(tenant);
         var draft = await SendAsync(contexts.Products, "POST", path, ops, 201,
-            new DraftProductRequest(SyntheticTestData.NewUniqueResourceName("http-errors")));
+            new DraftProductRequest(SyntheticTestData.NewUniqueResourceName("http-errors"), "Checking", $"TEST-{Guid.NewGuid():N}"[..20].ToUpperInvariant()));
         var id = (await draft.ReadAsJsonAsync<ProductCommandResult>())!.ProductId;
         await SendAsync(contexts.Products, "POST", $"{path}/{id}/versions", ops, 201, Terms);
         await SendAsync(contexts.Products, "POST", $"{path}/{id}/versions/1/publish", ops, 200);
