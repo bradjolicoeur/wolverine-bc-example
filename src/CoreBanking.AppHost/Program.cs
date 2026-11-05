@@ -112,8 +112,8 @@ var portal = builder.AddProject<Projects.CoreBanking_Portal>("core-banking-porta
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
     .WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName)
     .WithReference(keycloak).WithReference(party).WithReference(products)
-    .WithReference(accounts).WithReference(finance)
-    .WaitFor(keycloak).WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance);
+    .WithReference(accounts).WithReference(finance).WithReference(accruals)
+    .WaitFor(keycloak).WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance).WaitFor(accruals);
 if (builder.Environment.IsDevelopment())
     portal.WithEnvironment("Portal__UseDevelopmentHttp", "true");
 

@@ -52,6 +52,13 @@ builder.Services.AddHttpClient("finance-api", client =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .AddServiceDiscovery();
+builder.Services.AddHttpClient("accruals-api", client =>
+    {
+        client.BaseAddress = new Uri("http://accruals-service");
+        client.Timeout = TimeSpan.FromSeconds(15);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .AddServiceDiscovery();
 
 const string cookieScheme = PortalAuthentication.CookieScheme;
 const string portalClientId = "core-banking-portal";
@@ -213,6 +220,125 @@ bff.MapGet("/session", async (HttpContext context, IAntiforgery antiforgery) =>
     });
 });
 
+bff.MapGet("/parties", async (
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (!PortalReadRoutes.TryBuildPartyListQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid party directory query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("party-api"), "party-api", context, tenant, HttpMethod.Get,
+        $"/api/tenants/{tenant}/parties?{query}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
+
+bff.MapGet("/parties/{partyId:guid}/summary", async (
+    Guid partyId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (partyId == Guid.Empty || !PortalReadRoutes.HasNoQuery(context.Request))
+        return Results.BadRequest(new { error = "A non-empty partyId and no tenant/query overrides are allowed." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("party-api"), "party-api", context, tenant, HttpMethod.Get,
+        $"/api/tenants/{tenant}/parties/{partyId:D}/summary", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
+
+bff.MapGet("/parties/{partyId:guid}/accounts", async (
+    Guid partyId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (partyId == Guid.Empty || !PortalReadRoutes.TryBuildAccountDirectoryQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid Party account directory query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalReadRoutes.ForwardAccountsByPartyAsync(
+        clients.CreateClient("accounts-api"),
+        clients.CreateClient("party-api"),
+        context, tenant, partyId, query, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
+
+bff.MapGet("/products/catalog", async (
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (!PortalReadRoutes.TryBuildProductCatalogQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid product catalog query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("products-api"), "products-api", context, tenant, HttpMethod.Get,
+        $"/api/tenants/{tenant}/products/catalog?{query}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
+
+bff.MapGet("/finance/accounts/{accountId:guid}/statements", async (
+    Guid accountId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (accountId == Guid.Empty || !PortalReadRoutes.TryBuildStatementCollectionQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid statement collection query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("finance-api"), "finance-api", context, tenant, HttpMethod.Get,
+        $"/api/finance/accounts/{accountId:D}/statements?{query}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("ops", "auditor"));
+
+bff.MapGet("/finance/periods/{periodId:guid}", async (
+    Guid periodId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (periodId == Guid.Empty || !PortalReadRoutes.HasNoQuery(context.Request))
+        return Results.BadRequest(new { error = "A non-empty periodId and no tenant/query overrides are allowed." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("finance-api"), "finance-api", context, tenant, HttpMethod.Get,
+        $"/api/finance/periods/{periodId:D}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("ops", "auditor"));
+
+bff.MapGet("/finance/periods/{periodId:guid}/readiness", async (
+    Guid periodId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (periodId == Guid.Empty || !PortalReadRoutes.TryBuildPeriodReadinessQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid accounting period readiness query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("finance-api"), "finance-api", context, tenant, HttpMethod.Get,
+        $"/api/finance/periods/{periodId:D}/readiness?{query}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("ops", "auditor"));
+
+bff.MapGet("/accruals/accounts/{accountId:guid}/input-status", async (
+    Guid accountId,
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (accountId == Guid.Empty || !PortalReadRoutes.TryBuildAccrualInputEvidenceQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid Accruals input evidence query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalHttp.ForwardAsync(
+        clients.CreateClient("accruals-api"), "accruals-api", context, tenant, HttpMethod.Get,
+        $"/api/tenants/{tenant}/accruals/accounts/{accountId:D}/input-status?{query}", null, null, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("ops"));
+
 bff.MapPost("/party/onboard", async (
     OnboardPartyRequest request,
     HttpContext context,
@@ -235,7 +361,7 @@ bff.MapPost("/party/onboard", async (
         partyId = request.PartyId
     }, PortalJson.Options);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("party-api"), context, tenant,
+        clients.CreateClient("party-api"), "party-api", context, tenant,
         HttpMethod.Post, $"/api/tenants/{tenant}/parties", json, key.Value, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service"));
@@ -248,7 +374,7 @@ bff.MapGet("/party/{partyId:guid}/onboarding", async (
 {
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("party-api"), context, tenant,
+        clients.CreateClient("party-api"), "party-api", context, tenant,
         HttpMethod.Get, $"/api/tenants/{tenant}/parties/{partyId:D}/onboarding", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "auditor"));
@@ -269,7 +395,7 @@ bff.MapPost("/products", async (
     if (key.Invalid) return Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." });
     var json = JsonSerializer.Serialize(request, PortalJson.Options);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("products-api"), context, tenant,
+        clients.CreateClient("products-api"), "products-api", context, tenant,
         HttpMethod.Post, $"/api/tenants/{tenant}/products", json, key.Value, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("ops"));
@@ -287,7 +413,7 @@ bff.MapPost("/products/{productId:guid}/versions", async (
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     var json = JsonSerializer.Serialize(request, PortalJson.Options);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("products-api"), context, tenant,
+        clients.CreateClient("products-api"), "products-api", context, tenant,
         HttpMethod.Post, $"/api/tenants/{tenant}/products/{productId:D}/versions", json, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("ops"));
@@ -300,7 +426,7 @@ bff.MapGet("/products/{productId:guid}", async (
 {
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("products-api"), context, tenant,
+        clients.CreateClient("products-api"), "products-api", context, tenant,
         HttpMethod.Get, $"/api/tenants/{tenant}/products/{productId:D}", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("ops", "teller", "customer-service", "auditor"));
@@ -317,7 +443,7 @@ bff.MapPost("/products/{productId:guid}/versions/{productVersion:int}/publish", 
     if (csrfError is not null) return csrfError;
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("products-api"), context, tenant, HttpMethod.Post,
+        clients.CreateClient("products-api"), "products-api", context, tenant, HttpMethod.Post,
         $"/api/tenants/{tenant}/products/{productId:D}/versions/{productVersion}/publish",
         null, null, cancellationToken);
 })
@@ -334,7 +460,7 @@ bff.MapGet("/products", async (
         return Results.BadRequest(new { error = "Supply an explicit asOf bank business date in yyyy-MM-dd format." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("products-api"), context, tenant,
+        clients.CreateClient("products-api"), "products-api", context, tenant,
         HttpMethod.Get, $"/api/tenants/{tenant}/products?asOf={Uri.EscapeDataString(asOf)}",
         null, null, cancellationToken);
 })
@@ -354,7 +480,7 @@ bff.MapPost("/accounts", async (
         return Results.BadRequest(new { error = "Exactly one stable Idempotency-Key containing 1–128 printable ASCII characters is required." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), context, tenant,
+        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
         HttpMethod.Post, "/api/accounts",
         JsonSerializer.Serialize(request, PortalJson.Options), key.Value, cancellationToken);
 })
@@ -368,7 +494,7 @@ bff.MapGet("/accounts/{accountId:guid}", async (
 {
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), context, tenant,
+        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
         HttpMethod.Get, $"/api/accounts/{accountId:D}", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
@@ -381,7 +507,7 @@ bff.MapGet("/accounts/{accountId:guid}/balance", async (
 {
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), context, tenant,
+        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
         HttpMethod.Get, $"/api/accounts/{accountId:D}/balance", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
@@ -394,7 +520,7 @@ bff.MapGet("/accounts/{accountId:guid}/transactions", async (
 {
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), context, tenant,
+        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
         HttpMethod.Get, $"/api/accounts/{accountId:D}/transactions", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
@@ -414,7 +540,7 @@ bff.MapPost("/accounts/{accountId:guid}/deposits", async (
         return Results.BadRequest(new { error = "Exactly one stable Idempotency-Key containing 1–128 printable ASCII characters is required." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), context, tenant,
+        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
         HttpMethod.Post, $"/api/accounts/{accountId:D}/deposits",
         JsonSerializer.Serialize(request, PortalJson.Options), key.Value, cancellationToken);
 })
@@ -425,12 +551,14 @@ bff.MapGet("/finance/trial-balance", async (
     IHttpClientFactory clients,
     CancellationToken cancellationToken) =>
 {
+    if (!PortalReadRoutes.HasNoQuery(context.Request))
+        return Results.BadRequest(new { error = "Tenant selection is derived from the signed-in session." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("finance-api"), context, tenant,
+        clients.CreateClient("finance-api"), "finance-api", context, tenant,
         HttpMethod.Get, "/api/finance/trial-balance", null, null, cancellationToken);
 })
-    .RequireAuthorization(policy => policy.RequireRole("auditor"));
+    .RequireAuthorization(policy => policy.RequireRole("ops", "auditor"));
 
 bff.MapGet("/finance/accounts/{accountId:guid}/statements/{statementId:guid}", async (
     Guid accountId,
@@ -439,12 +567,14 @@ bff.MapGet("/finance/accounts/{accountId:guid}/statements/{statementId:guid}", a
     IHttpClientFactory clients,
     CancellationToken cancellationToken) =>
 {
+    if (accountId == Guid.Empty || statementId == Guid.Empty || !PortalReadRoutes.HasNoQuery(context.Request))
+        return Results.BadRequest(new { error = "Tenant selection is derived from the signed-in session." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     return await PortalHttp.ForwardAsync(
-        clients.CreateClient("finance-api"), context, tenant,
+        clients.CreateClient("finance-api"), "finance-api", context, tenant,
         HttpMethod.Get, $"/api/finance/accounts/{accountId:D}/statements/{statementId:D}", null, null, cancellationToken);
 })
-    .RequireAuthorization(policy => policy.RequireRole("auditor"));
+    .RequireAuthorization(policy => policy.RequireRole("ops", "auditor"));
 
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {
@@ -458,6 +588,7 @@ app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery
 
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = clientFiles });
 app.UseStaticFiles(new StaticFileOptions { FileProvider = clientFiles });
+app.MapFallback("/bff/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = clientFiles }).AllowAnonymous();
 app.Run();
 

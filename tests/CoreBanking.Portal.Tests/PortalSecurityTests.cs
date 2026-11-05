@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using CoreBanking.Portal;
 using CoreBanking.ServiceDefaults;
 using Microsoft.AspNetCore.Authentication;
@@ -455,13 +456,14 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
         _factory.Recorder.Clear();
         using var client = CreateHttpsClient();
 
-        using var response = await client.GetAsync("/bff/finance/trial-balance?tenantId=demobank",
+        using var response = await client.GetAsync("/bff/finance/trial-balance",
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var forwarded = Assert.Single(_factory.Recorder.Requests);
         Assert.Equal(HttpMethod.Get, forwarded.Method);
         Assert.Equal("/api/finance/trial-balance", forwarded.Path);
+        Assert.Equal("finance-api", forwarded.TargetClient);
         Assert.Equal("Bearer", forwarded.AuthorizationScheme);
     }
 
@@ -491,32 +493,340 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
     }
 
     [Fact]
-    public void Fixed_forwarder_rejects_unmapped_or_cross_tenant_routes()
+    public async Task Bff_read_routes_map_to_exact_clients_paths_and_canonical_queries()
     {
-        Assert.True(PortalHttp.IsAllowlisted(HttpMethod.Post,
-            "/api/tenants/demobank/parties", "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Post,
-            "/api/tenants/harborcu/parties", "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Get,
-            "/api/tenants/demobank/parties?all=true", "demobank"));
-        Assert.True(PortalHttp.IsAllowlisted(HttpMethod.Get,
-            "/api/tenants/demobank/products/00000000-0000-0000-0000-000000000001", "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Post,
-            "/api/tenants/demobank/products/00000000-0000-0000-0000-000000000001/versions/1/publish/extra",
-            "demobank"));
-        Assert.True(PortalHttp.IsAllowlisted(HttpMethod.Post, "/api/accounts", "harborcu"));
-        Assert.True(PortalHttp.IsAllowlisted(HttpMethod.Post,
-            "/api/accounts/00000000-0000-0000-0000-000000000001/deposits", "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Get,
-            "/api/accounts?all=true", "demobank"));
-        Assert.True(PortalHttp.IsAllowlisted(HttpMethod.Get,
-            "/api/finance/accounts/00000000-0000-0000-0000-000000000001/statements/00000000-0000-0000-0000-000000000002",
-            "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Get,
-            "/api/finance/accounts/00000000-0000-0000-0000-000000000001/statements/00000000-0000-0000-0000-000000000002?tenantId=harborcu",
-            "demobank"));
-        Assert.False(PortalHttp.IsAllowlisted(HttpMethod.Delete,
-            "/api/accounts/00000000-0000-0000-0000-000000000001", "demobank"));
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        const string accountId = "22222222-2222-2222-2222-222222222222";
+        const string statementId = "33333333-3333-3333-3333-333333333333";
+        const string periodId = "44444444-4444-4444-4444-444444444444";
+        const string sourceId = "55555555-5555-5555-5555-555555555555";
+        const string secondSourceId = "66666666-6666-6666-6666-666666666666";
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+        using var client = CreateHttpsClient();
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync("/bff/parties?query=Jamie%20Doe&eligibility=all&page=2&pageSize=10",
+                   TestContext.Current.CancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        }
+        AssertForwarded(HttpMethod.Get,
+            "/api/tenants/demobank/parties?query=Jamie%20Doe&eligibility=all&page=2&pageSize=10", "party-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync($"/bff/parties/{partyId}/summary",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/summary", "party-api");
+
+        _factory.State.SetIdentity(BankTenantRegistry.HarborCreditUnion, ["ops"]);
+        _factory.Recorder.Clear();
+        _factory.Recorder.SetResponse($"/api/tenants/harborcu/parties/{partyId}/summary", HttpStatusCode.OK,
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                partyId,
+                displayName = "SYNTHETIC Jamie Doe",
+                locality = (object?)null,
+                freshness = new { kind = "transactional", checkedAt = "2026-11-04T10:00:00Z" }
+            }));
+        _factory.Recorder.SetResponse($"/api/tenants/harborcu/parties/{partyId}/accounts?page=2&pageSize=10", HttpStatusCode.OK,
+            """{"items":[{"accountId":"22222222-2222-2222-2222-222222222222","accountReference":null,"product":{"name":null,"productType":null,"friendlyCode":null,"metadataRevision":null,"labelStatus":"Pending"}}],"page":2,"pageSize":10,"freshness":{"kind":"transactional","checkedAt":"2026-11-04T10:01:00Z"}}""");
+        using (var response = await client.GetAsync($"/bff/parties/{partyId}/accounts?page=2&pageSize=10",
+                   TestContext.Current.CancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            var root = json.RootElement;
+            Assert.Equal("SYNTHETIC Jamie Doe", root.GetProperty("party").GetProperty("displayName").GetString());
+            Assert.Equal("2026-11-04T10:00:00Z",
+                root.GetProperty("party").GetProperty("freshness").GetProperty("checkedAt").GetString());
+            Assert.Equal("2026-11-04T10:01:00Z",
+                root.GetProperty("freshness").GetProperty("checkedAt").GetString());
+            var pendingProduct = root.GetProperty("items")[0].GetProperty("product");
+            Assert.Equal(JsonValueKind.Null, pendingProduct.GetProperty("name").ValueKind);
+            Assert.Equal("Pending", pendingProduct.GetProperty("labelStatus").GetString());
+        }
+        Assert.Collection(_factory.Recorder.Requests,
+            request =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal($"/api/tenants/harborcu/parties/{partyId}/summary", request.Path);
+                Assert.Equal("party-api", request.TargetClient);
+                Assert.Equal("test-access-token", request.AccessToken);
+            },
+            request =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal($"/api/tenants/harborcu/parties/{partyId}/accounts?page=2&pageSize=10", request.Path);
+                Assert.Equal("accounts-api", request.TargetClient);
+                Assert.Equal("test-access-token", request.AccessToken);
+            });
+
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync("/bff/products/catalog?status=retired&query=save&page=3&pageSize=15",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get,
+            "/api/tenants/demobank/products/catalog?status=retired&query=save&page=3&pageSize=15", "products-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync($"/bff/finance/accounts/{accountId}/statements?page=2&pageSize=5",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get, $"/api/finance/accounts/{accountId}/statements?page=2&pageSize=5", "finance-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync($"/bff/finance/accounts/{accountId}/statements/{statementId}",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get, $"/api/finance/accounts/{accountId}/statements/{statementId}", "finance-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync($"/bff/finance/periods/{periodId}",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get, $"/api/finance/periods/{periodId}", "finance-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync(
+                   $"/bff/finance/periods/{periodId}/readiness?periodStart=2026-10-01&periodEnd=2026-10-31",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get,
+            $"/api/finance/periods/{periodId}/readiness?periodStart=2026-10-01&periodEnd=2026-10-31", "finance-api");
+
+        _factory.Recorder.Clear();
+        using (var response = await client.GetAsync(
+                   $"/bff/accruals/accounts/{accountId}/input-status?businessDate=2026-10-31&sourceEventIds={sourceId}%2C{secondSourceId}",
+                   TestContext.Current.CancellationToken))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        AssertForwarded(HttpMethod.Get,
+            $"/api/tenants/demobank/accruals/accounts/{accountId}/input-status?businessDate=2026-10-31&sourceEventIds={sourceId}%2C{secondSourceId}",
+            "accruals-api");
+    }
+
+    [Fact]
+    public async Task Party_account_composition_surfaces_missing_or_failed_summary_without_querying_accounts()
+    {
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        _factory.State.SetIdentity(BankTenantRegistry.HarborCreditUnion, ["teller"]);
+        using var client = CreateHttpsClient();
+
+        _factory.Recorder.Clear();
+        _factory.Recorder.SetResponse("/api/tenants/harborcu/parties/" + partyId + "/summary",
+            HttpStatusCode.NotFound, """{"error":"Party summary not found"}""");
+        using var missing = await client.GetAsync($"/bff/parties/{partyId}/accounts",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("""{"error":"Party summary not found"}""",
+            await missing.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("no-store", missing.Headers.CacheControl?.ToString());
+        Assert.Equal("party-api", Assert.Single(_factory.Recorder.Requests).TargetClient);
+
+        _factory.Recorder.Clear();
+        _factory.Recorder.SetResponse("/api/tenants/harborcu/parties/" + partyId + "/summary",
+            HttpStatusCode.ServiceUnavailable, """{"title":"Party database unavailable"}""");
+        using var failed = await client.GetAsync($"/bff/parties/{partyId}/accounts",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Contains("Party database unavailable",
+            await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Single(_factory.Recorder.Requests);
+    }
+
+    [Theory]
+    [InlineData("/bff/parties?query=ja&query=jam")]
+    [InlineData("/bff/parties?query=ja&unknown=x")]
+    [InlineData("/bff/parties?query=ja%26pageSize%3D100")]
+    [InlineData("/bff/parties?query=ja%2526pageSize%253D100")]
+    [InlineData("/bff/parties?query=ja&page=0")]
+    [InlineData("/bff/parties?query=ja&pageSize=101")]
+    [InlineData("/bff/parties?query=ja&eligibility=unknown")]
+    [InlineData("/bff/parties?query=ja&tenantId=harborcu")]
+    [InlineData("/bff/parties/11111111-1111-1111-1111-111111111111/accounts?tenantId=harborcu")]
+    [InlineData("/bff/parties/11111111-1111-1111-1111-111111111111/accounts?page=1&page=2")]
+    [InlineData("/bff/parties/11111111-1111-1111-1111-111111111111/summary?tenantId=harborcu")]
+    [InlineData("/bff/products/catalog?query=ja&tenantId=harborcu")]
+    [InlineData("/bff/products/catalog?status=all&status=draft")]
+    [InlineData("/bff/finance/accounts/22222222-2222-2222-2222-222222222222/statements?tenantId=harborcu")]
+    [InlineData("/bff/finance/periods/44444444-4444-4444-4444-444444444444?tenantId=harborcu")]
+    [InlineData("/bff/finance/trial-balance?tenantId=harborcu")]
+    [InlineData("/bff/accruals/accounts/22222222-2222-2222-2222-222222222222/input-status?businessDate=2026-10-31&businessDate=2026-10-30")]
+    [InlineData("/bff/accruals/accounts/22222222-2222-2222-2222-222222222222/input-status?businessDate=0001-01-01")]
+    [InlineData("/bff/finance/periods/44444444-4444-4444-4444-444444444444/readiness?periodStart=2026-10-31&periodEnd=2026-10-01")]
+    [InlineData("/bff/accruals/accounts/22222222-2222-2222-2222-222222222222/input-status?businessDate=2026-10-31&sourceEventIds=55555555-5555-5555-5555-555555555555,55555555-5555-5555-5555-555555555555")]
+    public async Task Bff_read_rejects_duplicate_unknown_encoded_and_invalid_queries(string route)
+    {
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+        _factory.Recorder.Clear();
+        using var client = CreateHttpsClient();
+
+        using var response = await client.GetAsync(route, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(_factory.Recorder.Requests);
+    }
+
+    [Fact]
+    public async Task Bff_read_routes_enforce_their_role_boundaries()
+    {
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        const string accountId = "22222222-2222-2222-2222-222222222222";
+        const string periodId = "44444444-4444-4444-4444-444444444444";
+        var routes = new (string Route, string[] AllowedRoles)[]
+        {
+            ("/bff/parties?query=Jamie", ["teller", "customer-service", "ops", "auditor"]),
+            ($"/bff/parties/{partyId}/summary", ["teller", "customer-service", "ops", "auditor"]),
+            ($"/bff/parties/{partyId}/accounts", ["teller", "customer-service", "ops", "auditor"]),
+            ("/bff/products/catalog", ["teller", "customer-service", "ops", "auditor"]),
+            ($"/bff/finance/accounts/{accountId}/statements", ["ops", "auditor"]),
+            ($"/bff/finance/accounts/{accountId}/statements/{partyId}", ["ops", "auditor"]),
+            ("/bff/finance/trial-balance", ["ops", "auditor"]),
+            ($"/bff/finance/periods/{periodId}", ["ops", "auditor"]),
+            ($"/bff/finance/periods/{periodId}/readiness?periodStart=2026-10-01&periodEnd=2026-10-31", ["ops", "auditor"]),
+            ($"/bff/accruals/accounts/{accountId}/input-status?businessDate=2026-10-31", ["ops"])
+        };
+        var roles = new[] { "teller", "customer-service", "ops", "auditor", "customer", "finance" };
+        using var client = CreateHttpsClient();
+
+        foreach (var (route, allowedRoles) in routes)
+        foreach (var role in roles)
+        {
+            _factory.State.SetIdentity(BankTenantRegistry.DemoBank, [role]);
+            _factory.Recorder.Clear();
+            if (route.StartsWith($"/bff/parties/{partyId}/accounts", StringComparison.Ordinal))
+                _factory.Recorder.SetResponse($"/api/tenants/demobank/parties/{partyId}/summary",
+                    HttpStatusCode.OK,
+                    System.Text.Json.JsonSerializer.Serialize(new { partyId, displayName = "SYNTHETIC Jamie Doe" }));
+            using var response = await client.GetAsync(route, TestContext.Current.CancellationToken);
+            if (allowedRoles.Contains(role, StringComparer.Ordinal))
+            {
+                var expectedStatus = route.StartsWith($"/bff/parties/{partyId}/accounts", StringComparison.Ordinal)
+                    ? HttpStatusCode.OK
+                    : HttpStatusCode.Created;
+                Assert.Equal(expectedStatus, response.StatusCode);
+                Assert.NotEmpty(_factory.Recorder.Requests);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                Assert.Empty(_factory.Recorder.Requests);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Malformed_read_resource_ids_return_not_found_not_spa_and_expired_tokens_do_not_forward()
+    {
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+        _factory.Recorder.Clear();
+        using var client = CreateHttpsClient();
+
+        using var malformed = await client.GetAsync("/bff/parties/not-a-guid/summary",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, malformed.StatusCode);
+        Assert.DoesNotContain("text/html", malformed.Content.Headers.ContentType?.MediaType ?? "");
+        Assert.Empty(_factory.Recorder.Requests);
+        foreach (var route in new[]
+                 {
+                     "/bff/parties/not-a-guid/accounts",
+                     "/bff/finance/accounts/not-a-guid/statements",
+                     "/bff/finance/periods/not-a-guid/readiness?periodStart=2026-10-01&periodEnd=2026-10-31",
+                     "/bff/accruals/accounts/not-a-guid/input-status?businessDate=2026-10-31"
+                 })
+        {
+            using var invalidId = await client.GetAsync(route, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, invalidId.StatusCode);
+            Assert.DoesNotContain("text/html", invalidId.Content.Headers.ContentType?.MediaType ?? "");
+            Assert.Empty(_factory.Recorder.Requests);
+        }
+        using var emptyFinanceId = await client.GetAsync(
+            "/bff/finance/accounts/00000000-0000-0000-0000-000000000000/statements/33333333-3333-3333-3333-333333333333",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, emptyFinanceId.StatusCode);
+        Assert.Empty(_factory.Recorder.Requests);
+
+        _factory.State.TokenExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1);
+        using var expired = await client.GetAsync("/bff/products/catalog",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+        Assert.Equal("no-store", expired.Headers.CacheControl?.ToString());
+        Assert.Empty(_factory.Recorder.Requests);
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+    }
+
+    [Fact]
+    public void Forward_allowlist_binds_every_route_to_a_client_and_rejects_open_proxy_shapes()
+    {
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        const string accountId = "22222222-2222-2222-2222-222222222222";
+        const string statementId = "33333333-3333-3333-3333-333333333333";
+        const string periodId = "44444444-4444-4444-4444-444444444444";
+        const string guid = "00000000-0000-0000-0000-000000000001";
+        var allowed = new (string Client, HttpMethod Method, string Path)[]
+        {
+            ("party-api", HttpMethod.Post, "/api/tenants/demobank/parties"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&eligibility=all&page=1&pageSize=20"),
+            ("party-api", HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/summary"),
+            ("party-api", HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/onboarding"),
+            ("accounts-api", HttpMethod.Post, "/api/accounts"),
+            ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}"),
+            ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}/balance"),
+            ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}/transactions"),
+            ("accounts-api", HttpMethod.Post, $"/api/accounts/{accountId}/deposits"),
+            ("accounts-api", HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/accounts?page=1&pageSize=20"),
+            ("products-api", HttpMethod.Post, "/api/tenants/demobank/products"),
+            ("products-api", HttpMethod.Get, $"/api/tenants/demobank/products/{guid}"),
+            ("products-api", HttpMethod.Get, "/api/tenants/demobank/products?asOf=2026-11-04"),
+            ("products-api", HttpMethod.Get, "/api/tenants/demobank/products/catalog?status=all&page=1&pageSize=20"),
+            ("products-api", HttpMethod.Post, $"/api/tenants/demobank/products/{guid}/versions"),
+            ("products-api", HttpMethod.Post, $"/api/tenants/demobank/products/{guid}/versions/1/publish"),
+            ("finance-api", HttpMethod.Get, "/api/finance/trial-balance"),
+            ("finance-api", HttpMethod.Get, $"/api/finance/accounts/{accountId}/statements?page=1&pageSize=20"),
+            ("finance-api", HttpMethod.Get, $"/api/finance/accounts/{accountId}/statements/{statementId}"),
+            ("finance-api", HttpMethod.Get, $"/api/finance/periods/{periodId}"),
+            ("finance-api", HttpMethod.Get, $"/api/finance/periods/{periodId}/readiness?periodStart=2026-10-01&periodEnd=2026-10-31"),
+            ("accruals-api", HttpMethod.Get,
+                $"/api/tenants/demobank/accruals/accounts/{accountId}/input-status?businessDate=2026-10-31&sourceEventIds=")
+        };
+        foreach (var (targetClient, method, path) in allowed)
+            Assert.True(PortalHttp.IsAllowlisted(targetClient, method, path, "demobank"),
+                $"{method} {targetClient} {path}");
+
+        var denied = new (string Client, HttpMethod Method, string Path)[]
+        {
+            ("finance-api", HttpMethod.Post, "/api/finance/trial-balance"),
+            ("products-api", HttpMethod.Get, "/api/tenants/harborcu/products/catalog?status=all&page=1&pageSize=20"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&query=Alex"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&extra=x"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie%26pageSize%3D100"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&page%53ize=2"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&tenantId=harborcu"),
+            ("finance-api", HttpMethod.Get, $"/api/finance/accounts/{accountId}/statements/{statementId}?tenantId=harborcu"),
+            ("accruals-api", HttpMethod.Get, "https://evil.example/api/tenants/demobank/accruals"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties/%2e%2e/summary"),
+            ("party-api", HttpMethod.Get, "//evil.example/api/tenants/demobank/parties")
+        };
+        foreach (var (targetClient, method, path) in denied)
+            Assert.False(PortalHttp.IsAllowlisted(targetClient, method, path, "demobank"),
+                $"{method} {targetClient} {path}");
+        Assert.False(PortalHttp.IsAllowlisted("party-api", HttpMethod.Get,
+            $"/api/tenants/harborcu/parties/{partyId}/summary", "demobank"));
+        Assert.False(PortalHttp.IsAllowlisted("party-api", HttpMethod.Get,
+            $"/api/tenants/demobank/parties/{partyId}/summary", "unknown"));
+    }
+
+    private void AssertForwarded(HttpMethod method, string path, string targetClient)
+    {
+        var forwarded = Assert.Single(_factory.Recorder.Requests);
+        Assert.Equal(method, forwarded.Method);
+        Assert.Equal(path, forwarded.Path);
+        Assert.Equal(targetClient, forwarded.TargetClient);
+        Assert.Equal("Bearer", forwarded.AuthorizationScheme);
+        Assert.Equal("test-access-token", forwarded.AccessToken);
     }
 
     private sealed record SessionResponse(string CsrfToken);
@@ -565,7 +875,6 @@ public sealed class PortalWebApplicationFactory : WebApplicationFactory<Program>
         {
             services.AddSingleton(State);
             services.AddSingleton(Recorder);
-            services.AddSingleton<RecordingHandler>();
             foreach (var bank in BankTenantRegistry.DevelopmentBanks)
                 services.PostConfigure<OpenIdConnectOptions>(bank.Realm, options =>
                     options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(new OpenIdConnectConfiguration
@@ -587,13 +896,20 @@ public sealed class PortalWebApplicationFactory : WebApplicationFactory<Program>
                 options.DefaultScheme = "PortalTest";
             });
             services.AddHttpClient("party-api")
-                .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<RecordingHandler>());
+                .ConfigurePrimaryHttpMessageHandler(provider =>
+                    new RecordingHandler(provider.GetRequiredService<ForwardedRequestRecorder>(), "party-api"));
             services.AddHttpClient("products-api")
-                .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<RecordingHandler>());
+                .ConfigurePrimaryHttpMessageHandler(provider =>
+                    new RecordingHandler(provider.GetRequiredService<ForwardedRequestRecorder>(), "products-api"));
             services.AddHttpClient("accounts-api")
-                .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<RecordingHandler>());
+                .ConfigurePrimaryHttpMessageHandler(provider =>
+                    new RecordingHandler(provider.GetRequiredService<ForwardedRequestRecorder>(), "accounts-api"));
             services.AddHttpClient("finance-api")
-                .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<RecordingHandler>());
+                .ConfigurePrimaryHttpMessageHandler(provider =>
+                    new RecordingHandler(provider.GetRequiredService<ForwardedRequestRecorder>(), "finance-api"));
+            services.AddHttpClient("accruals-api")
+                .ConfigurePrimaryHttpMessageHandler(provider =>
+                    new RecordingHandler(provider.GetRequiredService<ForwardedRequestRecorder>(), "accruals-api"));
         });
     }
 }
@@ -632,33 +948,49 @@ public sealed class PortalTestAuthHandler(
 public sealed class ForwardedRequestRecorder
 {
     private readonly List<ForwardedRequest> _requests = [];
+    private readonly Dictionary<string, (HttpStatusCode StatusCode, string Body)> _responses = new(StringComparer.Ordinal);
     public IReadOnlyList<ForwardedRequest> Requests => _requests;
     public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.Created;
     public string ResponseBody { get; set; } =
         """{"partyId":"11111111-1111-1111-1111-111111111111","onboardingCaseId":"22222222-2222-2222-2222-222222222222"}""";
     public void Add(ForwardedRequest request) => _requests.Add(request);
+    public void SetResponse(string pathAndQuery, HttpStatusCode statusCode, string body) =>
+        _responses[pathAndQuery] = (statusCode, body);
+    public (HttpStatusCode StatusCode, string Body) ResponseFor(string pathAndQuery) =>
+        _responses.TryGetValue(pathAndQuery, out var response) ? response : (StatusCode, ResponseBody);
     public void Clear()
     {
         _requests.Clear();
+        _responses.Clear();
         StatusCode = HttpStatusCode.Created;
         ResponseBody = """{"partyId":"11111111-1111-1111-1111-111111111111","onboardingCaseId":"22222222-2222-2222-2222-222222222222"}""";
     }
 }
 
-public sealed record ForwardedRequest(HttpMethod Method, string Path, string? AuthorizationScheme, string? IdempotencyKey);
+public sealed record ForwardedRequest(
+    HttpMethod Method,
+    string Path,
+    string? TargetClient,
+    string? AuthorizationScheme,
+    string? AccessToken,
+    string? IdempotencyKey);
 
-public sealed class RecordingHandler(ForwardedRequestRecorder recorder) : HttpMessageHandler
+public sealed class RecordingHandler(ForwardedRequestRecorder recorder, string targetClient) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        var path = request.RequestUri!.PathAndQuery;
         recorder.Add(new ForwardedRequest(
             request.Method,
-            request.RequestUri!.PathAndQuery,
+            path,
+            targetClient,
             request.Headers.Authorization?.Scheme,
+            request.Headers.Authorization?.Parameter,
             request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
-        return Task.FromResult(new HttpResponseMessage(recorder.StatusCode)
+        var (statusCode, body) = recorder.ResponseFor(path);
+        return Task.FromResult(new HttpResponseMessage(statusCode)
         {
-            Content = new StringContent(recorder.ResponseBody, Encoding.UTF8, "application/json")
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
         });
     }
 }

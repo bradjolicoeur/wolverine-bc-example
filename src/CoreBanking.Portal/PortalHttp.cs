@@ -62,6 +62,7 @@ public static class PortalHttp
 
     public static async Task<IResult> ForwardAsync(
         HttpClient client,
+        string targetClient,
         HttpContext context,
         string tenantId,
         HttpMethod method,
@@ -70,16 +71,11 @@ public static class PortalHttp
         string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!IsAllowlisted(method, allowlistedPath, tenantId))
+        if (!PortalReadRoutes.IsAllowlisted(targetClient, method, allowlistedPath, tenantId))
             return Results.NotFound();
 
-        var accessToken = await context.GetTokenAsync("access_token");
-        var expiresAt = await context.GetTokenAsync("expires_at");
-        if (string.IsNullOrWhiteSpace(accessToken) || !IsAccessTokenCurrent(expiresAt))
-            return Results.Problem(
-                title: "Signed-in session has expired",
-                detail: "Sign in again; no downstream request was sent.",
-                statusCode: StatusCodes.Status401Unauthorized);
+        var accessToken = await ReadCurrentAccessTokenAsync(context);
+        if (accessToken is null) return ExpiredSessionResult();
 
         using var request = new HttpRequestMessage(method, allowlistedPath);
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
@@ -118,62 +114,28 @@ public static class PortalHttp
 
     public static async Task<bool> HasValidAccessTokenAsync(HttpContext context)
     {
+        return await ReadCurrentAccessTokenAsync(context) is not null;
+    }
+
+    internal static async Task<string?> ReadCurrentAccessTokenAsync(HttpContext context)
+    {
         var accessToken = await context.GetTokenAsync("access_token");
         var expiresAt = await context.GetTokenAsync("expires_at");
-        return !string.IsNullOrWhiteSpace(accessToken) && IsAccessTokenCurrent(expiresAt);
+        return !string.IsNullOrWhiteSpace(accessToken) && IsAccessTokenCurrent(expiresAt)
+            ? accessToken
+            : null;
     }
+
+    internal static IResult ExpiredSessionResult() =>
+        Results.Problem(
+            title: "Signed-in session has expired",
+            detail: "Sign in again; no downstream request was sent.",
+            statusCode: StatusCodes.Status401Unauthorized);
 
     private static bool IsAccessTokenCurrent(string? expiresAt) =>
         DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var expiry) &&
         expiry > DateTimeOffset.UtcNow.AddSeconds(15);
 
-    public static bool IsAllowlisted(HttpMethod method, string path, string tenantId)
-    {
-        if (tenantId is not (BankTenantRegistry.DemoBank or BankTenantRegistry.HarborCreditUnion))
-            return false;
-        if (method == HttpMethod.Post && path == $"/api/tenants/{tenantId}/parties") return true;
-        if (method == HttpMethod.Get && Guid.TryParseExact(ExtractId(path, $"/api/tenants/{tenantId}/parties/", "/onboarding"), "D", out _))
-            return true;
-        if (method == HttpMethod.Post && path == $"/api/tenants/{tenantId}/products") return true;
-        if (method == HttpMethod.Get &&
-            Guid.TryParseExact(ExtractId(path, $"/api/tenants/{tenantId}/products/", ""), "D", out _))
-            return true;
-        if (method == HttpMethod.Get && path.StartsWith($"/api/tenants/{tenantId}/products?asOf=", StringComparison.Ordinal) &&
-            DateOnly.TryParseExact(path[($"/api/tenants/{tenantId}/products?asOf=").Length..], "yyyy-MM-dd",
-                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
-            return true;
-
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (method == HttpMethod.Post && path == "/api/accounts") return true;
-        if (segments.Length == 3 && segments[0] == "api" && segments[1] == "accounts" &&
-            Guid.TryParseExact(segments[2], "D", out _))
-            return method == HttpMethod.Get;
-        if (segments.Length == 4 && segments[0] == "api" && segments[1] == "accounts" &&
-            Guid.TryParseExact(segments[2], "D", out _) &&
-            segments[3] is "balance" or "transactions")
-            return method == HttpMethod.Get;
-        if (segments.Length == 4 && segments[0] == "api" && segments[1] == "accounts" &&
-            Guid.TryParseExact(segments[2], "D", out _) && segments[3] == "deposits")
-            return method == HttpMethod.Post;
-        if (method == HttpMethod.Get && path == "/api/finance/trial-balance") return true;
-        if (segments.Length == 6 && segments[0] == "api" && segments[1] == "finance" &&
-            segments[2] == "accounts" && Guid.TryParseExact(segments[3], "D", out _) &&
-            segments[4] == "statements" && Guid.TryParseExact(segments[5], "D", out _))
-            return method == HttpMethod.Get;
-        if (segments.Length == 6 &&
-            segments[0] == "api" && segments[1] == "tenants" && segments[2] == tenantId &&
-            segments[3] == "products" && Guid.TryParseExact(segments[4], "D", out _) &&
-            segments[5] == "versions")
-            return method == HttpMethod.Post;
-
-        return method == HttpMethod.Post && segments.Length == 8 &&
-            segments[0] == "api" && segments[1] == "tenants" && segments[2] == tenantId &&
-            segments[3] == "products" && Guid.TryParseExact(segments[4], "D", out _) &&
-            segments[5] == "versions" && int.TryParse(segments[6], out _) && segments[7] == "publish";
-    }
-
-    private static string? ExtractId(string path, string prefix, string suffix) =>
-        path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal)
-            ? path[prefix.Length..^suffix.Length]
-            : null;
+    public static bool IsAllowlisted(string targetClient, HttpMethod method, string path, string tenantId) =>
+        PortalReadRoutes.IsAllowlisted(targetClient, method, path, tenantId);
 }
