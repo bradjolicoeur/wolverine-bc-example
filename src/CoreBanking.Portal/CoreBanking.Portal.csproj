@@ -3,6 +3,7 @@
     <RootNamespace>CoreBanking.Portal</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../CoreBanking.Finance.Contracts/CoreBanking.Finance.Contracts.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
   </ItemGroup>

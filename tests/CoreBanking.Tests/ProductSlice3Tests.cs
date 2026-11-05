@@ -189,8 +189,9 @@ public sealed class ProductSlice3Authentication(IOptionsMonitor<AuthenticationSc
         var role = Request.Headers["test-role"].FirstOrDefault();
         if (role is null) return Task.FromResult(AuthenticateResult.NoResult());
         var tenant = Request.Headers["test-tenant"].FirstOrDefault() ?? "demobank";
-        var claims = new[] { new Claim(ClaimTypes.Name, "synthetic-ops"), new Claim(ClaimTypes.Role, role),
-            new Claim("sub", "synthetic-ops"), new Claim("iss", $"http://localhost:18080/realms/{tenant}"),
+        var actor = Request.Headers["test-actor"].FirstOrDefault() ?? "synthetic-ops";
+        var claims = new[] { new Claim(ClaimTypes.Name, actor), new Claim(ClaimTypes.Role, role),
+            new Claim("sub", actor), new Claim("iss", $"http://localhost:18080/realms/{tenant}"),
             new Claim("tenant_id", tenant), new Claim(BankTenantRegistry.CanonicalTenantClaim, tenant) };
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
             new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name)), Scheme.Name)));

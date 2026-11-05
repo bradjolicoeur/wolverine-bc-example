@@ -409,7 +409,7 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
         using var client = CreateHttpsClient();
         var session = await client.GetFromJsonAsync<SessionResponse>("/bff/session", TestContext.Current.CancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Post,
-            "/bff/accounts/11111111-1111-1111-1111-111111111111/deposits?tenantId=harborcu")
+            "/bff/accounts/11111111-1111-1111-1111-111111111111/deposits")
         {
             Content = new StringContent(
                 """{"amount":25.25,"currency":"USD","businessDate":"2026-11-03"}""",
@@ -852,6 +852,7 @@ public sealed class PortalTestState
     public string Issuer { get; set; } = BankTenantRegistry.DevelopmentBanks[0].Issuer;
     public string[] Roles { get; private set; } = ["teller"];
     public DateTimeOffset TokenExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
+    public string SessionId { get; private set; } = Guid.NewGuid().ToString("D");
 
     public void SetIdentity(string tenantId, string[] roles)
     {
@@ -860,6 +861,7 @@ public sealed class PortalTestState
         Roles = roles;
         Authenticated = true;
         TokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
+        SessionId = Guid.NewGuid().ToString("D");
     }
 }
 
@@ -876,12 +878,15 @@ public sealed class PortalWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton(State);
             services.AddSingleton(Recorder);
             foreach (var bank in BankTenantRegistry.DevelopmentBanks)
+            {
+                services.Configure<OpenIdConnectOptions>(bank.Realm, options => options.RequireHttpsMetadata = false);
                 services.PostConfigure<OpenIdConnectOptions>(bank.Realm, options =>
                     options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(new OpenIdConnectConfiguration
                     {
                         Issuer = bank.Issuer,
                         EndSessionEndpoint = $"{bank.Issuer}/protocol/openid-connect/logout"
                     }));
+            }
             services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = "PortalTest";
@@ -931,6 +936,7 @@ public sealed class PortalTestAuthHandler(
             new("core_banking_issuer", state.Issuer),
             new(BankTenantRegistry.CanonicalTenantClaim, state.TenantId),
             new("sub", "test-subject"),
+            new(PortalCsrfSessionBinding.SessionClaim, state.SessionId),
             new("preferred_username", "portal-test-user")
         };
         claims.AddRange(state.Roles.Select(role => new Claim("roles", role)));
@@ -953,6 +959,7 @@ public sealed class ForwardedRequestRecorder
     public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.Created;
     public string ResponseBody { get; set; } =
         """{"partyId":"11111111-1111-1111-1111-111111111111","onboardingCaseId":"22222222-2222-2222-2222-222222222222"}""";
+    public string ContentType { get; set; } = "application/json";
     public void Add(ForwardedRequest request) => _requests.Add(request);
     public void SetResponse(string pathAndQuery, HttpStatusCode statusCode, string body) =>
         _responses[pathAndQuery] = (statusCode, body);
@@ -963,6 +970,7 @@ public sealed class ForwardedRequestRecorder
         _requests.Clear();
         _responses.Clear();
         StatusCode = HttpStatusCode.Created;
+        ContentType = "application/json";
         ResponseBody = """{"partyId":"11111111-1111-1111-1111-111111111111","onboardingCaseId":"22222222-2222-2222-2222-222222222222"}""";
     }
 }
@@ -973,11 +981,12 @@ public sealed record ForwardedRequest(
     string? TargetClient,
     string? AuthorizationScheme,
     string? AccessToken,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    string? Body = null);
 
 public sealed class RecordingHandler(ForwardedRequestRecorder recorder, string targetClient) : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.PathAndQuery;
         recorder.Add(new ForwardedRequest(
@@ -986,11 +995,12 @@ public sealed class RecordingHandler(ForwardedRequestRecorder recorder, string t
             targetClient,
             request.Headers.Authorization?.Scheme,
             request.Headers.Authorization?.Parameter,
-            request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
+            request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null,
+            request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken)));
         var (statusCode, body) = recorder.ResponseFor(path);
-        return Task.FromResult(new HttpResponseMessage(statusCode)
+        return new HttpResponseMessage(statusCode)
         {
-            Content = new StringContent(body, Encoding.UTF8, "application/json")
-        });
+            Content = new StringContent(body, Encoding.UTF8, recorder.ContentType)
+        };
     }
 }

@@ -251,6 +251,7 @@ public sealed class FinanceAccrualsProductionHttpTests(
         await host.Scenario(scenario =>
         {
             if (token is not null) scenario.WithRequestHeader("Authorization", $"Bearer {token}");
+            scenario.WithRequestHeader("Idempotency-Key", ProcessTestKey.For(body));
             scenario.Post.Json(body).ToUrl(path);
             scenario.StatusCodeShouldBe(status);
         });

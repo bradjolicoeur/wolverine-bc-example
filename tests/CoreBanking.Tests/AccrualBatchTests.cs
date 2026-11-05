@@ -258,6 +258,7 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opsToken);
+        request.Headers.Add("Idempotency-Key", $"{tenant}:{businessDate:yyyy-MM-dd}:Daily:calc-v1");
         using var response = await accruals.SendAsync(request, Cancellation);
         var responseBody = await response.Content.ReadAsStringAsync(Cancellation);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted,

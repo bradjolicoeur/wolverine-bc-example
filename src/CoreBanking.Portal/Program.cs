@@ -13,6 +13,7 @@ using Microsoft.IdentityModel.Tokens;
 var builder = WebApplication.CreateBuilder(args);
 var configuredTenants = builder.Configuration.GetSection("BankTenants").Get<BankTenant[]>();
 var tenants = new BankTenantRegistry(configuredTenants ?? BankTenantRegistry.DevelopmentBanks);
+builder.Services.AddSingleton(tenants);
 var useDevelopmentHttpCookies = builder.Environment.IsDevelopment() &&
                                 builder.Configuration.GetValue<bool>("Portal:UseDevelopmentHttp");
 
@@ -167,6 +168,7 @@ builder.Services.AddAntiforgery(options =>
         : CookieSecurePolicy.Always;
     options.Cookie.SameSite = SameSiteMode.Strict;
 });
+builder.Services.AddSingleton<IAntiforgeryAdditionalDataProvider, PortalCsrfSessionBinding>();
 
 var app = builder.Build();
 app.Use(async (context, next) =>
@@ -195,6 +197,7 @@ app.MapGet("/auth/login/{realm}", (string realm) =>
 }).AllowAnonymous();
 
 var bff = app.MapGroup("/bff").RequireAuthorization(PortalAuthentication.StaffPolicy);
+bff.MapProcessRoutes(tenants, app.Environment);
 bff.MapGet("/csrf", (HttpContext context, IAntiforgery antiforgery) =>
 {
     var tokens = antiforgery.GetAndStoreTokens(context);
@@ -216,7 +219,8 @@ bff.MapGet("/session", async (HttpContext context, IAntiforgery antiforgery) =>
         tenantId,
         role = roles.FirstOrDefault(PortalAuthentication.StaffRoles.Contains) ?? "customer",
         roles,
-        csrfToken = tokens.RequestToken
+        csrfToken = tokens.RequestToken,
+        capabilities = new { monthEnd = app.Environment.IsDevelopment() }
     });
 });
 
@@ -524,27 +528,6 @@ bff.MapGet("/accounts/{accountId:guid}/transactions", async (
         HttpMethod.Get, $"/api/accounts/{accountId:D}/transactions", null, null, cancellationToken);
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
-
-bff.MapPost("/accounts/{accountId:guid}/deposits", async (
-    Guid accountId,
-    PostDepositRequest request,
-    HttpContext context,
-    IAntiforgery antiforgery,
-    IHttpClientFactory clients,
-    CancellationToken cancellationToken) =>
-{
-    var csrfError = await PortalHttp.ValidateCsrf(context, antiforgery);
-    if (csrfError is not null) return csrfError;
-    var key = PortalHttp.ReadIdempotencyKey(context.Request);
-    if (key.Invalid || key.Value is null)
-        return Results.BadRequest(new { error = "Exactly one stable Idempotency-Key containing 1–128 printable ASCII characters is required." });
-    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
-    return await PortalHttp.ForwardAsync(
-        clients.CreateClient("accounts-api"), "accounts-api", context, tenant,
-        HttpMethod.Post, $"/api/accounts/{accountId:D}/deposits",
-        JsonSerializer.Serialize(request, PortalJson.Options), key.Value, cancellationToken);
-})
-    .RequireAuthorization(policy => policy.RequireRole("teller"));
 
 bff.MapGet("/finance/trial-balance", async (
     HttpContext context,

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Marten" />
+    <PackageReference Include="WolverineFx.Marten" />
+    <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

@@ -10,8 +10,13 @@ namespace CoreBanking.Finance.Service;
 
 public sealed record FinanceServiceIdentity(string ClientId, string SubjectId, string Issuer, string TenantId);
 
+public interface IFinanceJobsIdentityProvider
+{
+    Task<FinanceServiceIdentity> AcquireAsync(BankTenant bank, CancellationToken cancellationToken);
+}
+
 public sealed class FinanceJobsIdentityProvider(
-    IHttpClientFactory httpClientFactory, IConfiguration configuration, IOptionsMonitor<JwtBearerOptions> jwtOptions)
+    IHttpClientFactory httpClientFactory, IConfiguration configuration, IOptionsMonitor<JwtBearerOptions> jwtOptions) : IFinanceJobsIdentityProvider
 {
     public async Task<FinanceServiceIdentity> AcquireAsync(BankTenant bank, CancellationToken cancellationToken)
     {

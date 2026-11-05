@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Alba" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Aspire.Hosting.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
@@ -20,6 +21,7 @@
     <ProjectReference Include="../../src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" Aliases="global,PartyApi" />
     <ProjectReference Include="../../src/CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../src/CoreBanking.Portal/CoreBanking.Portal.csproj" Aliases="global,PortalService" />
     <ProjectReference Include="../../src/CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" Aliases="global,AccrualsService" />
     <ProjectReference Include="../../src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" Aliases="global,FinanceService" />
     <ProjectReference Include="../../src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" Aliases="global,ProductsService" />

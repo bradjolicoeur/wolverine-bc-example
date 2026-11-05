@@ -27,6 +27,7 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
     private readonly string _container = $"finance-slice5-{Guid.NewGuid():N}";
     private int _port;
     private bool _containerStarted;
+    public Action<IServiceCollection>? ConfigureFinanceServices { get; set; }
     public string Connection(string database) => $"Host=localhost;Port={_port};Database={database};Username=postgres";
 
     public async ValueTask InitializeAsync()
@@ -76,7 +77,8 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
         }
     }
 
-    private async Task<IAlbaHost> StartHostAsync<T>(string context) where T : class
+    public async Task<IAlbaHost> StartHostAsync<T>(string context, string environment = "Development",
+        string? schema = null, Action<IServiceCollection>? configure = null) where T : class
     {
         var config = new Dictionary<string, string?>
         {
@@ -87,6 +89,7 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
             ["ServiceProvenance:BrokerUserId"] = $"{context}-service",
             ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ""
         };
+        if (environment != "Development") config["DemoFaults:Enabled"] = "true";
         for (var index = 0; index < BankTenantRegistry.DevelopmentBanks.Count; index++)
         {
             var bank = BankTenantRegistry.DevelopmentBanks[index];
@@ -99,7 +102,7 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
         }
         var host = await AlbaHost.For<T>(builder =>
         {
-            builder.UseEnvironment(Environments.Development);
+            builder.UseEnvironment(environment);
             builder.ConfigureLogging(logging => logging.ClearProviders());
             builder.ConfigureServices(services =>
             {
@@ -107,11 +110,11 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
                     (d.ImplementationType?.Name == "BankRealmReadiness" ||
                      d.ImplementationType?.Name.Contains("Daemon", StringComparison.Ordinal) == true)).ToArray())
                     services.Remove(descriptor);
-                services.ConfigureMarten(options => options.DatabaseSchemaName = Schema);
+                services.ConfigureMarten(options => options.DatabaseSchemaName = schema ?? Schema);
                 services.ConfigureWolverine(options =>
                 {
                     options.ApplicationAssembly = typeof(T).Assembly;
-                    options.Durability.MessageStorageSchemaName = Schema;
+                    options.Durability.MessageStorageSchemaName = schema ?? Schema;
                 });
                 services.DisableAllExternalWolverineTransports();
                 services.RunWolverineInSoloMode();
@@ -123,6 +126,7 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
                     options.DefaultChallengeScheme = "slice5";
                     options.DefaultForbidScheme = "slice5";
                 }).AddScheme<AuthenticationSchemeOptions, ProductSlice3Authentication>("slice5", _ => { });
+                (configure ?? (context == "finance" ? ConfigureFinanceServices : null))?.Invoke(services);
             });
         }, ConfigurationOverride.Create(config));
         foreach (var service in host.Services.GetServices<IHostedService>())
@@ -132,6 +136,18 @@ public sealed class FinanceSlice5Fixture : IAsyncLifetime
                 await service.StopAsync(CancellationToken.None);
         }
         return host;
+    }
+
+    public async Task RestartFinanceAsync()
+    {
+        await Host.DisposeAsync();
+        Host = await StartHostAsync<FinanceProgram>("finance");
+    }
+
+    public async Task RestartAccrualsAsync()
+    {
+        await Accruals.DisposeAsync();
+        Accruals = await StartHostAsync<AccrualsProgram>("accruals");
     }
 
     public async ValueTask DisposeAsync()

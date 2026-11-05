@@ -124,7 +124,8 @@ public static class PortalReadRoutes
         return true;
     }
 
-    public static bool IsAllowlisted(string targetClient, HttpMethod method, string target, string tenantId)
+    public static bool IsAllowlisted(string targetClient, HttpMethod method, string target, string tenantId,
+        bool isDevelopment = false)
     {
         if (tenantId is not (CoreBanking.ServiceDefaults.BankTenantRegistry.DemoBank or
             CoreBanking.ServiceDefaults.BankTenantRegistry.HarborCreditUnion) ||
@@ -159,7 +160,8 @@ public static class PortalReadRoutes
                 segments[3] is "balance" or "transactions" && rawQuery.Length == 0)
                 return method == HttpMethod.Get;
             if (segments.Length == 4 && segments[0] == "api" && segments[1] == "accounts" &&
-                Guid.TryParseExact(segments[2], "D", out _) && segments[3] == "deposits" &&
+                Guid.TryParseExact(segments[2], "D", out var writeId) && writeId != Guid.Empty &&
+                segments[3] is "deposits" or "withdrawals" &&
                 rawQuery.Length == 0)
                 return method == HttpMethod.Post;
             if (method == HttpMethod.Get &&
@@ -199,6 +201,9 @@ public static class PortalReadRoutes
 
         if (targetClient == "finance-api")
         {
+            if (rawQuery.Length == 0 &&
+                ((method == HttpMethod.Post && path is "/api/ops/eod" or "/api/finance/periods/close" or "/api/finance/statements") ||
+                 (method == HttpMethod.Get && GuidRoute(path, "/api/ops/eod/", "")))) return true;
             if (method == HttpMethod.Get && path == "/api/finance/trial-balance" && rawQuery.Length == 0)
                 return true;
             if (method == HttpMethod.Get &&
@@ -219,6 +224,10 @@ public static class PortalReadRoutes
             return method == HttpMethod.Get &&
                 GuidRoute(path, "/api/finance/periods/", "") && rawQuery.Length == 0;
         }
+
+        if (targetClient == "accruals-api" && method == HttpMethod.Post && rawQuery.Length == 0)
+            return path == $"/api/tenants/{tenantId}/accruals/daily" ||
+                (isDevelopment && path == $"/api/dev/tenants/{tenantId}/accruals/month-end");
 
         return targetClient == "accruals-api" && method == HttpMethod.Get &&
             GuidRoute(path, $"/api/tenants/{tenantId}/accruals/accounts/", "/input-status") &&

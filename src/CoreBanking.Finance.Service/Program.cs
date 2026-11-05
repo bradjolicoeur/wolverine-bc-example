@@ -33,6 +33,7 @@ builder.AddBankAuthentication(tenants);
 builder.Services.AddWolverineHttp();
 builder.Services.AddHttpClient("finance-jobs-token");
 builder.Services.AddSingleton<FinanceJobsIdentityProvider>();
+builder.Services.TryAddSingleton<IFinanceJobsIdentityProvider>(services => services.GetRequiredService<FinanceJobsIdentityProvider>());
 var brokerUserId = builder.Configuration["ServiceProvenance:BrokerUserId"];
 if (brokerUserId != "finance-service")
     throw new InvalidOperationException("Finance must use its provisioned RabbitMQ service identity.");
@@ -126,6 +127,8 @@ builder.Host.UseWolverine(options =>
 var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use((context, next) => CoreBanking.Processes.ProcessHttp.ValidateServiceRequestAsync(
+    context, next, app.Environment.IsDevelopment(), finance: true));
 app.MapDefaultEndpoints();
 if (demoFaultSwitch.Enabled)
 {

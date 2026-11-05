@@ -24,6 +24,7 @@ public static class MartenConfiguration
 
     public static void Configure(StoreOptions options, TenantDatabaseRegistry databases)
     {
+        options.Schema.For<CoreBanking.Processes.ProcessAdmissionReceipt>();
         options.MultiTenantedDatabases(mapping =>
         {
             foreach (var database in databases.All)

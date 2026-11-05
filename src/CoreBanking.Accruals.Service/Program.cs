@@ -106,6 +106,8 @@ builder.AddBankAuthentication(tenants);
 var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use((context, next) => CoreBanking.Processes.ProcessHttp.ValidateServiceRequestAsync(
+    context, next, app.Environment.IsDevelopment(), finance: false));
 app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment())
     app.MapDevelopmentMonthEndCapitalizationEndpoint();

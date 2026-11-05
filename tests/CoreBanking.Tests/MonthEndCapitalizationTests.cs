@@ -422,6 +422,7 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Add("Idempotency-Key", $"{Tenant}:{businessDate:yyyy-MM-dd}:Daily:calc-v1");
         using var response = await accruals.SendAsync(request, Cancellation);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     }
@@ -435,6 +436,7 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             Content = JsonContent.Create(new { businessDate })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Add("Idempotency-Key", $"{tenant}:{businessDate:yyyy-MM-dd}:MonthEnd:calc-v1");
         return await accruals.SendAsync(request, Cancellation);
     }
 

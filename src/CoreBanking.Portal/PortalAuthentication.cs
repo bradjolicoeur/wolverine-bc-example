@@ -42,6 +42,9 @@ public static class PortalIdentity
             identity.RemoveClaim(claim);
         foreach (var claim in identity.FindAll(ValidatedIssuerClaim).ToArray())
             identity.RemoveClaim(claim);
+        foreach (var claim in identity.FindAll(PortalCsrfSessionBinding.SessionClaim).ToArray())
+            identity.RemoveClaim(claim);
+        identity.AddClaim(new Claim(PortalCsrfSessionBinding.SessionClaim, Guid.NewGuid().ToString("D")));
         identity.AddClaim(new Claim(ValidatedIssuerClaim, issuer));
         identity.AddClaim(new Claim(BankTenantRegistry.CanonicalTenantClaim, bank.TenantId));
         return true;

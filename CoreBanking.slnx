@@ -11,6 +11,7 @@
     <Project Path="src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" />
     <Project Path="src/CoreBanking.Portal/CoreBanking.Portal.csproj" />
     <Project Path="src/CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
+    <Project Path="src/CoreBanking.Processes/CoreBanking.Processes.csproj" />
     <Project Path="src/CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
     <Project Path="src/CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
     <Project Path="src/CoreBanking.Accruals.Contracts/CoreBanking.Accruals.Contracts.csproj" />

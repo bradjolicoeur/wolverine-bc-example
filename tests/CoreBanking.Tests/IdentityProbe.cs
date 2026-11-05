@@ -40,6 +40,8 @@ internal sealed class IdentityProbe(AspireFixture fixture)
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body);
+        if (method == HttpMethod.Post && path is "/api/ops/eod" or "/api/finance/periods/close" or "/api/finance/statements")
+            request.Headers.Add("Idempotency-Key", ProcessTestKey.For(body));
         return await fixture.Finance.SendAsync(request, Cancellation);
     }
 

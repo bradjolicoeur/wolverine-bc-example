@@ -71,8 +71,11 @@ public static class PortalHttp
         string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!PortalReadRoutes.IsAllowlisted(targetClient, method, allowlistedPath, tenantId))
+        var environment = context.RequestServices.GetRequiredService<IHostEnvironment>();
+        if (!PortalReadRoutes.IsAllowlisted(targetClient, method, allowlistedPath, tenantId, environment.IsDevelopment()))
             return Results.NotFound();
+        var tenants = context.RequestServices.GetRequiredService<BankTenantRegistry>();
+        if (PortalIdentity.ResolveTenant(context.User, tenants) != tenantId) return Results.Forbid();
 
         var accessToken = await ReadCurrentAccessTokenAsync(context);
         if (accessToken is null) return ExpiredSessionResult();

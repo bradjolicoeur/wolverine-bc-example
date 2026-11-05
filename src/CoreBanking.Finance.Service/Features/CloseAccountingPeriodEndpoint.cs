@@ -2,7 +2,10 @@ using CoreBanking.Finance.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
+using Wolverine.Runtime;
 using Wolverine.Http;
+using CoreBanking.Processes;
+using Marten;
 
 namespace CoreBanking.Finance.Service.Features;
 
@@ -17,6 +20,8 @@ public static class CloseAccountingPeriodEndpoint
         HttpContext http,
         BankTenantRegistry tenants,
         IMessageContext messages,
+        IDocumentStore store,
+        IWolverineRuntime runtime,
         CancellationToken cancellationToken)
     {
         if (!FinanceControlDelivery.TryResolveActor(
@@ -28,11 +33,14 @@ public static class CloseAccountingPeriodEndpoint
             return Results.BadRequest(new { error = "A valid period ending on the month's final day is required." });
         if (messages.TenantId != request.TenantId) return Results.Forbid();
 
-        var correlationId = Guid.TryParse(messages.CorrelationId, out var parsed) && parsed != Guid.Empty
-            ? parsed
-            : request.CorrelationId != Guid.Empty ? request.CorrelationId : Guid.NewGuid();
-        var command = request with { CorrelationId = correlationId };
-        await messages.PublishAsync(command, FinanceControlDelivery.For(request.TenantId, actor, subject, issuer));
-        return Results.Accepted(value: new CloseAccountingPeriodResponse(request.PeriodId, "queued"));
+        if (request.CorrelationId == Guid.Empty) return Results.BadRequest(new { error = "A stable correlationId is required." });
+        return await ProcessAdmission.ExecuteAsync(http, tenants, request.TenantId, "period-close", request,
+            store, runtime, async bus =>
+            {
+                var delivery = FinanceControlDelivery.For(request.TenantId, actor, subject, issuer);
+                delivery.CorrelationId = request.CorrelationId.ToString("D");
+                await bus.PublishAsync(request, delivery);
+                return new CloseAccountingPeriodResponse(request.PeriodId, "queued");
+            }, cancellationToken);
     }
 }

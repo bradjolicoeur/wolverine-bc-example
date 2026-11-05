@@ -3,10 +3,13 @@ using CoreBanking.Accruals.Contracts.V1;
 using CoreBanking.ServiceDefaults;
 using Microsoft.AspNetCore.Authorization;
 using Wolverine;
+using Wolverine.Runtime;
+using CoreBanking.Processes;
+using Marten;
 
 namespace CoreBanking.Accruals.Service.Features;
 
-public sealed record TriggerMonthEndCapitalizationRequest(DateOnly BusinessDate);
+public sealed record TriggerMonthEndCapitalizationRequest(DateOnly BusinessDate, Guid? CorrelationId = null);
 
 public sealed record TriggerMonthEndCapitalizationResponse(
     Guid PeriodId, string RunKey, DateOnly BusinessDate, string Status);
@@ -23,9 +26,13 @@ public static class TriggerMonthEndCapitalizationEndpoint
         TriggerMonthEndCapitalizationRequest request,
         HttpContext http,
         BankTenantRegistry tenants,
-        IMessageContext messages,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IHostEnvironment environment,
+        IDocumentStore store,
+        IWolverineRuntime runtime,
+        CancellationToken cancellationToken)
     {
+        if (!environment.IsDevelopment()) return Results.NotFound();
         var resolvedTenant = tenants.ResolveTenant(http.User);
         if (!string.Equals(resolvedTenant, tenantId, StringComparison.Ordinal) ||
             tenants.FindByTenant(tenantId) is null)
@@ -52,19 +59,24 @@ public static class TriggerMonthEndCapitalizationEndpoint
         var calculationVersion = PeriodCapitalizationIdentity.CalculationVersion;
         var rootRunKey = PeriodCapitalizationIdentity.RootRunKey(
             tenantId, request.BusinessDate, calculationVersion);
-        var correlationId = AccrualIdentity.StableGuid(rootRunKey);
-        var periodId = PeriodCapitalizationIdentity.PeriodId(rootRunKey);
-        var options = ScheduledBankDayHandler.Delivery(tenantId, rootRunKey);
-        options.CorrelationId = correlationId.ToString("D");
-        options.Headers["initiator_actor"] = actor;
-        options.Headers["initiator_actor_id"] = subject;
-        options.Headers["initiator_issuer"] = issuer!;
+        if (request.CorrelationId == Guid.Empty) return Results.BadRequest(new { error = "correlationId must be non-empty." });
+        return await ProcessAdmission.ExecuteAsync(http, tenants, tenantId, "month-end-capitalization", request,
+            store, runtime, async bus =>
+        {
+            var correlationId = request.CorrelationId ?? AccrualIdentity.StableGuid(rootRunKey);
+            var periodId = PeriodCapitalizationIdentity.PeriodId(rootRunKey);
+            var options = ScheduledBankDayHandler.Delivery(tenantId, rootRunKey);
+            options.CorrelationId = correlationId.ToString("D");
+            options.Headers["initiator_actor"] = actor;
+            options.Headers["initiator_actor_id"] = subject;
+            options.Headers["initiator_issuer"] = issuer!;
 
-        await messages.PublishAsync(new RunPeriodCapitalization(
-            tenantId, correlationId, request.BusinessDate, AccrualDemoPolicy.TimeZoneId,
-            rootRunKey, calculationVersion), options);
+            await bus.PublishAsync(new RunPeriodCapitalization(
+                tenantId, correlationId, request.BusinessDate, AccrualDemoPolicy.TimeZoneId,
+                rootRunKey, calculationVersion), options);
 
-        return Results.Accepted(value: new TriggerMonthEndCapitalizationResponse(
-            periodId, rootRunKey, request.BusinessDate, "queued"));
+            return new TriggerMonthEndCapitalizationResponse(
+                periodId, rootRunKey, request.BusinessDate, "queued");
+        }, cancellationToken);
     }
 }
