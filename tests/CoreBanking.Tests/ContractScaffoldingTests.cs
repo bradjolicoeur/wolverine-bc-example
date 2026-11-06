@@ -130,6 +130,8 @@ public sealed class ContractScaffoldingTests
         Assert.Contains("\"openingObserved\":false", evidenceJson, StringComparison.Ordinal);
         Assert.Contains("\"openingBusinessDate\":null", evidenceJson, StringComparison.Ordinal);
         Assert.Contains("\"productVersion\":null", evidenceJson, StringComparison.Ordinal);
+        Assert.Contains("\"openingBalance\":null", evidenceJson, StringComparison.Ordinal);
+        Assert.Contains("\"terms\":null", evidenceJson, StringComparison.Ordinal);
         Assert.Equal(100, AccrualFeatures.AccrualInputEvidenceQuery.MaximumSourceEventIds);
     }
 

@@ -20,6 +20,7 @@ namespace CoreBanking.Tests;
 
 public sealed class FinanceSlice5Tests(FinanceSlice5Fixture fixture) : IClassFixture<FinanceSlice5Fixture>
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private IDocumentStore Store => fixture.Store;
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateOnly Start = new(2001, 1, 1), End = new(2001, 1, 31);
@@ -317,7 +318,8 @@ public sealed class FinanceSlice5Tests(FinanceSlice5Fixture fixture) : IClassFix
         var store = fixture.Accruals.DocumentStore();
         using (var write = store.LightweightSession(tenant))
         {
-            write.Insert(new AccrualAccountSnapshot { Id = account, TenantId = tenant, Currency = tenant == "demobank" ? "USD" : "CAD",
+            write.Insert(new AccrualAccountSnapshot { Id = account, TenantId = tenant, OpeningBalance = 500m,
+                Currency = tenant == "demobank" ? "USD" : "CAD",
                 OpeningBusinessDate = Start, Terms = new AccountProductTermsSnapshotV1(product, 1, Start,
                     tenant == "demobank" ? "USD" : "CAD", 0.02m, [], "Actual365", "ToEven"),
                 Transactions = [new(transaction, "Deposit", 5, tenant == "demobank" ? "USD" : "CAD", Start, null, 999)] });
@@ -326,8 +328,28 @@ public sealed class FinanceSlice5Tests(FinanceSlice5Fixture fixture) : IClassFix
         var path = $"/api/tenants/{tenant}/accruals/accounts/{account}/input-status?businessDate=2001-01-01&sourceEventIds={account},{transaction},{missing}";
         var result = await fixture.Accruals.Scenario(s => { s.Get.Url(path); s.WithRequestHeader("test-role", "ops");
             s.WithRequestHeader("test-tenant", tenant); s.StatusCodeShouldBeOk(); });
-        var body = await result.ReadAsJsonAsync<CoreBanking.Accruals.Service.Features.AccrualInputEvidenceResponse>();
+        var responseJson = await result.ReadAsJsonAsync<JsonElement>();
+        Assert.Equal(product, responseJson.GetProperty("productId").GetGuid());
+        Assert.Equal(1, responseJson.GetProperty("productVersion").GetInt32());
+        var termsJson = responseJson.GetProperty("terms");
+        Assert.Equal(product, termsJson.GetProperty("productId").GetGuid());
+        Assert.Equal(1, termsJson.GetProperty("productVersion").GetInt32());
+        Assert.Equal("2001-01-01", termsJson.GetProperty("effectiveFrom").GetString());
+        Assert.Equal(tenant == "demobank" ? "USD" : "CAD", termsJson.GetProperty("currency").GetString());
+        Assert.Equal(0.02m, termsJson.GetProperty("annualInterestRate").GetDecimal());
+        Assert.Empty(termsJson.GetProperty("feeRules").EnumerateArray());
+        Assert.Equal("Actual365", termsJson.GetProperty("dayCountConvention").GetString());
+        Assert.Equal("ToEven", termsJson.GetProperty("roundingPolicy").GetString());
+        var body = JsonSerializer.Deserialize<CoreBanking.Accruals.Service.Features.AccrualInputEvidenceResponse>(
+            responseJson.GetRawText(), JsonOptions);
         Assert.True(body!.OpeningObserved); Assert.Equal(product, body.ProductId);
+        Assert.Equal(500m, body.OpeningBalance);
+        Assert.NotNull(body.Terms);
+        Assert.Equal(product, body.Terms.ProductId); Assert.Equal(1, body.Terms.ProductVersion);
+        Assert.Equal(Start, body.Terms.EffectiveFrom);
+        Assert.Equal(tenant == "demobank" ? "USD" : "CAD", body.Terms.Currency);
+        Assert.Equal(0.02m, body.Terms.AnnualInterestRate); Assert.Empty(body.Terms.FeeRules);
+        Assert.Equal("Actual365", body.Terms.DayCountConvention); Assert.Equal("ToEven", body.Terms.RoundingPolicy);
         Assert.Equal(new[] { account, transaction }, body.ObservedSourceEventIds); Assert.Equal(new[] { missing }, body.MissingSourceEventIds);
         foreach (var role in new[] { "auditor", "teller", "customer-service", "customer" })
             await fixture.Accruals.Scenario(s => { s.Get.Url(path); s.WithRequestHeader("test-role", role);
@@ -339,6 +361,7 @@ public sealed class FinanceSlice5Tests(FinanceSlice5Fixture fixture) : IClassFix
             s.WithRequestHeader("test-role", "ops"); s.WithRequestHeader("test-tenant", foreign); s.StatusCodeShouldBeOk(); });
         var absent = await unknown.ReadAsJsonAsync<CoreBanking.Accruals.Service.Features.AccrualInputEvidenceResponse>();
         Assert.False(absent!.OpeningObserved); Assert.Null(absent.OpeningBusinessDate);
+        Assert.Null(absent.OpeningBalance); Assert.Null(absent.Terms);
         Assert.Equal(new[] { account, transaction, missing }, absent.MissingSourceEventIds);
         await fixture.Accruals.Scenario(s => { s.Get.Url(path + "&unknown=yes"); s.WithRequestHeader("test-role", "ops");
             s.WithRequestHeader("test-tenant", tenant); s.StatusCodeShouldBe(400); });

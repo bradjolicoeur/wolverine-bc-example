@@ -1,3 +1,5 @@
+using CoreBanking.Accounts.Contracts.V1;
+
 namespace CoreBanking.Accruals.Service.Features;
 
 public sealed record AccrualInputEvidenceQuery(DateOnly BusinessDate, IReadOnlyList<Guid> SourceEventIds)
@@ -19,4 +21,6 @@ public sealed record AccrualInputEvidenceResponse(
     string? Currency,
     IReadOnlyList<Guid> ObservedSourceEventIds,
     IReadOnlyList<Guid> MissingSourceEventIds,
-    DateTimeOffset CheckedAt);
+    DateTimeOffset CheckedAt,
+    decimal? OpeningBalance = null,
+    AccountProductTermsSnapshotV1? Terms = null);

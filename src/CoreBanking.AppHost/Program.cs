@@ -4,6 +4,9 @@ using Microsoft.Extensions.Hosting;
 var builder = DistributedApplication.CreateBuilder(args);
 var tenants = new BankTenantRegistry(BankTenantRegistry.DevelopmentBanks);
 BankRealmFixtures.Validate(Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../realms")), tenants);
+var historicalFixtureEnabled = bool.TryParse(builder.Configuration["PortalHistory:Enabled"], out var historyEnabled) && historyEnabled;
+if (historicalFixtureEnabled && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("PortalHistory is Development-only; it cannot be enabled in another environment.");
 
 var postgresPassword = builder.AddParameter("postgres-password", secret: true);
 var rabbitPassword = builder.AddParameter("rabbitmq-password", secret: true);
@@ -182,6 +185,19 @@ for (var index = 0; index < tenants.All.Count; index++)
             .WithEnvironment($"BankTenants__{index}__PartyConnectionName", bank.PartyConnectionName)
             .WithEnvironment($"BankTenants__{index}__ProductsConnectionName", bank.ProductsConnectionName)
             .WithEnvironment($"BankTenants__{index}__ServiceClientId", bank.ServiceClientId);
+}
+
+if (historicalFixtureEnabled)
+{
+    var root = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
+    // Disposable AppHost databases have one state file per topology lifetime. The displayed
+    // executable arguments retain that path for exact recovery while the topology is running.
+    var state = $"artifacts/portal-history-v1/{Guid.NewGuid():N}.json";
+    var history = builder.AddExecutable("portal-history", "python3", root,
+            "scripts/demo/portal_history.py", "--environment", "Development", "--state", state)
+        .WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(accruals).WaitFor(finance)
+        .WaitFor(keycloak);
+    portal.WaitForCompletion(history);
 }
 
 builder.Build().Run();

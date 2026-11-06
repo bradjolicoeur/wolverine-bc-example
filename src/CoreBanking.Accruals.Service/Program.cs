@@ -110,7 +110,10 @@ app.Use((context, next) => CoreBanking.Processes.ProcessHttp.ValidateServiceRequ
     context, next, app.Environment.IsDevelopment(), finance: false));
 app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment())
+{
     app.MapDevelopmentMonthEndCapitalizationEndpoint();
+    app.MapHistoricalFixturePreflight();
+}
 if (demoFaultSwitch.Enabled)
 {
     app.MapPost("/api/dev/faults/accruals/daily", (

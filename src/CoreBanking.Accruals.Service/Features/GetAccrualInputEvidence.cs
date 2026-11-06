@@ -40,14 +40,15 @@ public static class GetAccrualInputEvidenceEndpoint
     public static AccrualInputEvidenceResponse Observe(Guid accountId, AccrualInputEvidenceQuery query,
         AccrualAccountSnapshot? snapshot, DateTimeOffset now)
     {
-        var opening = snapshot is not null && snapshot.OpeningBusinessDate <= query.BusinessDate && snapshot.Terms is not null;
+        var opening = snapshot is not null && snapshot.OpeningBusinessDate <= query.BusinessDate;
         var recorded = snapshot?.Transactions.Where(t => t.BusinessDate <= query.BusinessDate)
             .Select(t => t.SourceEventId).ToHashSet() ?? [];
         // AccountOpened's validated source identity is the account ID, not a stream's max version.
         if (opening) recorded.Add(accountId);
         var observed = query.SourceEventIds.Where(recorded.Contains).ToArray();
         return new(accountId, opening, opening ? snapshot!.OpeningBusinessDate : null,
-            opening ? snapshot!.Terms!.ProductId : null, opening ? snapshot!.Terms!.ProductVersion : null,
-            opening ? snapshot!.Currency : null, observed, query.SourceEventIds.Where(id => !recorded.Contains(id)).ToArray(), now);
+            opening ? snapshot!.Terms?.ProductId : null, opening ? snapshot!.Terms?.ProductVersion : null,
+            opening ? snapshot!.Currency : null, observed, query.SourceEventIds.Where(id => !recorded.Contains(id)).ToArray(), now,
+            opening ? snapshot!.OpeningBalance : null, opening ? snapshot!.Terms : null);
     }
 }

@@ -150,6 +150,7 @@ if (demoFaultSwitch.Enabled)
 if (app.Environment.IsDevelopment())
 {
     app.MapGetJournalDiagnosticsEndpoint();
+    app.MapHistoricalFixturePreflight();
 }
 app.MapWolverineEndpoints(options =>
 {

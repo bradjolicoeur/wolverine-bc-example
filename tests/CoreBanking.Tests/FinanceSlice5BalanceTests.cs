@@ -188,6 +188,11 @@ public sealed class FinanceSlice5BalanceTests
         snapshot.Transactions.Add(new(missing, "Withdrawal", 1, "USD", Start, null, 2));
         Assert.Equal(new[] { later }, GetAccrualInputEvidenceEndpoint.Observe(Account, query, snapshot, DateTimeOffset.UnixEpoch).MissingSourceEventIds);
         Assert.False(GetAccrualInputEvidenceEndpoint.Observe(Account, query with { BusinessDate = Start.AddDays(-1) }, snapshot, DateTimeOffset.UnixEpoch).OpeningObserved);
+        var incomplete = GetAccrualInputEvidenceEndpoint.Observe(Account, query,
+            new AccrualAccountSnapshot { Id = Account, OpeningBalance = 500, OpeningBusinessDate = Start, Currency = "USD" },
+            DateTimeOffset.UnixEpoch);
+        Assert.True(incomplete.OpeningObserved); Assert.Equal(500m, incomplete.OpeningBalance);
+        Assert.Null(incomplete.Terms);
     }
 
     internal static IQueryCollection Query(string text) => new QueryCollection(

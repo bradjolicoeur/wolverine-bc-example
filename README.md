@@ -32,6 +32,15 @@ dotnet run --project src/CoreBanking.AppHost
 # Alternatively, with Aspire CLI installed: aspire run
 ```
 
+For navigable, prepared **October 2026** statements in both banks, start fresh
+Development databases with
+`dotnet run --project src/CoreBanking.AppHost -- --PortalHistory:Enabled=true`.
+This opt-in Python 3.9+ macOS/Linux fixture runs through public service HTTP after
+readiness and gates portal startup until both statements resolve. Run it before
+the interactive workflow, on/after November 1, 2026. See
+[historical fixture preparation and exact-state resume](scripts/demo/06-portal-history.md).
+These historical accounts are separate from newly onboarded accounts.
+
 The portal is also included in `dotnet publish src/CoreBanking.Portal -c Release
 -o artifacts/portal-publish`: Node.js/npm are needed **on the build machine**;
 the post-client-build publish target includes `ClientApp/dist/index.html` and
