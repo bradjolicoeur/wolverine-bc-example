@@ -9,7 +9,7 @@ using System.Globalization;
 namespace CoreBanking.Portal;
 
 public sealed record OnboardPartyRequest(string SyntheticName, string SyntheticDocument, Guid? PartyId);
-public sealed record DraftProductRequest(string Name);
+public sealed record DraftProductRequest(string Name, string? ProductType, string? FriendlyCode);
 public sealed record OpenAccountRequest(
     decimal OpeningAmount,
     string Currency,

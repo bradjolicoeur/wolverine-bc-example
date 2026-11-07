@@ -144,46 +144,20 @@ No `id_token_hint` is put in the URL: the request uses the portal `client_id`.
 The CSP retains `connect-src 'self'` and permits form navigation only to self
 and the exact configured issuer logout endpoints (no wildcard).
 
-The role-gated portal tasks guide **synthetic Party onboarding**
-(teller/customer-service), **effective-dated product preparation** (ops), and
-**account opening/funding** (teller). The teller must verify the Party API's
-`Eligible` state and the product catalog's availability for the explicit bank
-business date before opening. Account opening and deposits use stable
-idempotency keys; returned account IDs can be resumed in the current tab.
-Account detail, balance and transaction reads show API results and projection
-positions without claiming a stale projection is current. Database sequence
-positions and per-account stream versions are distinct observed watermarks,
-not comparable catch-up targets; balance freshness remains **unknown**.
-After a deposit, bounded transaction reads look for its actual returned
-transaction ID. Observing that ID confirms only that transaction in that
-projection, not the freshness of a separate balance snapshot. Party, published
-product and deposit-transaction checks use bounded polling and report pending
-or unobserved evidence rather than inventing completion.
-For Party/draft/open/deposit submissions, a first definitive validation or
-precondition `400` unlocks inputs for correction and a new request/key.
-Conflicts, 5xx, network loss and timeouts retain the immutable body/key;
-a subsequent `400` does not settle an earlier unknown outcome.
+The [Portal usage guide](docs/portal-usage.md) covers the task-based customer,
+account, money movement, Operations/Finance, statement, and presenter flows.
+Names and account references are primary; IDs and technical evidence are
+available behind details. The portal uses signed-session roles, explicit
+review/confirm steps, bounded reads, and honest unresolved states. It does not
+impersonate roles or claim that a queued command, EOD start, or stale projection
+is completed work. The guide also documents the current product-preparation
+request-contract blocker.
 
-Auditors can read the existing Finance trial balance and view a statement only
-when they have its known Account ID and Statement ID. There is no statement
-list/search route, statement issuance/reissue task, daily accrual, month-end
-close, account servicing, or general Party/account lookup in this portal slice.
-Party/product/account IDs are session-scoped navigation state, cleared when the
-validated tenant changes. Live local browser validation completed synthetic
-onboarding, product publication, account opening and an additional deposit;
-the auditor also read the Finance trial balance and a known-ID issued statement.
-Statement issuance and period close remain Ops/Finance API operations outside
-the portal; an auditor must be given the known Account ID and Statement ID.
-The [E16 validation report](docs/validation/e16-portal-statement.md) records
-the existing month-end close/issuance workflow and successful portal review.
 OIDC tokens remain in the server-side ticket store; the browser receives only
-the environment-appropriate HttpOnly session cookie.
-Customers are denied staff API routes; customer self-service is not part of
-this slice. See
-the [portal specification](docs/plans/06-core-banking-demo-portal-spec.md) for
-exact route mapping, role handoffs, security boundaries and remaining gates.
-The [portal review-fix report](docs/validation/portal-review-fixes.md) records
-submission, freshness, publish/startup and real both-bank logout validation.
+the environment-appropriate HttpOnly session cookie. Customers are denied
+staff API routes; customer self-service is not part of this slice. See the
+[portal specification](docs/plans/07-portal-read-models-and-operations-spec.md)
+for route mapping, role handoffs, security boundaries and acceptance criteria.
 
 A separate public authorization-code client with mandatory S256
 PKCE supports the existing helper login (callback

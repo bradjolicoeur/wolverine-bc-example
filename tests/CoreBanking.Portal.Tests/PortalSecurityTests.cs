@@ -358,11 +358,15 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
     {
         _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
         _factory.Recorder.Clear();
+        _factory.Recorder.ResponseBody =
+            """{"productId":"22222222-2222-2222-2222-222222222222","productVersion":0,"status":201}""";
         using var client = CreateHttpsClient();
         var session = await client.GetFromJsonAsync<SessionResponse>("/bff/session", TestContext.Current.CancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/products")
         {
-            Content = new StringContent("""{"name":"Synthetic product"}""", Encoding.UTF8, "application/json")
+            Content = new StringContent(
+                """{"name":"Synthetic product","productType":"Savings","friendlyCode":"SYN-SAVE"}""",
+                Encoding.UTF8, "application/json")
         };
         request.Headers.Add("X-CSRF-TOKEN", session!.CsrfToken);
         request.Headers.Add("Idempotency-Key", "product-draft-key");
@@ -373,6 +377,38 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
         var forwarded = Assert.Single(_factory.Recorder.Requests);
         Assert.Equal("/api/tenants/demobank/products", forwarded.Path);
         Assert.Equal("product-draft-key", forwarded.IdempotencyKey);
+        Assert.Equal("Bearer", forwarded.AuthorizationScheme);
+        Assert.Equal("test-access-token", forwarded.AccessToken);
+        using var body = JsonDocument.Parse(forwarded.Body!);
+        Assert.Equal("Synthetic product", body.RootElement.GetProperty("name").GetString());
+        Assert.Equal("Savings", body.RootElement.GetProperty("productType").GetString());
+        Assert.Equal("SYN-SAVE", body.RootElement.GetProperty("friendlyCode").GetString());
+        Assert.Equal("22222222-2222-2222-2222-222222222222",
+            (await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken))
+            .GetProperty("productId").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"name":"Synthetic product"}""")]
+    [InlineData("""{"name":"Synthetic product","productType":"Other","friendlyCode":"SYN-SAVE"}""")]
+    [InlineData("""{"name":"Synthetic product","productType":"Savings","friendlyCode":"lower"}""")]
+    public async Task Ops_product_draft_rejects_missing_or_invalid_metadata_before_forwarding(string body)
+    {
+        _factory.State.SetIdentity(BankTenantRegistry.DemoBank, ["ops"]);
+        _factory.Recorder.Clear();
+        using var client = CreateHttpsClient();
+        var session = await client.GetFromJsonAsync<SessionResponse>("/bff/session", TestContext.Current.CancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/products")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-CSRF-TOKEN", session!.CsrfToken);
+        request.Headers.Add("Idempotency-Key", "invalid-product-draft-key");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(_factory.Recorder.Requests);
     }
 
     [Fact]

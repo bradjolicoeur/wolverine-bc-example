@@ -394,6 +394,10 @@ bff.MapPost("/products", async (
     if (csrfError is not null) return csrfError;
     if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 120)
         return Results.BadRequest(new { error = "Product name is required and must be at most 120 characters." });
+    if (request.ProductType is not ("Checking" or "Savings") ||
+        request.FriendlyCode is not { Length: >= 2 and <= 20 } ||
+        !request.FriendlyCode.All(character => character is >= 'A' and <= 'Z' or >= '0' and <= '9' or '-'))
+        return Results.BadRequest(new { error = "ProductType must be Checking or Savings and FriendlyCode must be 2–20 uppercase letters, digits or hyphens." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     var key = PortalHttp.ReadIdempotencyKey(context.Request);
     if (key.Invalid) return Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." });

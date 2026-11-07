@@ -10,6 +10,34 @@ public sealed class ProductCatalogTests(AspireFixture fixture)
     private static readonly DateOnly Boundary = new(2026, 10, 20);
 
     [Fact]
+    public async Task ProductDraftHttpRequestWithMetadataCreatesAndReplaysTheSameProductId()
+    {
+        var identity = new IdentityProbe(fixture);
+        var ops = await identity.TokenAsync("demobank", "ops");
+        var products = new ProductProbe(fixture);
+        var request = new
+        {
+            name = SyntheticTestData.NewUniqueResourceName("portal-product"),
+            productType = "Savings",
+            friendlyCode = $"PORTAL-{Guid.NewGuid():N}"[..20].ToUpperInvariant()
+        };
+        var idempotencyKey = $"portal-product-{Guid.NewGuid():N}";
+        const string path = "/api/tenants/demobank/products";
+
+        using var first = await products.SendAsync(HttpMethod.Post, path, ops, request, idempotencyKey);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        using var created = JsonDocument.Parse(await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var productId = created.RootElement.GetProperty("productId").GetGuid();
+        Assert.NotEqual(Guid.Empty, productId);
+
+        using var replay = await products.SendAsync(HttpMethod.Post, path, ops, request, idempotencyKey);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        using var replayed = JsonDocument.Parse(await replay.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(productId, replayed.RootElement.GetProperty("productId").GetGuid());
+        Assert.Equal(0, replayed.RootElement.GetProperty("productVersion").GetInt32());
+    }
+
+    [Fact]
     public async Task ProductLifecyclePublishesImmutableVersionsOnlyOnEffectiveDates()
     {
         var identity = new IdentityProbe(fixture);
