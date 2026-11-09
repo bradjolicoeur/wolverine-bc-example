@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "id": "6d8f7c77-6c09-4164-a57e-2b344d1bf20f",
+    "class": "DECISION",
+    "loadGuidance": "ALWAYS",
+    "title": "Command validation and context guards",
+    "path": ".squad/decisions/inbox/copilot-command-validation-and-context-guards-6d8f7c77.md",
+    "status": "active",
+    "createdAt": "2026-11-06T14:09:21.337Z",
+    "updatedAt": "2026-11-06T14:09:21.337Z"
+  },
+  {
+    "id": "3012397e-2d82-4ba4-80b2-237741eb6d46",
+    "class": "DECISION",
+    "loadGuidance": "ALWAYS",
+    "title": "Conditional branching patterns",
+    "path": ".squad/decisions/inbox/copilot-conditional-branching-patterns-3012397e.md",
+    "status": "active",
+    "createdAt": "2026-11-06T14:09:27.052Z",
+    "updatedAt": "2026-11-06T14:09:27.052Z"
+  }
+]
