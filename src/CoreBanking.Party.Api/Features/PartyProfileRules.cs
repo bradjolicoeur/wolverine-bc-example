@@ -11,8 +11,8 @@ internal static class PartyProfileRules
         void Error(string field, string message) => errors[$"profile.{field}"] = [message];
         if (profile.Kind is not ("person" or "organization"))
             Error("kind", "Kind must be person or organization.");
-        if (!Text(profile.LegalName, 200) || !profile.LegalName.StartsWith("SYNTHETIC ", StringComparison.Ordinal))
-            Error("legalName", "A legal name beginning SYNTHETIC and at most 200 characters is required.");
+        if (!Text(profile.LegalName, 200))
+            Error("legalName", "A nonblank legal name of at most 200 characters, without control characters, is required.");
         if (!OptionalText(profile.PreferredName, 200) || profile.Kind != "person" && profile.PreferredName is not null)
             Error("preferredName", "Preferred name is optional, at most 200 characters, and person-only.");
         if (!OptionalText(profile.TradingName, 200) || profile.Kind != "organization" && profile.TradingName is not null)
@@ -27,12 +27,12 @@ internal static class PartyProfileRules
         foreach (var contact in profile.Contacts ?? [])
             if (contact is null || !Text(contact.Value, 254) || contact.Type switch
                 {
-                    "email" => !Regex.IsMatch(contact.Value, @"^[A-Za-z0-9._+-]+@example\.(com|net|org)$", RegexOptions.CultureInvariant),
-                    "phone" => !Regex.IsMatch(contact.Value, @"^SYNTH-PHONE-[A-Z0-9]{8}$", RegexOptions.CultureInvariant),
+                    "email" => !Regex.IsMatch(contact.Value, @"^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$", RegexOptions.CultureInvariant),
+                    "phone" => !Regex.IsMatch(contact.Value, @"^(?:\+?[0-9][0-9 ().-]{2,30}[0-9]|SYNTH-PHONE-[A-Z0-9]{8})$", RegexOptions.CultureInvariant),
                     _ => true
                 })
-                Error("contacts", "Use email at example.com/net/org or phone SYNTH-PHONE- followed by eight uppercase letters/digits.");
-        if (profile.TaxIdentifiers?.Length > 5) Error("taxIdentifiers", "At most 5 synthetic tax identifiers are supported.");
+                Error("contacts", "Contacts require a supported type and a valid email address or phone number.");
+        if (profile.TaxIdentifiers?.Length > 5) Error("taxIdentifiers", "At most 5 tax identifiers are supported.");
         var identities = new HashSet<(string, string)>();
         foreach (var tax in profile.TaxIdentifiers ?? [])
         {
@@ -48,9 +48,9 @@ internal static class PartyProfileRules
                 _ => false
             };
             if (!supported || !Text(tax.Value, 40) ||
-                !Regex.IsMatch(tax.Value, $@"^SYNTH-{Regex.Escape(tax.Country ?? "")}-{Regex.Escape(tax.Type ?? "")}-[A-Z0-9]{{8}}$", RegexOptions.CultureInvariant) ||
+                !Regex.IsMatch(tax.Value, @"^[A-Za-z0-9][A-Za-z0-9 -]*$", RegexOptions.CultureInvariant) ||
                 !identities.Add((tax.Country!, tax.Type!)))
-                Error("taxIdentifiers", "Use a unique supported kind/country/type and SYNTH-{country}-{type}- followed by eight uppercase letters/digits. Real tax numbers are forbidden.");
+                Error("taxIdentifiers", "Use a unique supported kind/country/type and a nonblank value of at most 40 letters, digits, spaces or hyphens.");
         }
         return errors;
     }

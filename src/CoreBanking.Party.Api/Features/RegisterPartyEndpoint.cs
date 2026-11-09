@@ -22,8 +22,8 @@ public static class RegisterPartyEndpoint
 {
     public static IResult Before(RegisterPartyRequest request)
     {
-        if (request.PartyId == Guid.Empty || !SyntheticKycRules.IsSynthetic(request.SyntheticName, request.SyntheticDocument))
-            return Results.BadRequest(new { error = "Only SYNTHETIC names and DEMO- documents, with a non-empty optional partyId, are accepted." });
+        if (request.PartyId == Guid.Empty || !SyntheticKycRules.IsValidInput(request.SyntheticName, request.SyntheticDocument))
+            return Results.BadRequest(new { error = "A name and document reference of at most 128 characters, without control characters, and a non-empty optional partyId are required." });
         var errors = request.Profile is null ? [] : PartyProfileRules.Validate(request.Profile);
         return errors.Count == 0 ? WolverineContinue.Result() : Results.ValidationProblem(errors);
     }

@@ -1110,7 +1110,7 @@ export function App() {
 
   async function submitOnboarding() {
     if (!onboardName.trim() || !onboardDocument.trim()) {
-      setFeedback("Enter a synthetic customer name and DEMO- document reference.");
+      setFeedback("Enter a customer name and document reference.");
       setFeedbackKind("error");
       return;
     }
@@ -1883,7 +1883,7 @@ export function App() {
 
       {view === "home" && <div className="cards">
         {[
-          { id: "onboard", title: "Welcome someone new", desc: "Register synthetic details, then verify the Party-owned onboarding state.", roles: "Teller or customer-service", allowed: canOnboard },
+          { id: "onboard", title: "Welcome someone new", desc: "Register customer details, then verify the Party-owned onboarding state.", roles: "Teller or customer-service", allowed: canOnboard },
           { id: "open", title: canTellerWrite ? "Open & fund" : canTellerRead ? "Customer/account lookup" : "Open & fund", desc: canTellerWrite ? "Find a customer and published product by name. Open with $0 or a suggested $500." : canTellerRead ? "Read the signed-in bank's customer and account directory; this role cannot open accounts." : "Find a customer and open a published product account.", roles: canTellerRead && !canTellerWrite ? "Teller or customer-service" : "Teller", allowed: canTellerRead },
           { id: "transactions", title: "Move money", desc: "Choose a customer and account, review the exact amount, then reconcile the transaction ID.", roles: "Teller", allowed: canTellerWrite },
           { id: "operations", title: "Run month-end", desc: "Check input evidence, record EOD start, run daily/month-end, close and issue one statement.", roles: "Operations", allowed: canOps },
@@ -1920,17 +1920,17 @@ export function App() {
 
       {view === "onboard" && <section className="panel">
         {!canOnboard ? <RoleNotice required="Teller or customer-service" actual={session?.roles ?? []} /> : <>
-          <p>Use invented names and DEMO- synthetic document references only. Review first; the Party API owns the resulting eligibility.</p>
+          <p>Review the customer details first; the Party API owns the resulting eligibility.</p>
           {!onboardReview ? <form onSubmit={(event) => { event.preventDefault(); setOnboardName(onboardName.trim()); setOnboardDocument(onboardDocument.trim()); setOnboardReview(true); }}>
             <div className="form-grid">
-              <label>Synthetic customer name<input value={onboardName} onChange={(event) => setOnboardName(event.target.value)} required minLength={11} maxLength={128} pattern="SYNTHETIC .+" placeholder="SYNTHETIC Ada Example" autoComplete="off" /></label>
-              <label>Synthetic document reference<input value={onboardDocument} onChange={(event) => setOnboardDocument(event.target.value)} required minLength={6} maxLength={128} pattern="DEMO-([A-Za-z0-9]|-)+" aria-describedby="doc-help" placeholder="DEMO-12345" autoComplete="off" /><small id="doc-help">Starts with DEMO-. Never enter a real document number.</small></label>
+              <label>Customer name<input value={onboardName} onChange={(event) => setOnboardName(event.target.value)} required minLength={1} maxLength={128} placeholder="Ada Example" autoComplete="off" /></label>
+              <label>Document reference<input value={onboardDocument} onChange={(event) => setOnboardDocument(event.target.value)} required minLength={1} maxLength={128} aria-describedby="doc-help" placeholder="REF-12345" autoComplete="off" /><small id="doc-help">For simulated approval use DEMO-APPROVE- followed by a reference. Other references receive a simulated rejection.</small></label>
             </div>
-            <button type="submit" className="primary" disabled={busy}>Review synthetic customer</button>
+            <button type="submit" className="primary" disabled={busy}>Review customer</button>
           </form> : <div className="review-box">
             <h2>Review the customer details</h2>
             <StateLine label="Customer">{onboardName}</StateLine>
-            <StateLine label="Synthetic reference">{onboardDocument}</StateLine>
+            <StateLine label="Document reference">{onboardDocument}</StateLine>
             <StateLine label="Bank">{session?.bank}</StateLine>
             <div className="button-row"><button type="button" className="secondary" onClick={() => setOnboardReview(false)} disabled={busy}>Edit</button><button type="button" className="primary" onClick={() => void submitOnboarding()} disabled={busy}>{pending?.operation === "onboard" ? "Replay unchanged registration" : "Confirm & onboard"}</button></div>
           </div>}

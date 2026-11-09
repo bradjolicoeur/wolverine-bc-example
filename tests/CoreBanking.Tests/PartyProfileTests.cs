@@ -14,6 +14,54 @@ public sealed class PartyProfileTests(AspireFixture fixture)
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData("123-45-6789", "US-SSN-****6789")]
+    [InlineData("1", "US-SSN-****")]
+    public async Task OrdinaryCustomerDetailsRegisterAndReplaceWithoutDemoMarkers(string taxValue, string maskedTax)
+    {
+        var token = await new IdentityProbe(fixture).TokenAsync("demobank", "teller");
+        await using var parties = new PartyProbe(fixture);
+        var id = Guid.NewGuid();
+        var profile = Profile();
+        profile["legalName"] = "Ada O'Connor";
+        profile["preferredName"] = "Ada";
+        profile["contacts"] = JsonSerializer.SerializeToNode(new[] {
+            new { type = "email", value = "ada@customer.invalid" },
+            new { type = "phone", value = "+1 (202) 555-0123" } });
+        profile["taxIdentifiers"]![0]!["value"] = taxValue;
+        using var registered = await parties.SendAsync(HttpMethod.Post, "/api/tenants/demobank/parties",
+            token, new { partyId = id, syntheticName = "Ada O'Connor", syntheticDocument = "REF-001", profile });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        using var status = await parties.WaitForStatusAsync("demobank", id, token,
+            value => value.GetProperty("state").GetString() == "Ineligible");
+        using var read = await parties.SendAsync(HttpMethod.Get, Path("demobank", id), token);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var body = JsonNode.Parse(await read.Content.ReadAsStringAsync(Cancellation))!;
+        Assert.Equal("Ada O'Connor", body["legalName"]!.GetValue<string>());
+        Assert.Equal(maskedTax, body["taxIdentifiers"]![0]!["maskedValue"]!.GetValue<string>());
+        Assert.Null(body["taxIdentifiers"]![0]!["value"]);
+        profile["legalName"] = "Ada Example";
+        using var replaced = await parties.SendAsync(HttpMethod.Put, Path("demobank", id), token, new { profile });
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        var updated = JsonNode.Parse(await replaced.Content.ReadAsStringAsync(Cancellation))!;
+        Assert.Equal("Ada Example", updated["legalName"]!.GetValue<string>());
+        Assert.Equal(maskedTax, updated["taxIdentifiers"]![0]!["maskedValue"]!.GetValue<string>());
+        foreach (var failure in new[] { "legalName", "invalidEmail", "invalidPhone", "maskedTax", "taxKind" })
+        {
+            var invalid = InvalidProfile(failure);
+            var rejectedId = Guid.NewGuid();
+            using var rejected = await parties.SendAsync(HttpMethod.Post, "/api/tenants/demobank/parties",
+                token, new { partyId = rejectedId, syntheticName = "Ada", syntheticDocument = "REF-002", profile = invalid });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            using var absent = await parties.SendAsync(HttpMethod.Get, Path("demobank", rejectedId), token);
+            Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
+            using var rejectedUpdate = await parties.SendAsync(HttpMethod.Put, Path("demobank", id), token, new { profile = invalid });
+            Assert.Equal(HttpStatusCode.BadRequest, rejectedUpdate.StatusCode);
+        }
+        using var unchanged = await parties.SendAsync(HttpMethod.Get, Path("demobank", id), token);
+        Assert.Equal(updated.ToJsonString(), JsonNode.Parse(await unchanged.Content.ReadAsStringAsync(Cancellation))!.ToJsonString());
+    }
+
+    [Theory]
     [InlineData("demobank", "person", "US", "SSN")]
     [InlineData("harborcu", "person", "CA", "SIN")]
     [InlineData("demobank", "person", "GB", "NINO")]
@@ -193,10 +241,10 @@ public sealed class PartyProfileTests(AspireFixture fixture)
     [InlineData("nullAddress")]
     [InlineData("tooManyAddresses")]
     [InlineData("contactType")]
-    [InlineData("realEmail")]
-    [InlineData("realPhone")]
+    [InlineData("invalidEmail")]
+    [InlineData("invalidPhone")]
     [InlineData("nullContact")]
-    [InlineData("realTax")]
+    [InlineData("invalidTax")]
     [InlineData("maskedTax")]
     [InlineData("taxCountry")]
     [InlineData("taxKind")]
@@ -352,7 +400,7 @@ public sealed class PartyProfileTests(AspireFixture fixture)
         switch (failure)
         {
             case "kind": profile["kind"] = "alien"; break;
-            case "legalName": profile["legalName"] = "Not synthetic"; break;
+            case "legalName": profile["legalName"] = " "; break;
             case "longName": profile["legalName"] = "SYNTHETIC " + new string('x', 201); break;
             case "controlCharacter": profile["legalName"] = "SYNTHETIC \nprivate"; break;
             case "personTradingName": profile["tradingName"] = "Synthetic trading"; break;
@@ -364,10 +412,10 @@ public sealed class PartyProfileTests(AspireFixture fixture)
             case "tooManyAddresses": profile["addresses"] = new JsonArray(Enumerable.Range(0, 11)
                 .Select(_ => Profile()["addresses"]![0]!.DeepClone()).ToArray()); break;
             case "contactType": profile["contacts"]![0]!["type"] = "unknown"; break;
-            case "realEmail": profile["contacts"]![0]!["value"] = "person@real.invalid"; break;
-            case "realPhone": profile["contacts"]![1]!["value"] = "+12025550123"; break;
+            case "invalidEmail": profile["contacts"]![0]!["value"] = "not-an-email"; break;
+            case "invalidPhone": profile["contacts"]![1]!["value"] = "not-a-phone"; break;
             case "nullContact": profile["contacts"] = new JsonArray((JsonNode?)null); break;
-            case "realTax": profile["taxIdentifiers"]![0]!["value"] = "123-45-6789"; break;
+            case "invalidTax": profile["taxIdentifiers"]![0]!["value"] = ""; break;
             case "maskedTax": profile["taxIdentifiers"]![0]!["value"] = "SYNTH-US-SSN-****EF12"; break;
             case "taxCountry": profile["taxIdentifiers"]![0]!["country"] = "CA"; break;
             case "taxKind": profile["taxIdentifiers"]![0]!["type"] = "EIN"; break;

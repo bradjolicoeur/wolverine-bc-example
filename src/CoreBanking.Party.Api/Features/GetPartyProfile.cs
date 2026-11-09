@@ -19,7 +19,13 @@ public sealed record GetPartyProfileResponse(Guid PartyId, string Kind, string L
         return new(document.Id, profile.Kind, profile.LegalName, profile.PreferredName, profile.TradingName,
             profile.Addresses ?? [], profile.Contacts ?? [],
             (profile.TaxIdentifiers ?? []).Select(tax =>
-                new MaskedTaxIdentifier(tax.Type, tax.Country, $"SYNTH-{tax.Country}-{tax.Type}-****{tax.Value[^4..]}")).ToArray());
+                new MaskedTaxIdentifier(tax.Type, tax.Country, Mask(tax))).ToArray());
+    }
+
+    private static string Mask(ProfileTaxIdentifier tax)
+    {
+        var prefix = tax.Value.StartsWith("SYNTH-", StringComparison.Ordinal) ? "SYNTH-" : "";
+        return $"{prefix}{tax.Country}-{tax.Type}-****{(tax.Value.Length > 4 ? tax.Value[^4..] : "")}";
     }
 }
 

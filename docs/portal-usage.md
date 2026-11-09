@@ -28,8 +28,10 @@ profile launch or role impersonation.
 
 ## Customer onboarding and account opening
 
-1. **Onboard** accepts invented names beginning with `SYNTHETIC ` and invented
-   document references beginning with `DEMO-`. Review and confirm the details.
+1. **Onboard** accepts ordinary customer names and document references without
+   mandatory demo prefixes. Both fields are required and limited to 128
+   characters. Review and confirm the details. `DEMO-APPROVE-…` selects simulated
+   approval; any other valid reference selects simulated rejection, not real KYC.
    The Portal reports the separate Party-owned onboarding read; it does not
    infer eligibility from a registration response.
 2. **Open account** searches the signed-in Party directory by customer name.

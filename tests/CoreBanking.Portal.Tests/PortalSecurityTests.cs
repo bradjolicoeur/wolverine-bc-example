@@ -291,7 +291,7 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
     }
 
     [Fact]
-    public async Task Teller_request_uses_validated_harbor_tenant_and_fixed_party_route()
+    public async Task Ordinary_customer_input_uses_validated_harbor_tenant_and_fixed_party_route()
     {
         _factory.State.SetIdentity(BankTenantRegistry.HarborCreditUnion, ["teller"]);
         _factory.Recorder.Clear();
@@ -301,7 +301,7 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
         using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/party/onboard?tenantId=demobank")
         {
             Content = new StringContent(
-                """{"syntheticName":"SYNTHETIC Test Person","syntheticDocument":"DEMO-123"}""",
+                """{"syntheticName":"Ada O'Connor","syntheticDocument":"REF-123"}""",
                 Encoding.UTF8, "application/json")
         };
         request.Headers.Add("X-CSRF-TOKEN", session!.CsrfToken);
@@ -316,6 +316,9 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
         Assert.Equal("/api/tenants/harborcu/parties", forwarded.Path);
         Assert.Equal("Bearer", forwarded.AuthorizationScheme);
         Assert.Equal("portal-test-key", forwarded.IdempotencyKey);
+        using var body = JsonDocument.Parse(forwarded.Body!);
+        Assert.Equal("Ada O'Connor", body.RootElement.GetProperty("syntheticName").GetString());
+        Assert.Equal("REF-123", body.RootElement.GetProperty("syntheticDocument").GetString());
     }
 
     [Fact]

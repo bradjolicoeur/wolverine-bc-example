@@ -245,6 +245,38 @@ async function openOperationsWithAcceptedStatement() {
 }
 
 describe("task-based Portal flows", () => {
+  it("onboards an ordinary customer name and unbranded reference through review and confirmation", async () => {
+    reply = () => json({ partyId, onboardingCaseId: productId }, 201);
+    const user = await openTask("Onboard");
+    const name = screen.getByLabelText("Customer name") as HTMLInputElement;
+    const reference = screen.getByLabelText(/^Document reference/) as HTMLInputElement;
+    expect(name.required).toBe(true);
+    expect(name.maxLength).toBe(128);
+    expect(reference.required).toBe(true);
+    expect(reference.maxLength).toBe(128);
+    await user.type(name, "Ada O'Connor");
+    await user.type(reference, "REF-001");
+    expect(name.checkValidity()).toBe(true);
+    expect(reference.checkValidity()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Review customer" }));
+    expect(mutations).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Confirm & onboard" }));
+    await waitFor(() => expect(mutations).toHaveLength(1));
+    expect(mutations[0].path).toBe("/bff/party/onboard");
+    expect(JSON.parse(mutations[0].body)).toEqual({ syntheticName: "Ada O'Connor", syntheticDocument: "REF-001" });
+    expect(mutations[0].csrf).toBe("test-csrf");
+    expect(mutations[0].key).toBeTruthy();
+  });
+
+  it("keeps onboarding names and references required", async () => {
+    const user = await openTask("Onboard");
+    await user.click(screen.getByRole("button", { name: "Review customer" }));
+    expect((screen.getByLabelText("Customer name") as HTMLInputElement).checkValidity()).toBe(false);
+    expect((screen.getByLabelText(/^Document reference/) as HTMLInputElement).checkValidity()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Confirm & onboard" })).toBeNull();
+    expect(mutations).toHaveLength(0);
+  });
+
   it("prepares a product through returned IDs and selects it only after the effective-date read", async () => {
     const user = await openTask("Products");
     await user.type(screen.getByLabelText("Product name"), "SYNTHETIC Study Savings");

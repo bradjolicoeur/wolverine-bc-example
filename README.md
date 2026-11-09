@@ -1,6 +1,6 @@
 # Core Banking — Critter Stack walking skeleton
 
-A **synthetic-only** core banking example using .NET 10, Wolverine, Marten,
+A **local demonstration** core banking example using .NET 10, Wolverine, Marten,
 RabbitMQ, Keycloak, CritterWatch and Aspire. No real customers, funds, vendor
 connections, or regulatory/compliance guarantees. The implemented slices cover
 synthetic Party registration/KYC, effective-dated immutable Products, tenant-local account eligibility, authorized
@@ -286,10 +286,11 @@ and AppHost run from a clean local clone, including its CritterWatch alert and
 telemetry limits. These validations do not close every E10-S2 acceptance gate;
 each report states its own limits.
 
-Party (`http://localhost:18085`) owns synthetic identity and screening. It accepts
-only names beginning `SYNTHETIC ` and documents beginning `DEMO-`; do not send real
-PII or identity evidence. `DEMO-APPROVE-…` deterministically approves; any other
-valid demo document rejects. This is a fixture, **not a KYC provider or compliance
+Party (`http://localhost:18085`) owns customer identity and simulated screening.
+Names and document references are required, limited to 128 characters, and must
+not contain control characters; no demo prefix is required. `DEMO-APPROVE-…`
+deterministically approves; any other valid reference receives a simulated
+rejection. This is a fixture, **not a KYC provider or compliance
 implementation**. Teller/customer-service can register and run KYC; auditor can
 only read status. All operations are issuer/tenant-scoped; customers and ops
 cannot access onboarding, and cross-bank routes return **403**.
@@ -366,24 +367,26 @@ Example optional profile (send fictional data only):
 ```
 
 - `kind`: `person` (optional `preferredName`) or `organization` (optional
-  `tradingName`); both require `legalName` starting `SYNTHETIC `.
+  `tradingName`); both require a nonblank `legalName` of at most 200 characters.
 - Up to 10 addresses: `residential`, `mailing`, `registered`, or `business`;
   `line1`, `city`, uppercase two-letter `country` required; `line2`, `region`,
   `postalCode` optional. Countries are syntax-checked, not address-verified.
-- Up to 10 contacts: email restricted to `example.com/net/org`, or deliberately
-  non-dialable phone `SYNTH-PHONE-` plus eight uppercase letters/digits.
+- Up to 10 contacts: syntactically valid email addresses at any domain or phone
+  numbers using digits and common separators. Existing `SYNTH-PHONE-` fixtures
+  remain accepted, but are not required.
 - Up to five unique country/type tax identifiers. Person: US/SSN, CA/SIN,
-  GB/NINO; organization: US/EIN, CA/BN, GB/UTR. Each must be
-  `SYNTH-{country}-{type}-` plus eight uppercase letters/digits; actual tax numbers
-  and masked values are rejected. Responses contain **only** `maskedValue`,
-  e.g. `SYNTH-US-SSN-****EF12`, never the submitted `value`.
+  GB/NINO; organization: US/EIN, CA/BN, GB/UTR. Values are nonblank, at most
+  40 letters, digits, spaces or hyphens; no synthetic marker is required.
+  Masked values are rejected. Responses contain **only** `maskedValue`,
+  e.g. `US-SSN-****6789`, never the submitted `value`; values of four or fewer
+  characters are fully masked. This is syntax validation, not tax verification.
 - `GET /api/tenants/{tenantId}/parties/{partyId}/profile`: teller,
   customer-service, auditor; customers may read only their validated `party_id`
   (non-owner **403**). Missing profile **404**. `ops` has no access.
 - `PUT` on that same route: teller/customer-service only, body
   `{"profile":{...}}`, full replacement, **200** masked profile. Omitted
   collections become empty; omit/clear tax collections to remove identifiers.
-  Supply synthetic originals when retaining identifiers, not masked read values.
+  Supply original values when retaining identifiers, not masked read values.
   Missing Party **404**; invalid profile **400** without partial writes.
   Wrong bank/role **403**, no token **401**.
 
@@ -391,8 +394,9 @@ Registration idempotency includes the profile; replay never overwrites later
 edits. Profile changes do not rerun KYC or change eligibility. This intentionally
 small model has no profile history, verification, beneficial ownership, uniqueness
 registry, field encryption, or concurrency/version API (replacement is
-last-write-wins). Raw synthetic identifiers exist only in the Party document;
-masking is an API boundary, not encryption. No real PII should ever be submitted.
+last-write-wins). Raw identifiers exist only in the Party document;
+masking is an API boundary, not encryption. This remains a local example, not a
+production identity or financial service.
 
 ## Synthetic account-to-journal demo
 

@@ -39,13 +39,36 @@ public sealed class PartyDomainInvariantTests
         Assert.Equal(expectedState, party.State);
     }
 
-    [Fact]
-    public void SyntheticKycRejectsNonSyntheticInputsBeforeProducingADecision()
+    [Theory]
+    [InlineData("Ada", "DEMO-APPROVE-001", true)]
+    [InlineData("O'Connor", "REF-001", false)]
+    [InlineData("李", "1", false)]
+    public void OrdinaryNamesAndReferencesUseTheSameSimulatedDecision(string name, string document, bool approved)
     {
-        const string invalidName = "NOT-SYNTHETIC-NAME";
-        const string invalidDocument = "NOT-SYNTHETIC-DOCUMENT";
+        Assert.True(SyntheticKycRules.IsValidInput(name, document));
+        Assert.Equal(approved, SyntheticKycRules.Evaluate(name, document).Approved);
+    }
 
-        Assert.False(SyntheticKycRules.IsSynthetic(invalidName, invalidDocument));
-        Assert.Throws<ArgumentException>(() => SyntheticKycRules.Evaluate(invalidName, invalidDocument));
+    [Theory]
+    [InlineData(null, "REF-001")]
+    [InlineData("", "REF-001")]
+    [InlineData(" ", "REF-001")]
+    [InlineData("Ada\nExample", "REF-001")]
+    [InlineData("Ada", null)]
+    [InlineData("Ada", "")]
+    [InlineData("Ada", " ")]
+    [InlineData("Ada", "REF-\t001")]
+    public void KycRejectsMissingOrControlCharacterInputsBeforeProducingADecision(string? name, string? document)
+    {
+        Assert.False(SyntheticKycRules.IsValidInput(name, document));
+        Assert.Throws<ArgumentException>(() => SyntheticKycRules.Evaluate(name!, document!));
+    }
+
+    [Fact]
+    public void KycPreservesInputLengthBounds()
+    {
+        Assert.True(SyntheticKycRules.IsValidInput(new string('a', 128), new string('1', 128)));
+        Assert.False(SyntheticKycRules.IsValidInput(new string('a', 129), "REF"));
+        Assert.False(SyntheticKycRules.IsValidInput("Ada", new string('1', 129)));
     }
 }

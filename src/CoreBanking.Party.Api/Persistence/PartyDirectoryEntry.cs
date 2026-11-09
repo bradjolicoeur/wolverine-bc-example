@@ -102,10 +102,11 @@ public static class PartyDirectoryMaterializer
         values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
 
     private static string? MaskDocumentReference(string? document) =>
-        string.IsNullOrWhiteSpace(document) ? null : $"DEMO-****{LastFour(document)}";
+        string.IsNullOrWhiteSpace(document) ? null :
+            $"{(document.StartsWith("DEMO-", StringComparison.Ordinal) ? "DEMO-" : "")}****{(document.Length > 4 ? LastFour(document) : "")}";
 
     private static string? MaskReference(string? document) =>
-        string.IsNullOrWhiteSpace(document) ? null : $"••{LastFour(document)}";
+        string.IsNullOrWhiteSpace(document) ? null : $"••{(document.Length > 4 ? LastFour(document) : "")}";
 
     private static string LastFour(string document)
     {

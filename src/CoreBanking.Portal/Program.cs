@@ -354,7 +354,7 @@ bff.MapPost("/party/onboard", async (
     if (csrfError is not null) return csrfError;
     if (request.PartyId == Guid.Empty || string.IsNullOrWhiteSpace(request.SyntheticName) ||
         string.IsNullOrWhiteSpace(request.SyntheticDocument))
-        return Results.BadRequest(new { error = "Provide a synthetic name and DEMO document; Party validates the synthetic-data rules." });
+        return Results.BadRequest(new { error = "Provide a customer name and document reference; Party validates the input." });
     var tenant = PortalIdentity.RequireTenant(context.User, tenants);
     var key = PortalHttp.ReadIdempotencyKey(context.Request);
     if (key.Invalid) return Results.BadRequest(new { error = "Idempotency-Key must contain 1–128 printable ASCII characters." });

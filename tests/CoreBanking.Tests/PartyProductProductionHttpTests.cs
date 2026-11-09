@@ -28,9 +28,9 @@ public sealed class PartyProductProductionHttpTests(AspireFixture fixture, Party
     private static string ProductPath(string tenant) => $"/api/tenants/{tenant}/products";
     private static string OtherBank(string tenant) => tenant == "demobank" ? "harborcu" : "demobank";
     private static ProductionProductTerms Terms => new(SyntheticTestData.BusinessDate, "USD", 0.025m, [], "Actual365", "ToEven");
-    private static PartyProfileData Profile(string tenant) => new("person", $"SYNTHETIC {tenant} HTTP profile");
+    private static PartyProfileData Profile(string tenant) => new("person", $"{tenant} HTTP profile", PreferredName: "Ada");
     private static RegisterPartyRequest Registration(string tenant, Guid id) =>
-        new(SyntheticTestData.PartyName(id, true), SyntheticTestData.PartyDocument(id, true), id, Profile(tenant));
+        new("Ada O'Connor", SyntheticTestData.PartyDocument(id, true), id, Profile(tenant));
 
     [Fact]
     public void ProductionStartupRegistersBothContextsReadinessPersistenceAndOnlyDefinedRoutes()
@@ -86,7 +86,7 @@ public sealed class PartyProductProductionHttpTests(AspireFixture fixture, Party
         using (var other = contexts.Party.DocumentStore().QuerySession(OtherBank(tenant)))
             Assert.Null(await other.Events.AggregateStreamAsync<CoreBanking.Party.Api.Domain.Party>(id, token: Cancellation));
 
-        var replacement = Profile(tenant) with { LegalName = $"SYNTHETIC {tenant} replaced" };
+        var replacement = Profile(tenant) with { LegalName = $"{tenant} replaced" };
         var updated = await SendAsync(contexts.Party, "PUT", $"{path}/profile", token, 200,
             new UpdatePartyProfileRequest(replacement));
         Assert.Equal(replacement.LegalName, (await updated.ReadAsJsonAsync<GetPartyProfileResponse>())!.LegalName);

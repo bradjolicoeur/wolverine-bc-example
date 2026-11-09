@@ -51,7 +51,7 @@ public sealed class SyntheticTestDataContractTests
     }
 
     [Fact]
-    public void IntegrationScopesRemainUniqueAndPartyLabelsRemainSynthetic()
+    public void IntegrationScopesRemainUniqueAndPartyFixturesRemainValid()
     {
         var partyId = SyntheticTestData.NewEntityId();
         var secondPartyId = SyntheticTestData.NewEntityId();
@@ -60,7 +60,8 @@ public sealed class SyntheticTestDataContractTests
         Assert.NotEqual(
             SyntheticTestData.NewUniqueResourceName("queue"),
             SyntheticTestData.NewUniqueResourceName("queue"));
-        Assert.StartsWith("SYNTHETIC APPROVE ", SyntheticTestData.PartyName(partyId, approved: true));
+        Assert.True(CoreBanking.DemoFixtures.SyntheticKycRules.IsValidInput(
+            SyntheticTestData.PartyName(partyId, approved: true), SyntheticTestData.PartyDocument(partyId, approved: true)));
         Assert.StartsWith("DEMO-APPROVE-", SyntheticTestData.PartyDocument(partyId, approved: true));
     }
 }

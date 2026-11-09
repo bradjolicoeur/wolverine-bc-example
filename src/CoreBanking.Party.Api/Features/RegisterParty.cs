@@ -24,8 +24,8 @@ public static class RegisterPartyHandler
         IMessageContext messages, CancellationToken cancellationToken, PartyProfileData? profile = null,
         DeliveryOptions? delivery = null)
     {
-        if (command.PartyId == Guid.Empty || !SyntheticKycRules.IsSynthetic(command.SyntheticName, command.SyntheticDocument))
-            throw new ArgumentException("A non-empty party id and explicitly synthetic fixtures are required.");
+        if (command.PartyId == Guid.Empty || !SyntheticKycRules.IsValidInput(command.SyntheticName, command.SyntheticDocument))
+            throw new ArgumentException("A non-empty party id and valid name and document reference are required.");
         if (command.IdempotencyId is not null)
         {
             var prior = await session.LoadAsync<PartyRegistrationIdempotency>(command.IdempotencyId, cancellationToken);
