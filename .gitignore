@@ -89,6 +89,12 @@ aspire.config.json
 artifacts/
 .artifacts/
 
+# Keep demo media while continuing to ignore generated build artifacts.
+!/artifacts/
+/artifacts/*
+!/artifacts/human-demo-20261109/
+/artifacts/**/.DS_Store
+
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
 
