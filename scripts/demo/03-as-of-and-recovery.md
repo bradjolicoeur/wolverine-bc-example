@@ -27,11 +27,9 @@ does not reset or purge data.
   delays and all non-demo exception policies remain unchanged. The control
   remains off unless `DemoFaults:Enabled=true` is explicitly supplied.
 - Complete the [first-account walkthrough](01-open-account.md) and use its
-  freshly opened synthetic USD account before any accrual has been posted to
-  that account. The as-of replay currently handles account opening, deposits,
-  withdrawals, holds, and lifecycle events; it does not handle
-  `AccountAccrualPosted`. Do not select an account whose stream already contains
-  accrual events for this query.
+  synthetic USD account. Recorded-time replay handles reference assignment and
+  accrual events as well as opening, deposits, withdrawals, holds and lifecycle
+  events. Ensure the baseline includes all existing history before depositing.
 - Supply short-lived local tokens as inherited process environment variables:
   `DEMO_TELLER_TOKEN`, `DEMO_OPS_TOKEN`, and `DEMO_AUDITOR_TOKEN`. The requests
   never fetch or print token responses. Obtain them through a private,
@@ -55,6 +53,10 @@ does not reset or purge data.
   desired, first verify in the documented read-only event inspection that this
   date's product batch key has not already completed. The Finance EOD fault is
   armed separately and does not target this daily-run key.
+- Set a unique non-secret `DEMO_RUN_ID` for the required EOD and daily HTTP
+  admission keys. The daily replay uses a fresh admission key with the same
+  business payload; reusing the original admission key only replays the HTTP
+  acceptance and does not exercise downstream business-key replay.
 
 The as-of boundary is persisted event `Timestamp` (recorded time). The
 `businessDate` and `OccurredAt` values in account events are separate business
@@ -163,8 +165,8 @@ Development-only; do not modify retry policies for real failure classes.
 
 The account balance endpoint implements recorded-time replay, but it is not a
 general event-browser API: an account stream containing an event type not
-handled by the endpoint's replay switch (including `AccountAccrualPosted`)
-cannot be used for this walkthrough. The daily-run endpoint acknowledges
+handled by the endpoint's replay switch cannot be used for this walkthrough.
+The daily-run endpoint acknowledges
 enqueueing only; there is no public HTTP batch-status, event-history, or queue
 replay route. E8 documents the verified test behavior and the available
 read-only inspection surfaces, including limits on live consumer visibility.

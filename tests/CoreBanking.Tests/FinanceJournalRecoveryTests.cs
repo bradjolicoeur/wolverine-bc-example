@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CoreBanking.Accounts.Contracts;
+using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.Finance.Service;
 using CoreBanking.Finance.Service.Persistence;
 using CoreBanking.ServiceDefaults;
@@ -203,6 +204,44 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
                 });
         }
 
+        public Task<ITrackedSession> SendAccountTransactionAsync(
+            AccountTransactionPostedV1 message, string correlationId, bool expectFailure = false)
+        {
+            var bank = BankTenantRegistry.DevelopmentBanks.Single(tenant => tenant.TenantId == message.TenantId);
+            var options = new DeliveryOptions
+            {
+                TenantId = message.TenantId,
+                CorrelationId = correlationId
+            }
+                .WithHeader("tenant_id", message.TenantId)
+                .WithHeader("issuer", bank.Issuer)
+                .WithHeader("actor", "teller1")
+                .WithHeader("actor_id", "synthetic-subject")
+                .WithHeader("actor_kind", "human")
+                .WithHeader("authenticated_service_id", "accounts-service")
+                .WithHeader("publisher", "CoreBanking.Accounts.Api")
+                .WithHeader("source_event_id", message.SourceEventId.ToString("D"));
+
+            var tracking = _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30));
+            if (expectFailure) tracking = tracking.DoNotAssertOnExceptionsDetected();
+            return tracking.ExecuteAndWaitAsync(context =>
+                {
+                    context.UserName = "teller1";
+                    context.CorrelationId = correlationId;
+                    return context.SendAsync(message, options);
+                });
+        }
+
+        public async Task<string?> DeadLetterExceptionTypeAsync(string tenant, Guid envelopeId)
+        {
+            await using var connection = new NpgsqlConnection(_connectionStrings[$"finance-{tenant}"]);
+            await connection.OpenAsync(Cancellation);
+            await using var command = new NpgsqlCommand(
+                $"select exception_type from \"{_schema}\".wolverine_dead_letters where id = @id", connection);
+            command.Parameters.AddWithValue("id", envelopeId);
+            return await command.ExecuteScalarAsync(Cancellation) as string;
+        }
+
         private async Task<IMessageStore> MessageStoreForAsync(string tenant) =>
             Assert.Single(await _host.Services.GetRequiredService<Wolverine.Runtime.IWolverineRuntime>()
                 .Stores.FindForTenantAsync(tenant));
@@ -291,12 +330,14 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
                             TimeSpan.FromMilliseconds(200),
                             TimeSpan.FromMilliseconds(500))
                         .Then.MoveToErrorQueue();
+                    options.Policies.OnException<SourceEventConflictException>().MoveToErrorQueue();
                     if (accountOpenedScenario)
                     {
                         // Simulate Accounts after trusted ingress; the Finance handler and store remain production code.
                         options.EnableRelayOfUserName = true;
                         options.Policies.UseDurableLocalQueues();
                         options.Discovery.IncludeType(typeof(AccountOpenedHandler));
+                        options.Discovery.IncludeType(typeof(AccountTransactionPostedHandler));
                     }
                     options.Discovery.IncludeType<JournalPostingProbeHandler>();
                     options.Discovery.IncludeType(typeof(IssueStatementHandler));

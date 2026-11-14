@@ -135,6 +135,9 @@ public static class GetAccountBalanceEndpoint
             case AccountOpened opened:
                 account.Apply(opened);
                 break;
+            case AccountDisplayReferenceAssigned assigned:
+                account.Apply(assigned);
+                break;
             case AccountDepositPosted deposit:
                 account.Apply(deposit);
                 break;
@@ -146,6 +149,9 @@ public static class GetAccountBalanceEndpoint
                 break;
             case AccountFundsHoldReleased release:
                 account.Apply(release);
+                break;
+            case AccountAccrualPosted accrual:
+                account.Apply(accrual);
                 break;
             case AccountFrozen frozen:
                 account.Apply(frozen);

@@ -182,7 +182,11 @@ internal sealed class IdentityProbe(AspireFixture fixture)
                     if ((long)(await ScalarAsync(resource, """
                         select count(*) from mt_streams s
                         left join mt_doc_accountbalancereadmodel b on b.id = s.id
-                        where coalesce((b.data->>'StreamVersion')::bigint, 0) < s.version
+                        where exists (
+                            select 1 from mt_events e
+                            where e.stream_id = s.id and e.type = 'account_opened'
+                        )
+                          and coalesce((b.data->>'StreamVersion')::bigint, 0) < s.version
                         """))! != 0)
                         return false;
                 return true;

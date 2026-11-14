@@ -14,18 +14,18 @@ public sealed class HttpIdempotencyTests(AspireFixture fixture)
         await probe.StartCaptureAsync();
         var token = await DemoIdentity.Load().GetAccessTokenAsync(fixture.Keycloak, "teller1");
         var key = Guid.NewGuid().ToString("N");
-        var accountsBefore = (long)(await probe.ScalarAsync("accounts-demobank", "select count(*) from mt_streams"))!;
         var first = await probe.OpenAsync(token, key);
         Assert.Equal(HttpStatusCode.Created, first.Status);
         Assert.NotNull(first.Id);
+        await probe.WaitForJournalAsync("demobank", first.Id.Value);
+        var accountEventCount = await probe.CountAsync("accounts-demobank", "mt_events", first.Id.Value);
+        Assert.Equal(2, accountEventCount);
         var repeated = await probe.OpenAsync(token, key);
         Assert.Equal(HttpStatusCode.Created, repeated.Status);
         Assert.Equal(first.Id, repeated.Id);
         Assert.Equal(first.Body, repeated.Body);
-        Assert.Equal(accountsBefore + 1, await probe.ScalarAsync("accounts-demobank", "select count(*) from mt_streams"));
-        await probe.WaitForJournalAsync("demobank", first.Id.Value);
+        Assert.Equal(accountEventCount, await probe.CountAsync("accounts-demobank", "mt_events", first.Id.Value));
         Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_streams", first.Id.Value));
-        Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_events", first.Id.Value));
         Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_streams", first.Id.Value));
         Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_events", first.Id.Value));
 
@@ -94,7 +94,8 @@ public sealed class HttpIdempotencyTests(AspireFixture fixture)
             await probe.WaitForJournalAsync(tenant, opened.Id!.Value);
             foreach (var context in new[] { "accounts", "finance" })
             {
-                Assert.Equal(1, await probe.CountAsync($"{context}-{tenant}", "mt_events", opened.Id.Value));
+                Assert.Equal(context == "accounts" ? 2 : 1,
+                    await probe.CountAsync($"{context}-{tenant}", "mt_events", opened.Id.Value));
                 Assert.Equal(0, await probe.CountAsync($"{context}-{tenant}", "mt_events", otherId));
             }
         }

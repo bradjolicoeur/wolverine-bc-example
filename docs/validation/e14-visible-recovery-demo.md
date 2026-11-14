@@ -113,6 +113,10 @@ All identifiers and amounts below are generated demo data.
 - The account transaction projection reported **StreamVersion 3** and
   **ProjectionPosition 3**. Its exact transaction list contained opening
   USD 125.50, deposit USD 1.00, and the one interest transaction USD 0.01.
+  This is historical evidence from before opening appended a separate display
+  reference event. In a fresh run today those same account facts produce
+  stream version 4; the reference assignment advances projection metadata but
+  adds no transaction or monetary movement.
 - Read-only Finance journal lookups returned **200** for all three
   operation-linked IDs: account ID (opening), deposit source ID, and interest
   source ID. Each journal had two balanced lines:

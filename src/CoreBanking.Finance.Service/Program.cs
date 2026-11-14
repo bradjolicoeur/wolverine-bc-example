@@ -43,6 +43,7 @@ builder.Host.UseWolverine(options =>
 {
     options.ServiceName = "CoreBanking.Finance.Service";
     options.EnableRelayOfUserName = true;
+    options.Policies.OnException<SourceEventConflictException>().MoveToErrorQueue();
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedBankTenantException>().MoveToErrorQueue();
     options.Policies.OnException<DevelopmentDemoFaultException>()

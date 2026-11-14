@@ -1,12 +1,14 @@
 # VS Code REST Client requests. Read 02-end-of-day.md before sending.
 # Send ONE request at a time; stop on unexpected responses. Never "Send All".
 # Required inherited process environment (no credentials belong in this file):
-# DEMO_TELLER_TOKEN, DEMO_OPS_TOKEN, DEMO_AUDITOR_TOKEN, DEMO_ACCOUNT_ID.
+# DEMO_TELLER_TOKEN, DEMO_OPS_TOKEN, DEMO_AUDITOR_TOKEN, DEMO_ACCOUNT_ID,
+# DEMO_RUN_ID (unique non-secret admission namespace).
 # After inspecting account transactions, set DEMO_ACCRUAL_SOURCE_EVENT_ID privately.
 @tellerToken = {{$processEnv DEMO_TELLER_TOKEN}}
 @opsToken = {{$processEnv DEMO_OPS_TOKEN}}
 @auditorToken = {{$processEnv DEMO_AUDITOR_TOKEN}}
 @accountId = {{$processEnv DEMO_ACCOUNT_ID}}
+@runId = {{$processEnv DEMO_RUN_ID}}
 @accrualSourceEventId = {{$processEnv DEMO_ACCRUAL_SOURCE_EVENT_ID}}
 @financeBase = http://localhost:18082
 @accrualsBase = http://localhost:18087
@@ -17,10 +19,11 @@
 
 ### 1. Submit one Finance EOD job request.
 # 202 returns a newly generated jobId. This is job acceptance only.
-# Do not repeat this POST: each request gets a different jobId and audit event.
+# Send once; use a fresh admission key for each distinct EOD job.
 # @name triggerEod
 POST {{financeBase}}/api/ops/eod
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-eod
 Content-Type: application/json
 
 {
@@ -38,6 +41,7 @@ Authorization: Bearer {{opsToken}}
 # @name runDailyAccrual
 POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-daily
 Content-Type: application/json
 
 {

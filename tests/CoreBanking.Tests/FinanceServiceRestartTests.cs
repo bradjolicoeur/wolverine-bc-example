@@ -87,7 +87,7 @@ public sealed class FinanceServiceRestartTests(AspireFixture fixture, ITestOutpu
             await probe.WaitForHandledAsync(messageId);
             await probe.WaitForJournalAsync("demobank", opened.Id.Value);
             Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_streams", opened.Id.Value));
-            Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_events", opened.Id.Value));
+            Assert.Equal(2, await probe.CountAsync("accounts-demobank", "mt_events", opened.Id.Value));
             Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_streams", opened.Id.Value));
             Assert.Equal(1, await probe.CountAsync("finance-demobank", "mt_events", opened.Id.Value));
 

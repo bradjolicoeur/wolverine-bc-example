@@ -113,11 +113,12 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
         var beforeReplayVersion2 = await EventCountAsync("accruals-demobank", AccrualStreamId(version2NextDayKey));
         var beforeReplayAccount = await durability.CountAsync("accounts-demobank", "mt_events", actual365AwayAccount);
         var beforeReplayFinance = await durability.CountAsync("finance-demobank", "mt_events", version2SourceEventId);
+        var handledBeforeReplay = await ReadDailyEnvelopesAsync();
         await RequestDailyAsync("demobank", ops, DayAfterLeapDay);
 
-        await DurabilityProbe.UntilAsync(async () =>
-            await EventCountAsync("accruals-demobank", AccrualStreamId(version2NextDayKey)) == beforeReplayVersion2,
-            "Duplicate daily run left its batch checkpoint unchanged");
+        await WaitForDailyReplayHandledAsync(handledBeforeReplay);
+        Assert.Equal(beforeReplayVersion2,
+            await EventCountAsync("accruals-demobank", AccrualStreamId(version2NextDayKey)));
         Assert.Equal(beforeReplayAccount,
             await durability.CountAsync("accounts-demobank", "mt_events", actual365AwayAccount));
         Assert.Equal(beforeReplayFinance,
@@ -192,6 +193,17 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
         Assert.Single(EventsOfType(accountEvents, "account_accrual_posted"));
         Assert.Equal(1, await EventCountAsync("finance-demobank", sourceEventId));
 
+        var beforeReplayBatch = await EventCountAsync("accruals-demobank", AccrualStreamId(runKey));
+        var beforeReplayAccount = await EventCountAsync("accounts-demobank", accountId);
+        var handledBeforeReplay = await ReadDailyEnvelopesAsync();
+        await RequestDailyAsync("demobank", ops, LeapDay);
+        await WaitForDailyReplayHandledAsync(handledBeforeReplay);
+        Assert.Equal(beforeReplayBatch, await EventCountAsync("accruals-demobank", AccrualStreamId(runKey)));
+        Assert.Equal(beforeReplayAccount, await EventCountAsync("accounts-demobank", accountId));
+        Assert.Equal(1, await EventCountAsync("finance-demobank", sourceEventId));
+        Assert.Equal(accrualsFaultsBefore + 1,
+            await ReadFaultCountAsync(accruals, "/api/dev/faults/accruals/daily", ops));
+
         JsonDocument? currentBalance = null;
         await DurabilityProbe.UntilAsync(async () =>
         {
@@ -258,11 +270,54 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opsToken);
-        request.Headers.Add("Idempotency-Key", $"{tenant}:{businessDate:yyyy-MM-dd}:Daily:calc-v1");
+        // Exercise the workflow's stable business key, not the HTTP admission receipt cache.
+        request.Headers.Add("Idempotency-Key", $"{tenant}:{businessDate:yyyy-MM-dd}:Daily:calc-v1:{Guid.NewGuid():N}");
         using var response = await accruals.SendAsync(request, Cancellation);
         var responseBody = await response.Content.ReadAsStringAsync(Cancellation);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted,
             $"Daily accrual request returned {(int)response.StatusCode} ({response.StatusCode}): {responseBody}");
+    }
+
+    private async Task<JsonElement[]> ReadDailyEnvelopesAsync()
+    {
+        var envelopes = new List<JsonElement>();
+        foreach (var resource in new[] { "accruals-master", "accruals-demobank" })
+        {
+            await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync(resource));
+            await connection.OpenAsync(Cancellation);
+            await using var command = new NpgsqlCommand("""
+                select coalesce(jsonb_agg(jsonb_build_object(
+                    'id', id, 'status', status, 'messageType', message_type)), '[]'::jsonb)::text
+                from wolverine_incoming_envelopes
+                where message_type like '%StartDailyAccrual%'
+                   or message_type like '%RunDailyAccrualV1%'
+                   or message_type like '%DispatchAccrualBatch%'
+                """, connection);
+            using var document = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(Cancellation))!);
+            envelopes.AddRange(document.RootElement.EnumerateArray().Select(item => item.Clone()));
+        }
+        return envelopes.ToArray();
+    }
+
+    private async Task WaitForDailyReplayHandledAsync(JsonElement[] beforeReplay)
+    {
+        var previousIds = beforeReplay.Select(item => Property(item, "id").GetGuid()).ToHashSet();
+        await DurabilityProbe.UntilAsync(async () =>
+        {
+            var replay = (await ReadDailyEnvelopesAsync())
+                .Where(item => !previousIds.Contains(Property(item, "id").GetGuid())).ToArray();
+            var roots = replay.Where(item =>
+                Property(item, "messageType").GetString()!.Contains("StartDailyAccrual", StringComparison.Ordinal))
+                .ToArray();
+            var runs = replay.Where(item =>
+                Property(item, "messageType").GetString()!.Contains("RunDailyAccrualV1", StringComparison.Ordinal))
+                .ToArray();
+            var dispatches = replay.Where(item =>
+                Property(item, "messageType").GetString()!.Contains("DispatchAccrualBatch", StringComparison.Ordinal))
+                .ToArray();
+            return roots.Length == 1 && runs.Length > 0 && dispatches.Length == runs.Length &&
+                   replay.All(item => Property(item, "status").GetString() == "Handled");
+        }, "The fresh daily replay root, product runs, and dispatches have durable Handled acknowledgements");
     }
 
     private static async Task<int> ReadFaultCountAsync(HttpClient client, string path, string token)

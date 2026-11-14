@@ -37,6 +37,11 @@ provide a multi-stage completion status.
   matching account transaction's `sourceEventId`. Keep this GUID private to
   the local process environment; do not save it in this file. Remove the
   credentials from the environment after use.
+- Set a unique non-secret `DEMO_RUN_ID` for HTTP admission keys. Each process
+  POST requires one 1–128 character printable non-space ASCII `Idempotency-Key`.
+  The same admission key and payload return the original 202 without publishing
+  another root command; a different payload conflicts. A fresh admission key
+  is needed to exercise a downstream business-key replay.
 
 The tenant and business date are deliberately fixed to `demobank` and
 `2026-10-30` (`America/New_York`, calculation version 1). This example date is
@@ -55,8 +60,8 @@ root stable key shown; do not submit a different key for this tenant/date.
 
 | Step | Request and expected evidence |
 | --- | --- |
-| 1–2: Finance EOD acceptance | Submit the Finance endpoint **once** with the `ops` token and `{"tenantId":"demobank"}`. Expect **202** with a generated `jobId`. Step 2 polls `GET /api/ops/eod/{jobId}` with the same `ops` token; **404** may precede **200**. The resulting record confirms `EndOfDayRunStarted` was committed and identifies the service actor and initiating ops user. This records acceptance only; it is not Accruals completion. Never repeat step 1 to poll: every POST creates a new random job id and separate audit event. |
-| 3: Accruals daily request | Separately send the fixed-date payload with the `ops` token. Expect **202** and `{runKey, status:"queued"}`. This is an enqueue acknowledgement, not completion. An identical stable run key replays the logical daily run; it does not make Finance's separate EOD POST idempotent. |
+| 1–2: Finance EOD acceptance | Submit the Finance endpoint **once** with the `ops` token, a fresh admission key, and `{"tenantId":"demobank"}`. Expect **202** with a generated `jobId`. Step 2 polls `GET /api/ops/eod/{jobId}` with the same `ops` token; **404** may precede **200**. The resulting record confirms `EndOfDayRunStarted` was committed and identifies the service actor and initiating ops user. This records acceptance only; it is not Accruals completion. Never repeat step 1 to poll: a fresh admission key creates a separate job. |
+| 3: Accruals daily request | Separately send the fixed-date payload with the `ops` token. Expect **202** and `{runKey, status:"queued"}`. This is an enqueue acknowledgement, not completion. The daily business key and the separate HTTP admission key serve different purposes; neither substitutes for the EOD job's own admission key. |
 | 4: Account projection | With the `teller` token, read `GET /api/accounts/{accountId}/transactions`. Find the transaction whose `operationKey` matches the exact account-interest pattern above and whose `businessDate` is `2026-10-30`; capture its `sourceEventId` for step 5. A changed total balance is not the acceptance test: compare this dated transaction and its source event, not the pre-existing opening balance. |
 | 5: Finance GL journal | With the `ops` token, read `/diagnostics/tenants/demobank/journals/{sourceEventId}`. **404** may precede **200** while the account accrual fact reaches Finance. The returned journal is keyed by the same `sourceEventId` and must have balanced interest-expense and deposit-liability lines for that account/currency. Do not assume a fixed amount if earlier account activity changed the basis. |
 | 6: Finance trial balance | With the `auditor` token, read `GET /api/finance/trial-balance`. Require **200** with `isCurrent=true`; inspect `projectionPosition >= projectionTargetPosition` and balanced lines per currency. `projectionTargetPosition` is the latest GL-journal event position. Do **not** compare `projectionPosition` to `eventStorePosition`, which can include unrelated Finance events such as EOD audit records. |

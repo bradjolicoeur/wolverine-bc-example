@@ -1,5 +1,27 @@
 # Core Banking integration tests
 
+## Account-reference regression validation — 2026-11-14
+
+The full `dotnet test CoreBanking.slnx --no-restore` run passed **747/747**
+with no failures or skipped tests: CoreBanking **611**, Contracts **67**, and
+Portal **69**. It ran with `ASPIRE_CONTAINER_RUNTIME=podman` and no competing
+AppHost. Existing `NU1507` package-source warnings remain.
+
+The fixes include reference-event balance watermarks and recorded-time replay,
+excluding allocator streams from balance readiness, and keeping account-event
+assertions consistent with opening plus reference assignment. Daily/month-end
+workflow replay tests use fresh HTTP admission keys with unchanged business
+keys, and require durable processing before asserting no additional writes.
+
+Direct local HTTP walkthrough checks also passed for account opening, EOD and
+daily accrual, recorded-time balance and automatic retry recovery, all 25 role
+checks, and USD/CAD/EUR month-end capitalization/replay and Finance close.
+The walkthroughs now include required product fields and HTTP admission keys;
+ops Finance reads follow the existing ops/auditor policy, not an auditor-only
+expectation. Validation-owned AppHosts and containers were stopped afterward.
+This does not cover the optional historical portal fixture, browser PKCE,
+optional statement issuance, or the pending-inbox visual capture during retry.
+
 The default Aspire fixture starts `CoreBanking.AppHost` once for its serialized
 test collection and disposes it after the suite. `AccrualBatchTests` uses a
 separate serialized Aspire collection with `DemoFaults:Enabled=true` passed

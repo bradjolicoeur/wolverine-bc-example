@@ -1,4 +1,5 @@
 using CoreBanking.Accounts.Api;
+using CoreBanking.Accounts.Api.Features;
 using JasperFx.Events;
 using Marten.Events;
 using Marten.Events.Aggregation;
@@ -64,6 +65,12 @@ public sealed class AccountBalanceProjection : SingleStreamProjection<AccountBal
             null,
             opened.Version,
             opened.Sequence));
+    }
+
+    public void Apply(IEvent<AccountDisplayReferenceAssigned> assigned, AccountBalanceReadModel balance)
+    {
+        balance.StreamVersion = assigned.Version;
+        balance.ProjectionPosition = assigned.Sequence;
     }
 
     public void Apply(IEvent<AccountDepositPosted> posted, AccountBalanceReadModel balance)

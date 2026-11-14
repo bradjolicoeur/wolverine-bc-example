@@ -8,6 +8,14 @@ duplicate account or Finance effects. This validates only
 [`03-as-of-and-recovery`](../../scripts/demo/03-as-of-and-recovery.md). It does
 not close E10-S2's “validate every walkthrough” acceptance item.
 
+**Current projection expectation (2026-11-14):** The evidence below predates
+the current account-opening flow, which appends an
+`AccountDisplayReferenceAssigned` event after `AccountOpened`. Fresh account
+streams have version 2 after opening, and the balance projection tracks that
+reference-only event without changing the balance or adding a transaction.
+Recorded-time replay also supports account reference assignments and accrual
+postings; the historical watermarks below describe only the run recorded then.
+
 ## Runtime and data provenance
 
 Before startup, ports `18080–18087` had no listeners, `podman ps -a` and
