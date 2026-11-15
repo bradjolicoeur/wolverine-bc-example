@@ -386,6 +386,9 @@ Portal tests. This includes isolated unit/Alba tests, Aspire integration and
 `PlatformSmokeTests`. The existing serialized Aspire collections and their full
 assertions remain unchanged. The `build-and-test` check requires all shards to
 succeed. Separate runners isolate their fixed ports and reduce peak memory per run.
+The CoreBanking test step uses workstation GC and a moderate GC memory-conservation
+setting for its .NET processes; no hard heap limit is imposed. Build servers are
+stopped before testing to release their memory.
 The Portal project build runs `npm ci` on a clean checkout, then typechecks and
 builds the client. The separate frontend Vitest and browser smoke commands
 documented in the root README are not part of this .NET solution test invocation.

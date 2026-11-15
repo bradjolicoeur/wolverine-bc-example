@@ -45,6 +45,9 @@ jobs:
         timeout-minutes: 10
         run: dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
 
+      - name: Stop build servers
+        run: dotnet build-server shutdown
+
       - name: Verify Docker is ready
         run: docker info --format '{{.ServerVersion}}'
 
@@ -65,6 +68,8 @@ jobs:
         timeout-minutes: 25
         env:
           TEST_SHARD: ${{ matrix.shard }}
+          DOTNET_gcServer: '0'
+          DOTNET_GCConserveMemory: '5'
         run: |
           (
             while true; do
