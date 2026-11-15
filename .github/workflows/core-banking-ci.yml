@@ -45,13 +45,27 @@ jobs:
 
       - name: Test full solution (Contracts, Portal, and Aspire integration)
         timeout-minutes: 25
-        run: >-
-          dotnet test CoreBanking.slnx
-          --configuration Release --no-build --no-restore
-          --logger "console;verbosity=normal"
-          --logger "trx;LogFilePrefix=tests"
-          --results-directory TestResults
-          -- RunConfiguration.TreatNoTestsAsError=true
+        run: |
+          (
+            while true; do
+              echo "=== Runner resources $(date -u +%FT%TZ) ==="
+              free -m
+              df -h /
+              if [ -r /sys/fs/cgroup/memory.events ]; then
+                cat /sys/fs/cgroup/memory.events
+              fi
+              ps -eo pid,comm,rss,pcpu --sort=-rss | sed -n '1,16p'
+              sleep 20
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          dotnet test CoreBanking.slnx \
+            --configuration Release --no-build --no-restore \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFilePrefix=tests" \
+            --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: Retain test reports, including on failure
         if: always()
