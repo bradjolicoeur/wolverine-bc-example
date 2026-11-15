@@ -10,9 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  test-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       DOTNET_NOLOGO: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
@@ -43,8 +48,23 @@ jobs:
       - name: Verify Docker is ready
         run: docker info --format '{{.ServerVersion}}'
 
-      - name: Test full solution (Contracts, Portal, and Aspire integration)
+      - name: Test Contracts and Portal
+        if: matrix.shard == 0
+        timeout-minutes: 5
+        run: |
+          dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=contracts.trx" --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+          dotnet test tests/CoreBanking.Portal.Tests/CoreBanking.Portal.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=portal.trx" --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Test CoreBanking shard
         timeout-minutes: 25
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
         run: |
           (
             while true; do
@@ -60,10 +80,12 @@ jobs:
           ) &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
-          dotnet test CoreBanking.slnx \
+          filter="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
+          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
             --configuration Release --no-build --no-restore \
+            --filter "$filter" \
             --logger "console;verbosity=normal" \
-            --logger "trx;LogFilePrefix=tests" \
+            --logger "trx;LogFileName=core-banking.trx" \
             --results-directory TestResults \
             -- RunConfiguration.TreatNoTestsAsError=true
 
@@ -71,7 +93,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: core-banking-test-results
+          name: core-banking-test-results-${{ matrix.shard }}
           path: TestResults/**/*.trx
           if-no-files-found: warn
           retention-days: 7
+
+  build-and-test:
+    if: always()
+    needs: test-shard
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every test shard
+        env:
+          SHARD_RESULT: ${{ needs.test-shard.result }}
+        run: test "$SHARD_RESULT" = success

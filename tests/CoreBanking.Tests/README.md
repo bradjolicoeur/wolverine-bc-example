@@ -220,8 +220,7 @@ Connection strings and bearer tokens stay in memory, application log providers
 are disabled for this in-process host, and assertions do not dump response
 bodies or authorization headers. See the
 [production-host evidence](../../docs/validation/e9-domain-tests.md#production-accounts-alba-and-persistence--2026-10-31).
-CI's unfiltered infrastructure stage already includes this class; do not add it
-to the infrastructure-free selector.
+CI's CoreBanking shards include this class.
 
 ### Production Party and Products HTTP coverage
 
@@ -270,8 +269,7 @@ run passed the same 108 cases in 1m40s; the final run includes the added
 tampered-signature and malformed-key assertions. Initial compilation errors in
 the new test code were corrected before either successful run.
 
-CI's existing unfiltered infrastructure stage already includes these tests.
-Do not add them to the fast selector. No full suite was rerun after this block;
+CI's CoreBanking shards include these tests. No full suite was rerun after this block;
 the historical 341/341 result is not post-change evidence. The later
 accumulated full suite passed 367/367, and Brad accepted the completed E9-S1
 example scope described above. See the
@@ -359,8 +357,7 @@ contributed 7 cases (both-bank persisted reads, policy/validation and queued
 triggers, plus route/readiness discovery); Accounts contributed 24 and
 Party/Products 13. Release build completed with **0 errors** and **16 NU1507
 package-source warnings**. No full suite was rerun at that stage: the historical 341/341
-result predates this block. CI's unfiltered infrastructure stage already
-includes the class; it remains outside the fast selector. The subsequent
+result predates this block. CI's CoreBanking shards include the class. The subsequent
 accumulated unfiltered run passed 367/367.
 
 Both in-process hosts are disposed before the fixture drops and verifies its
@@ -382,13 +379,13 @@ upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
 (currently `10.0.401`); the repository's `latestFeature` roll-forward policy
 remains unchanged.
 
-A single `ubuntu-24.04` GitHub-hosted job sets up .NET and Node.js 22, restores and
-builds the whole solution in Release, verifies Docker readiness, and tests the
-solution once without filters. This includes all `CoreBanking.Contracts.Tests`,
-`CoreBanking.Portal.Tests`, and `CoreBanking.Tests`, including isolated unit/Alba
-tests, Aspire integration and `PlatformSmokeTests`. Isolated tests are no longer
-run twice. The existing serialized Aspire collections and their full assertions
-remain unchanged; no additional AppHost is launched just for smoke tests.
+Six `ubuntu-24.04` GitHub-hosted jobs each restore and build the solution in
+Release and verify Docker readiness. Each discovers the CoreBanking test classes
+and runs a deterministic, disjoint shard; shard 0 also runs all Contracts and
+Portal tests. This includes isolated unit/Alba tests, Aspire integration and
+`PlatformSmokeTests`. The existing serialized Aspire collections and their full
+assertions remain unchanged. The `build-and-test` check requires all shards to
+succeed. Separate runners isolate their fixed ports and reduce peak memory per run.
 The Portal project build runs `npm ci` on a clean checkout, then typechecks and
 builds the client. The separate frontend Vitest and browser smoke commands
 documented in the root README are not part of this .NET solution test invocation.
@@ -408,21 +405,24 @@ AI skills tooling, not application restore.
 dotnet restore CoreBanking.slnx --source https://api.nuget.org/v3/index.json
 dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
 docker info --format '{{.ServerVersion}}'
-dotnet test CoreBanking.slnx --configuration Release --no-build --no-restore \
-  --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=tests" \
-  --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
+dotnet test tests/CoreBanking.Contracts.Tests --configuration Release --no-build --no-restore
+dotnet test tests/CoreBanking.Portal.Tests --configuration Release --no-build --no-restore
+for shard in 0 1 2 3 4 5; do
+  filter="$(python3 scripts/ci/test_shard_filter.py "$shard")"
+  dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
+    --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+done
 ```
 
-The solution test invocation uses `--configuration Release --no-build --no-restore`,
-normal console test logging, uniquely named TRX reports for each test project,
-and `RunConfiguration.TreatNoTestsAsError=true`.
+CI uses `--configuration Release --no-build --no-restore`, uniquely named TRX
+reports for each test project, and `RunConfiguration.TreatNoTestsAsError=true`.
 Failures propagate normally; there is no `continue-on-error` or retry masking.
-The overall job timeout is **45 minutes**; restore/build each allow 10 minutes,
-and the full solution test stage 25 minutes. The overall
+Each shard's overall job timeout is **45 minutes**; restore/build each allow 10
+minutes, and the CoreBanking test stage 25 minutes. The overall
 deadline also bounds setup and cleanup if several stages consume their limits.
 Console output is available in the named Actions steps. TRX files under
 `TestResults` are uploaded even after test failures
-as `core-banking-test-results`, retained for seven days; a failure before tests
+as `core-banking-test-results-<shard>`, retained for seven days; a failure before tests
 may leave no reports. No raw AppHost logs, tokens or memory dumps are uploaded.
 
 ### Simplified workflow validation — 2026-11-14
