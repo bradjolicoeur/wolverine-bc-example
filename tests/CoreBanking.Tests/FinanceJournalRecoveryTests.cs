@@ -172,6 +172,7 @@ public sealed partial class FinanceJournalRecoveryTests(AspireFixture fixture)
 
         public IMessageBus Bus => _host.Services.GetRequiredService<IMessageBus>();
         public IDocumentStore Store => _store;
+        public IProjectionCoordinator Coordinator => _host.Services.GetRequiredService<IProjectionCoordinator>();
         public string Schema => _schema;
         public ValueTask<IProjectionDaemon> DaemonAsync(string tenant) =>
             _host.Services.GetRequiredService<IProjectionCoordinator>().DaemonForDatabase(tenant);
