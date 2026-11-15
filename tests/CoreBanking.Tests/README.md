@@ -381,8 +381,9 @@ remains unchanged.
 
 Seven `ubuntu-24.04` GitHub-hosted jobs each restore and build the solution in
 Release and verify Docker readiness. Each discovers the CoreBanking test classes
-and runs a deterministic, disjoint shard; shard 0 also runs all Contracts and
-Portal tests. The Finance recovery harness runs in its own shard to limit memory
+and runs a deterministic, disjoint shard in two sequential test processes; shard
+0 also runs all Contracts and Portal tests. The Finance recovery harness runs
+alone in its own single-process shard to limit memory
 accumulation from repeatedly starting isolated hosts. This includes isolated
 unit/Alba tests, Aspire integration and
 `PlatformSmokeTests`. The existing serialized Aspire collections and their full
@@ -413,9 +414,11 @@ docker info --format '{{.ServerVersion}}'
 dotnet test tests/CoreBanking.Contracts.Tests --configuration Release --no-build --no-restore
 dotnet test tests/CoreBanking.Portal.Tests --configuration Release --no-build --no-restore
 for shard in 0 1 2 3 4 5 6; do
-  filter="$(python3 scripts/ci/test_shard_filter.py "$shard")"
-  dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
-    --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+  filters="$(python3 scripts/ci/test_shard_filter.py "$shard")"
+  while IFS= read -r filter; do
+    dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
+      --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+  done <<< "$filters"
 done
 ```
 

@@ -85,14 +85,18 @@ jobs:
           ) &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
-          filter="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
-          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
-            --configuration Release --no-build --no-restore \
-            --filter "$filter" \
-            --logger "console;verbosity=normal" \
-            --logger "trx;LogFileName=core-banking.trx" \
-            --results-directory TestResults \
-            -- RunConfiguration.TreatNoTestsAsError=true
+          filters="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
+          part=0
+          while IFS= read -r filter; do
+            dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+              --configuration Release --no-build --no-restore \
+              --filter "$filter" \
+              --logger "console;verbosity=normal" \
+              --logger "trx;LogFileName=core-banking-$part.trx" \
+              --results-directory TestResults \
+              -- RunConfiguration.TreatNoTestsAsError=true
+            part=$((part + 1))
+          done <<< "$filters"
 
       - name: Retain test reports, including on failure
         if: always()

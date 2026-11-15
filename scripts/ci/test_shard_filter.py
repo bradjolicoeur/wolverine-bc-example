@@ -62,5 +62,15 @@ sizes.append(classes[ISOLATED_CLASS])
 if not buckets[shard]:
     raise ValueError(f"Shard {shard} has no test classes")
 
-print(f"Shard {shard}: {sizes[shard]} discovered test cases", file=sys.stderr)
-print("|".join(f"FullyQualifiedName~{name}." for name in buckets[shard]))
+parts = [[] for _ in range(1 if shard == BALANCED_SHARDS else 2)]
+part_sizes = [0] * len(parts)
+for name in sorted(buckets[shard], key=lambda name: (-classes[name], name)):
+    index = min(range(len(parts)), key=lambda i: (part_sizes[i], i))
+    parts[index].append(name)
+    part_sizes[index] += classes[name]
+
+for index, part in enumerate(parts):
+    if not part:
+        raise ValueError(f"Shard {shard}, part {index} has no test classes")
+    print(f"Shard {shard}, part {index}: {part_sizes[index]} discovered test cases", file=sys.stderr)
+    print("|".join(f"FullyQualifiedName~{name}." for name in part))
