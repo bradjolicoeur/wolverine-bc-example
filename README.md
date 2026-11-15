@@ -675,7 +675,7 @@ remains the local shared-credential boundary described above, not signed delegat
 [Core Banking CI](.github/workflows/core-banking-ci.yml) restores and builds
 `CoreBanking.slnx` with the SDK pinned by `global.json`, runs contracts and
 Portal tests plus all CoreBanking tests (including Aspire integration and AppHost
-smoke tests) across six isolated Ubuntu Docker runners. Node.js 22 builds the
+smoke tests) across seven isolated Ubuntu Docker runners. Node.js 22 builds the
 Portal client. Restore uses nuget.org
 only; no JasperFx feed credentials, repository secrets or commercial license are
 required. The job is bounded to 45 minutes.

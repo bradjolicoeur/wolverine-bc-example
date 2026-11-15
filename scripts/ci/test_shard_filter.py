@@ -4,7 +4,9 @@ import sys
 from collections import Counter
 
 
-SHARDS = 6
+BALANCED_SHARDS = 6
+SHARDS = BALANCED_SHARDS + 1
+ISOLATED_CLASS = "CoreBanking.Tests.FinanceJournalRecoveryTests"
 shard = int(sys.argv[1])
 if not 0 <= shard < SHARDS:
     raise ValueError(f"Shard must be between 0 and {SHARDS - 1}")
@@ -40,12 +42,22 @@ for name in classes:
         if name != other and f"{name}." in f"{other}.":
             raise ValueError(f"Class filters would overlap: {name} and {other}")
 
-buckets = [[] for _ in range(SHARDS)]
-sizes = [0] * SHARDS
+buckets = [[] for _ in range(BALANCED_SHARDS)]
+sizes = [0] * BALANCED_SHARDS
 for name, count in sorted(classes.items(), key=lambda item: (-item[1], item[0])):
-    index = min(range(SHARDS), key=lambda i: (sizes[i], i))
+    index = min(range(BALANCED_SHARDS), key=lambda i: (sizes[i], i))
     buckets[index].append(name)
     sizes[index] += count
+
+if ISOLATED_CLASS not in classes:
+    raise ValueError(f"Expected recovery test class not found: {ISOLATED_CLASS}")
+for index, bucket in enumerate(buckets):
+    if ISOLATED_CLASS in bucket:
+        bucket.remove(ISOLATED_CLASS)
+        sizes[index] -= classes[ISOLATED_CLASS]
+        break
+buckets.append([ISOLATED_CLASS])
+sizes.append(classes[ISOLATED_CLASS])
 
 if not buckets[shard]:
     raise ValueError(f"Shard {shard} has no test classes")

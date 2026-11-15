@@ -379,10 +379,12 @@ upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
 (currently `10.0.401`); the repository's `latestFeature` roll-forward policy
 remains unchanged.
 
-Six `ubuntu-24.04` GitHub-hosted jobs each restore and build the solution in
+Seven `ubuntu-24.04` GitHub-hosted jobs each restore and build the solution in
 Release and verify Docker readiness. Each discovers the CoreBanking test classes
 and runs a deterministic, disjoint shard; shard 0 also runs all Contracts and
-Portal tests. This includes isolated unit/Alba tests, Aspire integration and
+Portal tests. The Finance recovery harness runs in its own shard to limit memory
+accumulation from repeatedly starting isolated hosts. This includes isolated
+unit/Alba tests, Aspire integration and
 `PlatformSmokeTests`. The existing serialized Aspire collections and their full
 assertions remain unchanged. The `build-and-test` check requires all shards to
 succeed. Separate runners isolate their fixed ports and reduce peak memory per run.
@@ -410,7 +412,7 @@ dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity m
 docker info --format '{{.ServerVersion}}'
 dotnet test tests/CoreBanking.Contracts.Tests --configuration Release --no-build --no-restore
 dotnet test tests/CoreBanking.Portal.Tests --configuration Release --no-build --no-restore
-for shard in 0 1 2 3 4 5; do
+for shard in 0 1 2 3 4 5 6; do
   filter="$(python3 scripts/ci/test_shard_filter.py "$shard")"
   dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
     --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
