@@ -377,32 +377,21 @@ Browser OIDC flow automation remains separate. E11 signed expiry/audience and fu
 
 [Core Banking CI](../../.github/workflows/core-banking-ci.yml) runs on pull
 requests, pushes to `main`, and manual dispatch with only `contents: read`
-repository permission. It uses SHA-pinned checkout, SDK setup and test-report
+repository permission. It uses SHA-pinned checkout, .NET/Node setup and test-report
 upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
 (currently `10.0.401`); the repository's `latestFeature` roll-forward policy
 remains unchanged.
 
-A single `ubuntu-24.04` GitHub-hosted job restores and builds the whole solution,
-then executes the following sequential stages:
-
-1. All `CoreBanking.Contracts.Tests` (no infrastructure).
-2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
-   `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
-   `ProductTermsInvariantTests`, `ProductDomainInvariantTests`,
-   `AccrualDomainInvariantTests`, `PartyDomainInvariantTests`,
-   `DepositAccountInvariantTests`, `AccountCommandPreconditionTests`,
-   `AccountReadAccessInvariantTests`, `ProductCommandPreconditionTests`,
-   `SyntheticTestDataContractTests`,
-   `AccrualAndFinanceClockTests`,
-   `AccrualScheduleTests`, `PartyRealmFixtureTests`,
-   `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and
-   `AccountAuthorizationHttpTests` (isolated Alba HTTP host). None uses the Aspire
-   collection. Update the selector when adding infrastructure-free test classes.
-3. Docker readiness, then the **unfiltered** `CoreBanking.Tests` suite, including
-   `PlatformSmokeTests` for health, issuer/authentication, read-only keyless
-   CritterWatch startup and monitored service registrations. This intentionally
-   reruns the isolated tests and uses one serialized Aspire fixture for all
-   integration cases; it does not launch a second AppHost for smoke tests.
+A single `ubuntu-24.04` GitHub-hosted job sets up .NET and Node.js 22, restores and
+builds the whole solution in Release, verifies Docker readiness, and tests the
+solution once without filters. This includes all `CoreBanking.Contracts.Tests`,
+`CoreBanking.Portal.Tests`, and `CoreBanking.Tests`, including isolated unit/Alba
+tests, Aspire integration and `PlatformSmokeTests`. Isolated tests are no longer
+run twice. The existing serialized Aspire collections and their full assertions
+remain unchanged; no additional AppHost is launched just for smoke tests.
+The Portal project build runs `npm ci` on a clean checkout, then typechecks and
+builds the client. The separate frontend Vitest and browser smoke commands
+documented in the root README are not part of this .NET solution test invocation.
 
 The runner uses Docker by default: no Podman path/runtime overrides, external
 services, repository secrets or `JASPERFX__LICENSEKEY` are configured. AppHost and
@@ -410,27 +399,47 @@ realm settings remain the existing public, synthetic local-only fixtures. Fixed
 issuer/service ports belong solely to this runner; never run the full suite
 alongside a local/shared AppHost.
 
-Restore explicitly uses the public `nuget.org` and JasperFx feeds (needed for the
-CritterWatch packages), so it does not depend on a developer's user NuGet config:
+Restore explicitly uses only public `nuget.org`. All currently pinned packages,
+including CritterWatch 1.1.1 and Wolverine.CritterWatch 1.1.1, are available there.
+The previous JasperFx feed returned HTTP 401 and is not required; it is used for
+AI skills tooling, not application restore.
 
 ```sh
-dotnet restore CoreBanking.slnx \
-  --source https://api.nuget.org/v3/index.json \
-  --source https://packages.jasperfx.net/nuget/v3/index.json
+dotnet restore CoreBanking.slnx --source https://api.nuget.org/v3/index.json
 dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+docker info --format '{{.ServerVersion}}'
+dotnet test CoreBanking.slnx --configuration Release --no-build --no-restore \
+  --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=tests" \
+  --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 ```
 
-The exact test commands and fast filter are in the workflow. Every test invocation
-uses `--configuration Release --no-build --no-restore`, normal console test
-logging, a separate TRX report and `RunConfiguration.TreatNoTestsAsError=true`.
+The solution test invocation uses `--configuration Release --no-build --no-restore`,
+normal console test logging, uniquely named TRX reports for each test project,
+and `RunConfiguration.TreatNoTestsAsError=true`.
 Failures propagate normally; there is no `continue-on-error` or retry masking.
 The overall job timeout is **45 minutes**; restore/build each allow 10 minutes,
-each fast stage 5 minutes, and the full Aspire stage 25 minutes. The overall
+and the full solution test stage 25 minutes. The overall
 deadline also bounds setup and cleanup if several stages consume their limits.
 Console output is available in the named Actions steps. TRX files under
-`TestResults/{contracts,isolated,aspire}` are uploaded even after test failures
+`TestResults` are uploaded even after test failures
 as `core-banking-test-results`, retained for seven days; a failure before tests
 may leave no reports. No raw AppHost logs, tokens or memory dumps are uploaded.
+
+### Simplified workflow validation — 2026-11-14
+
+The existing workflow was reused, not duplicated. A fresh copy of the committed
+source restored successfully with an empty isolated package directory,
+`--no-http-cache --force`, and an explicit NuGet configuration containing only
+nuget.org. All 20 projects restored without JasperFx feed credentials or package
+version changes. Restore reported existing package vulnerability advisories;
+these were not suppressed or addressed by this CI-only change.
+The clean Release solution build succeeded with zero errors and existing
+warnings. Contracts (67/67) and Portal (69/69) tests passed with the CI test/report
+options; concurrent test projects retained separate TRX reports.
+YAML parsing, shell syntax and workflow structure were checked locally.
+The full local suite previously passed 747/747 (611 CoreBanking, 67 Contracts,
+69 Portal); this workflow edit does not claim a fresh full-suite run or a green
+GitHub Actions run. Its first updated remote run remains to be verified.
 
 ### Configuration validation — 2026-10-29
 

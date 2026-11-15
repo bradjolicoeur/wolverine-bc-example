@@ -674,12 +674,15 @@ remains the local shared-credential boundary described above, not signed delegat
 
 [Core Banking CI](.github/workflows/core-banking-ci.yml) restores and builds
 `CoreBanking.slnx` with the SDK pinned by `global.json`, runs contracts and
-infrastructure-free unit/Alba tests separately, then runs the full Aspire suite
-(including AppHost smoke tests) on an isolated Ubuntu Docker runner. No repository
-secrets or commercial license are required. The job is bounded to 45 minutes.
+Portal tests plus the full unfiltered CoreBanking suite (including Aspire
+integration and AppHost smoke tests) in one solution test invocation on an isolated
+Ubuntu Docker runner. Node.js 22 builds the Portal client. Restore uses nuget.org
+only; no JasperFx feed credentials, repository secrets or commercial license are
+required. The job is bounded to 45 minutes.
 See the [test guide and CI evidence](tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2)
-for commands, test selectors, timeout limits and report locations.
-The workflow is configured; its GitHub Actions execution has not yet been verified.
+for commands, timeout limits and report locations.
+The updated workflow has been validated locally; a successful GitHub Actions run
+has not yet been verified.
 
 ## Code conventions
 
