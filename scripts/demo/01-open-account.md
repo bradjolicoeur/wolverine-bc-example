@@ -32,6 +32,8 @@ The file creates Party/product/account state only; it does not provision banks.
   variables resolve before sending. Tokens must remain private: do not
   export/share resolved request headers, request history, logs or screenshots
   containing Authorization. Remove credentials from the environment after use.
+- Set `DEMO_PRODUCT_CODE` to a unique 2–20 character code consisting of
+  uppercase letters, digits or hyphens; retain it unchanged for a replay.
 
 Routes are deliberately fixed to `demobank`, not selectable from an untrusted
 tenant header. Do not change only the route to another bank: issuer, claim and
@@ -54,7 +56,7 @@ when the budget expires. A timeout is not evidence that the write failed.
 | 3–5: Products | Draft **201** includes `productId`. Step 4 **200** reads the aggregate directly. A fresh product has no versions: define terms once for **201**, `productVersion=1`. On replay, skip definition only after checking `retired=false`, exactly one version numbered 1, and all its terms equal step 5. Otherwise stop/use a fresh run ID. Definition is **not idempotent**: a second definition of the same effective date returns **409**, not success. |
 | 6–7: Publication | Publish **200**; repeating it is a no-op. Poll **200** catalog arrays until this product's version 1 appears, published and not retired, with matching terms. Other products may already exist. The catalog is asynchronous; aggregate reads and catalog reads have different freshness. |
 | 8: Accounts | `POST /api/accounts` resolves the tenant from the validated teller token; unlike Party and Products, the route has no tenant path segment. Require **201** with `id`. Even after Party/catalog gates, Accounts' local broker-fed models may lag. Only **400** with `error="An eligible onboarded party is required to open an account."` or `error="An eligible published product version matching the requested currency and business date is required."` may be retried within the bounded budget, with identical body/key. Neither failed eligibility check creates an account. |
-| 9: Balance | **404** may precede **200**. Before any servicing/accrual changes, expect `currency=USD`, `status=Open`, `currentBalance=availableBalance=125.50`, `heldAmount=0`, `streamVersion=1`, positive `projectionPosition`. Record the watermark; do not compare it to a different tenant/database's sequence. |
+| 9: Balance | **404** may precede **200**. Before any servicing/accrual changes, expect `currency=USD`, `status=Open`, `currentBalance=availableBalance=125.50`, `heldAmount=0`, `streamVersion=2` (opening and reference assignment), positive `projectionPosition`. Record the watermark; do not compare it to a different tenant/database's sequence. |
 | 10: Finance | **404** may precede **200**. `id` and `accountId` equal the account GUID; `currency=USD`; `lines` contain `synthetic-cash` amount **125.50** and `deposit-liability` amount **-125.50**, summing to zero. This is an aggregate diagnostic, not a trial-balance projection freshness check. |
 
 Any **401/403**, unexpected **400/404/409**, **5xx**, `Ineligible`, or exhausted

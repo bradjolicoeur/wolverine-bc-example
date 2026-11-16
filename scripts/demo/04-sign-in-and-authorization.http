@@ -6,7 +6,8 @@
 # DEMO_DEMOBANK_AUDITOR_TOKEN, DEMO_HARBORCU_TELLER_TOKEN.
 # Required IDs: DEMO_ACCOUNT_ID, DEMO_CUSTOMER_OWNED_ACCOUNT_ID,
 # DEMO_OTHER_PARTY_ACCOUNT_ID. The last two must be existing accounts in demobank.
-# This sequence includes one non-idempotent EOD trigger; send it only once.
+# DEMO_RUN_ID is a unique non-secret admission namespace.
+# This sequence includes one EOD trigger; send it only once.
 @demobankTellerToken = {{$processEnv DEMO_DEMOBANK_TELLER_TOKEN}}
 @demobankCustomerToken = {{$processEnv DEMO_DEMOBANK_CUSTOMER_TOKEN}}
 @demobankCustomerServiceToken = {{$processEnv DEMO_DEMOBANK_CUSTOMER_SERVICE_TOKEN}}
@@ -16,6 +17,7 @@
 @demoAccountId = {{$processEnv DEMO_ACCOUNT_ID}}
 @customerOwnedAccountId = {{$processEnv DEMO_CUSTOMER_OWNED_ACCOUNT_ID}}
 @otherPartyAccountId = {{$processEnv DEMO_OTHER_PARTY_ACCOUNT_ID}}
+@runId = {{$processEnv DEMO_RUN_ID}}
 @accountsBase = http://localhost:18081
 @financeBase = http://localhost:18082
 @tenant = demobank
@@ -44,23 +46,23 @@ Authorization: Bearer {{demobankOpsToken}}
 GET {{accountsBase}}/api/tenants/{{tenant}}/accounts/{{demoAccountId}}
 Authorization: Bearer {{demobankAuditorToken}}
 
-### 6. Teller is not an auditor: Finance trial balance is auditor-only.
+### 6. Teller cannot use FinanceRead: trial balance allows ops and auditor.
 # Require 403. This is a read-only role check.
 GET {{financeBase}}/api/finance/trial-balance
 Authorization: Bearer {{demobankTellerToken}}
 
-### 7. Customer is not an auditor: the same route is forbidden.
+### 7. Customer cannot use FinanceRead: the same route is forbidden.
 # Require 403. This does not test account ownership.
 GET {{financeBase}}/api/finance/trial-balance
 Authorization: Bearer {{demobankCustomerToken}}
 
-### 8. Customer-service is not an auditor.
+### 8. Customer-service cannot use FinanceRead.
 # Require 403.
 GET {{financeBase}}/api/finance/trial-balance
 Authorization: Bearer {{demobankCustomerServiceToken}}
 
-### 9. Ops is not an auditor.
-# Require 403; ops has separate EOD/period-trigger permissions.
+### 9. Ops can read Finance trial balance under FinanceRead.
+# Require 200 and tenantId="demobank"; ops also has EOD/period-trigger permissions.
 GET {{financeBase}}/api/finance/trial-balance
 Authorization: Bearer {{demobankOpsToken}}
 
@@ -155,10 +157,11 @@ Content-Type: application/json
 {"tenantId":"demobank"}
 
 ### 23. Ops triggers exactly one EOD audit job.
-# Require 202 and retain the returned jobId. This POST is not idempotent; do not retry it.
+# Require 202 and retain the returned jobId. Send this request only once.
 # @name startEod
 POST {{financeBase}}/api/ops/eod
 Authorization: Bearer {{demobankOpsToken}}
+Idempotency-Key: {{runId}}-auth-eod
 Content-Type: application/json
 
 {"tenantId":"demobank"}

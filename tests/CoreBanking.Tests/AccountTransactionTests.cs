@@ -12,6 +12,37 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task DisplayReferenceAdvancesBalanceWatermarkWithoutAddingTransactionAndCanBeReplayed()
+    {
+        var identity = new IdentityProbe(fixture);
+        var token = await identity.TokenAsync("demobank", "teller");
+        var accountId = await identity.OpenAsync("demobank", token, new { openingAmount = 100m, currency = "USD" });
+
+        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 2);
+        Assert.Equal(2, Property(balance.RootElement, "streamVersion").GetInt64());
+        Assert.Equal(100m, Property(balance.RootElement, "currentBalance").GetDecimal());
+        using var transactions = await WaitForTransactionsAsync(token, accountId, expectedCount: 1);
+        var opening = Assert.Single(Property(transactions.RootElement, "transactions").EnumerateArray());
+        Assert.Equal("Opening", Property(opening, "transactionType").GetString());
+
+        await using var probe = new DurabilityProbe(fixture);
+        var referenceTimestamp = await probe.ScalarAsync("accounts-demobank", """
+            select timestamp::text from mt_events where stream_id = @id and version = 2
+            """, accountId) as string;
+        Assert.False(string.IsNullOrWhiteSpace(referenceTimestamp));
+
+        var referenceRecordedAt = DateTimeOffset.Parse(
+            referenceTimestamp!, System.Globalization.CultureInfo.InvariantCulture);
+        using var replay = await GetAsync(token,
+            $"/api/accounts/{accountId}/balance?asOfTimestamp={Uri.EscapeDataString(referenceRecordedAt.ToString("O"))}");
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        using var replayed = await JsonDocument.ParseAsync(
+            await replay.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+        Assert.Equal(100m, Property(replayed.RootElement, "currentBalance").GetDecimal());
+        Assert.Equal("Open", Property(replayed.RootElement, "status").GetString());
+    }
+
+    [Fact]
     public async Task DepositWithdrawalHoldAndReleaseAppendFactsAndExposeBalanceWatermark()
     {
         var identity = new IdentityProbe(fixture);
@@ -32,7 +63,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         using var hold = await PostAsync(token, $"/api/accounts/{accountId}/holds",
             new { holdId, amount = 40m, currency = "USD", businessDate }, $"{sharedKey}-hold");
         Assert.Equal(HttpStatusCode.OK, hold.StatusCode);
-        using (var heldBalance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 4))
+        using (var heldBalance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 5))
         {
             Assert.Equal(40m, Property(heldBalance.RootElement, "heldAmount").GetDecimal());
             Assert.Equal(90m, Property(heldBalance.RootElement, "availableBalance").GetDecimal());
@@ -41,11 +72,11 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
             new { currency = "USD", businessDate }, $"{sharedKey}-release");
         Assert.Equal(HttpStatusCode.OK, released.StatusCode);
 
-        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 5);
+        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 6);
         Assert.Equal(130m, Property(balance.RootElement, "currentBalance").GetDecimal());
         Assert.Equal(0m, Property(balance.RootElement, "heldAmount").GetDecimal());
         Assert.Equal(130m, Property(balance.RootElement, "availableBalance").GetDecimal());
-        Assert.True(Property(balance.RootElement, "streamVersion").GetInt64() >= 5);
+        Assert.True(Property(balance.RootElement, "streamVersion").GetInt64() >= 6);
         Assert.True(Property(balance.RootElement, "projectionPosition").GetInt64() > 0);
 
         using var transactions = await WaitForTransactionsAsync(token, accountId, expectedCount: 5);
@@ -123,8 +154,8 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         Assert.NotEqual(await TransactionIdAsync(firstDeposit), await TransactionIdAsync(harborDeposit));
 
         await using var probe = new DurabilityProbe(fixture);
-        Assert.Equal(3, await probe.CountAsync("accounts-demobank", "mt_events", demoAccount));
-        Assert.Equal(2, await probe.CountAsync("accounts-harborcu", "mt_events", harborAccount));
+        Assert.Equal(4, await probe.CountAsync("accounts-demobank", "mt_events", demoAccount));
+        Assert.Equal(3, await probe.CountAsync("accounts-harborcu", "mt_events", harborAccount));
         using var demoTransactions = await WaitForTransactionsAsync(demoToken, demoAccount, expectedCount: 3);
         Assert.Equal(
             new string?[] { "Opening", "Deposit", "Withdrawal" },
@@ -134,7 +165,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         using var changedRequest = await PostAsync(demoToken, $"/api/accounts/{demoAccount}/deposits",
             new { amount = 11m, currency = "USD", businessDate = date }, "same-caller-key");
         Assert.Equal(HttpStatusCode.Conflict, changedRequest.StatusCode);
-        Assert.Equal(3, await probe.CountAsync("accounts-demobank", "mt_events", demoAccount));
+        Assert.Equal(4, await probe.CountAsync("accounts-demobank", "mt_events", demoAccount));
     }
 
     [Fact]
@@ -167,8 +198,8 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, excessiveHold.StatusCode);
 
         await using var probe = new DurabilityProbe(fixture);
-        Assert.Equal(1, await probe.CountAsync("accounts-demobank", "mt_events", accountId));
-        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 1);
+        Assert.Equal(2, await probe.CountAsync("accounts-demobank", "mt_events", accountId));
+        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 2);
         Assert.Equal(100m, Property(balance.RootElement, "currentBalance").GetDecimal());
         Assert.Equal(100m, Property(balance.RootElement, "availableBalance").GetDecimal());
     }
@@ -238,7 +269,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
             new { reasonCode = "customer-contact", businessDate = date }, "state-reactivate");
         Assert.Equal(HttpStatusCode.NoContent, reactivate.StatusCode);
 
-        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 5);
+        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 6);
         Assert.Equal("Open", Property(balance.RootElement, "status").GetString());
         var lifecycleEvents = Property(balance.RootElement, "lifecycleEvents").EnumerateArray().ToArray();
         Assert.Equal(
@@ -295,7 +326,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
             new { reasonCode = "customer-request", businessDate = date }, "close-zero-balance");
         Assert.Equal(HttpStatusCode.NoContent, close.StatusCode);
 
-        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 5);
+        using var balance = await WaitForBalanceAsync(token, accountId, expectedStreamVersion: 6);
         Assert.Equal("Closed", Property(balance.RootElement, "status").GetString());
         Assert.Equal(0m, Property(balance.RootElement, "currentBalance").GetDecimal());
         Assert.Equal(0m, Property(balance.RootElement, "heldAmount").GetDecimal());
@@ -372,7 +403,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         using var latePosting = await PostAsync(token, $"/api/accounts/{accountId}/deposits",
             new { amount = 25m, currency = "USD", businessDate }, $"late-posting-{accountId:N}");
         Assert.Equal(HttpStatusCode.OK, latePosting.StatusCode);
-        var postingBoundary = await RecordedTimestampAsync(2);
+        var postingBoundary = await RecordedTimestampAsync(3);
         Assert.True(postingBoundary > openingBoundary);
         using var afterFirstPosting = await ReadRecordedBalanceAsync(token, accountId, postingBoundary);
         Assert.Equal(125m, Property(afterFirstPosting.RootElement, "currentBalance").GetDecimal());
@@ -382,7 +413,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         using var compensation = await PostAsync(token, $"/api/accounts/{accountId}/withdrawals",
             new { amount = 25m, currency = "USD", businessDate }, $"compensating-posting-{accountId:N}");
         Assert.Equal(HttpStatusCode.OK, compensation.StatusCode);
-        var correctionBoundary = await RecordedTimestampAsync(3);
+        var correctionBoundary = await RecordedTimestampAsync(4);
         Assert.True(correctionBoundary > postingBoundary);
         using var afterCorrection = await ReadRecordedBalanceAsync(token, accountId, correctionBoundary);
         Assert.Equal(100m, Property(afterCorrection.RootElement, "currentBalance").GetDecimal());
@@ -397,7 +428,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
         using var firstPostingAfterCorrection = await ReadRecordedBalanceAsync(token, accountId, postingBoundary);
         Assert.Equal(original.RootElement.GetRawText(), originalAfterCorrection.RootElement.GetRawText());
         Assert.Equal(afterFirstPosting.RootElement.GetRawText(), firstPostingAfterCorrection.RootElement.GetRawText());
-        Assert.Equal(3, await probe.CountAsync("accounts-demobank", "mt_events", accountId));
+        Assert.Equal(4, await probe.CountAsync("accounts-demobank", "mt_events", accountId));
 
         async Task<DateTimeOffset> RecordedTimestampAsync(int version)
         {
@@ -436,7 +467,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
     }
 
     [Fact]
-    public async Task RejectedRequestSnapshotWaitsForPreviouslyCommittedAccountProjection()
+    public async Task RejectedRequestSnapshotWaitsForAccountProjectionAndIgnoresReferenceAllocatorStream()
     {
         var identity = new IdentityProbe(fixture);
         var token = await identity.TokenAsync("demobank", "teller");
@@ -448,7 +479,7 @@ public sealed class AccountTransactionTests(AspireFixture fixture)
 
         await identity.AssertDeniedWithoutWritesAsync(async () =>
         {
-            Assert.Equal(2L, await identity.ScalarAsync("accounts-demobank",
+            Assert.Equal(3L, await identity.ScalarAsync("accounts-demobank",
                 "select (data->>'StreamVersion')::bigint from mt_doc_accountbalancereadmodel where id = @id", accountId));
             Assert.Equal("Frozen", await identity.ScalarAsync("accounts-demobank",
                 "select data->>'Status' from mt_doc_accountbalancereadmodel where id = @id", accountId));

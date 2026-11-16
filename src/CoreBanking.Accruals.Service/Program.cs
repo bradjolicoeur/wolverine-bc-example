@@ -38,6 +38,7 @@ builder.Host.UseWolverine(options =>
     options.EnableRelayOfUserName = true;
     options.Durability.Mode = DurabilityMode.Balanced;
     options.Policies.UseDurableLocalQueues();
+    options.Policies.OnException<SourceEventConflictException>().MoveToErrorQueue();
     options.Policies.OnException<UnknownTenantIdException>().MoveToErrorQueue();
     options.Policies.OnException<RejectedAccountEventException>().MoveToErrorQueue();
     options.Policies.OnException<DevelopmentDemoFaultException>()

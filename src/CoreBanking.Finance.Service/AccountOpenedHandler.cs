@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Globalization;
+using System.Text.Json;
 using CoreBanking.Accounts.Contracts;
 using CoreBanking.Accounts.Contracts.V1;
 using CoreBanking.ServiceDefaults;
@@ -87,7 +90,11 @@ public static class AccountOpenedHandler
         // The account id is the journal stream id: a new envelope cannot create a second journal.
         var existing = await session.Events.AggregateStreamAsync<GLJournalTransaction>(
             message.AccountId, token: cancellationToken);
-        if (existing is not null) return null;
+        if (existing is not null)
+        {
+            if (MatchesExistingJournal(existing, message)) return null;
+            throw new SourceEventConflictException(message.AccountId);
+        }
 
         session.LastModifiedBy = envelope.UserName;
         session.CorrelationId = envelope.CorrelationId;
@@ -104,7 +111,58 @@ public static class AccountOpenedHandler
         var posted = new GLJournalPosted(message.AccountId, message.Currency,
             [new("synthetic-cash", message.OpeningAmount), new("deposit-liability", -message.OpeningAmount)],
             message.OpenedAt, message.Terms!.ProductId, message.Terms.ProductVersion, message.BusinessDate,
-            message.AccountId, SourceFactType: nameof(AccountOpened), SourceEventTimestamp: message.OpenedAt);
+            message.AccountId, SourceFactType: nameof(AccountOpened), SourceEventTimestamp: message.OpenedAt)
+        {
+            SourceFactFingerprint = Fingerprint(message)
+        };
         return await GLJournalPosting.StartStreamAsync(posted, session, cancellationToken);
     }
+
+    private static bool MatchesExistingJournal(GLJournalTransaction journal, AccountOpened message)
+    {
+        var terms = message.Terms;
+        var lines = journal.Lines;
+        return journal.Id == message.AccountId &&
+               journal.AccountId == message.AccountId &&
+               journal.SourceEventId == message.AccountId &&
+               journal.SourceFactType == nameof(AccountOpened) &&
+               journal.Currency == message.Currency &&
+               journal.ProductId == terms?.ProductId &&
+               journal.ProductVersion == terms?.ProductVersion &&
+               journal.BusinessDate == message.BusinessDate &&
+               (journal.SourceFactFingerprint is null ||
+                journal.SourceFactFingerprint == Fingerprint(message)) &&
+               lines is { Length: 2 } &&
+               lines.Any(line => line.Account == "synthetic-cash" && line.Amount == message.OpeningAmount) &&
+               lines.Any(line => line.Account == "deposit-liability" && line.Amount == -message.OpeningAmount);
+    }
+
+    private static string Fingerprint(AccountOpened message)
+    {
+        var terms = message.Terms!;
+        var fact = new
+        {
+            message.AccountId,
+            message.PartyId,
+            OpeningAmount = CanonicalDecimal(message.OpeningAmount),
+            message.Currency,
+            message.BusinessDate,
+            Terms = new
+            {
+                terms.ProductId,
+                terms.ProductVersion,
+                terms.EffectiveFrom,
+                terms.Currency,
+                AnnualInterestRate = CanonicalDecimal(terms.AnnualInterestRate),
+                FeeRules = terms.FeeRules.OrderBy(rule => rule.Code, StringComparer.Ordinal)
+                    .Select(rule => new { rule.Code, Amount = CanonicalDecimal(rule.Amount) }).ToArray(),
+                terms.DayCountConvention,
+                terms.RoundingPolicy
+            }
+        };
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fact)));
+    }
+
+    private static string CanonicalDecimal(decimal value) =>
+        value.ToString("G29", CultureInfo.InvariantCulture);
 }

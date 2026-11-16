@@ -76,7 +76,7 @@ public sealed class AccessPolicyTests(AspireFixture fixture)
         {
             var id = await probe.OpenAsync(tenant, token);
             Assert.NotEqual(Guid.Empty, id);
-            Assert.Equal(1L, (long)(await probe.ScalarAsync($"accounts-{tenant}",
+            Assert.Equal(2L, (long)(await probe.ScalarAsync($"accounts-{tenant}",
                 "select count(*) from mt_events where stream_id = @id", id))!);
         }
     }

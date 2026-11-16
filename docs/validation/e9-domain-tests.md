@@ -1029,6 +1029,10 @@ compares the complete captured store state without waiting or filtering rows,
 so a delayed pre-existing Finance projection cannot be misreported as a write
 from the rejected operation.
 
+The Accounts projection-readiness check applies only to streams containing an
+`account_opened` event. The account-reference allocator has its own stream and
+is intentionally excluded because it has no account-balance read model.
+
 The Release test-project build completed with **0 errors** and **18 warnings**
 (including the existing `NU1507` package-source warnings):
 

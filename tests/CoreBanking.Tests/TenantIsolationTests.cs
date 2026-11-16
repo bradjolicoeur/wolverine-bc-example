@@ -55,8 +55,17 @@ public sealed class TenantIsolationTests(AspireFixture fixture)
         Assert.DoesNotContain(id.ToString(), await foreignResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
         var accountEvents = await ReadStreamAsync($"accounts-{owner}", id);
-        Assert.Single(accountEvents);
-        AssertAudit(accountEvents[0], owner);
+        Assert.Equal(2, accountEvents.Count);
+        var accountOpened = Assert.Single(accountEvents, eventJson => EventType(eventJson, "AccountOpened"));
+        var displayReference = Assert.Single(accountEvents,
+            eventJson => EventType(eventJson, "AccountDisplayReferenceAssigned"));
+        AssertAudit(accountOpened, owner);
+        AssertAudit(displayReference, owner);
+        using (var referenceEvent = JsonDocument.Parse(displayReference))
+        {
+            var reference = Property(referenceEvent.RootElement.GetProperty("data"), "reference").GetString();
+            Assert.Matches("^[0-9]{4}$", reference);
+        }
         var financeEvents = await WaitForJournalAsync($"finance-{owner}", id);
         Assert.Single(financeEvents);
         AssertAudit(financeEvents[0], owner);
@@ -177,6 +186,14 @@ public sealed class TenantIsolationTests(AspireFixture fixture)
     }
 
     private static string Teller(string tenant) => tenant == "harborcu" ? "teller2" : "teller1";
+
+    private static bool EventType(string eventJson, string expected)
+    {
+        using var row = JsonDocument.Parse(eventJson);
+        return row.RootElement.GetProperty("type").GetString()?
+            .Replace("_", "", StringComparison.Ordinal)
+            .Contains(expected, StringComparison.OrdinalIgnoreCase) == true;
+    }
 
     private static JsonElement Property(JsonElement element, string name) =>
         element.EnumerateObject().Single(property => property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;

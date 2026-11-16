@@ -22,7 +22,13 @@ public static class RecordAccountTransactionHandler
         if (account.TenantId != message.TenantId || account.Currency != message.Currency ||
             account.Terms?.ProductId != message.ProductId || account.Terms.ProductVersion != message.ProductVersion)
             throw new InvalidOperationException("Account transaction conflicts with its immutable accrual terms.");
-        if (account.HasSourceEvent(message.SourceEventId)) return;
+        var existing = account.Transactions.FirstOrDefault(
+            transaction => transaction.SourceEventId == message.SourceEventId);
+        if (existing is not null)
+        {
+            if (MatchesExistingTransaction(existing, message)) return;
+            throw new CoreBanking.ServiceDefaults.SourceEventConflictException(message.SourceEventId);
+        }
 
         account.Transactions.Add(new AccrualAccountTransaction(
             message.SourceEventId,
@@ -34,4 +40,12 @@ public static class RecordAccountTransactionHandler
             message.SourceStreamVersion));
         session.Store(account);
     }
+
+    private static bool MatchesExistingTransaction(
+        AccrualAccountTransaction transaction, AccountTransactionPostedV1 message) =>
+        transaction.TransactionType == message.TransactionType &&
+        transaction.Amount == message.Amount &&
+        transaction.Currency == message.Currency &&
+        transaction.BusinessDate == message.BusinessDate &&
+        transaction.SourceStreamVersion == message.SourceStreamVersion;
 }

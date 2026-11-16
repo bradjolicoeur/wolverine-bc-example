@@ -1,5 +1,21 @@
 # E10-S2 sign-in and authorization walkthrough
 
+## Current-policy revalidation (2026-11-14)
+
+A fresh validation-owned AppHost passed all 25 direct HTTP steps sequentially.
+Steps 6–8 returned **403**; step 9 (ops) and step 10 (auditor) returned **200**
+with `tenantId=demobank`, matching the current `FinanceRead` policy. This
+supersedes the historical auditor-only expectation below; no policy changed.
+Customer ownership used seeded Party `11111111-1111-1111-1111-111111111111`
+after actual Party onboarding returned `Eligible` / `SYNTHETIC_APPROVED`.
+The other-party teller **200** / customer **404** and cross-bank **403** passed.
+EOD job `574f5041-4776-46ad-9bf2-6864a188419a` returned **202**, its ops
+audit read **200**, and the auditor read **403**. In-memory assertions verified
+`finance-jobs`, `ops1`, both Demo Bank issuers, and distinct non-empty subjects.
+This rerun did not inspect raw event headers or browser PKCE.
+
+## Historical validation
+
 **Validated:** 2026-10-31 (America/New_York; clean-start rerun 14:47–14:54 EDT)
 
 **Result:** The clean-start rerun passed all 25 documented direct HTTP gates,

@@ -10,9 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  test-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6]
     env:
       DOTNET_NOLOGO: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
@@ -25,57 +30,178 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore solution from public feeds
+      - name: Set up Node.js for Portal
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Restore solution from nuget.org
         timeout-minutes: 10
         run: >-
           dotnet restore CoreBanking.slnx
           --source https://api.nuget.org/v3/index.json
-          --source https://packages.jasperfx.net/nuget/v3/index.json
 
       - name: Build solution
         timeout-minutes: 10
         run: dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
 
-      - name: Fast contract tests (no AppHost)
-        timeout-minutes: 5
-        run: >-
-          dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj
-          --configuration Release --no-build --no-restore
-          --logger "console;verbosity=normal"
-          --logger "trx;LogFileName=contracts.trx"
-          --results-directory TestResults/contracts
-          -- RunConfiguration.TreatNoTestsAsError=true
-
-      - name: Fast isolated unit and Alba tests (no AppHost)
-        timeout-minutes: 5
-        run: >-
-          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj
-          --configuration Release --no-build --no-restore
-          --filter 'FullyQualifiedName~BankTenantRegistryTests|FullyQualifiedName~TenantProvisioningTests|FullyQualifiedName~FinanceInvariantTests|FullyQualifiedName~GLJournalInvariantTests|FullyQualifiedName~ProductTermsInvariantTests|FullyQualifiedName~ProductDomainInvariantTests|FullyQualifiedName~AccrualDomainInvariantTests|FullyQualifiedName~PartyDomainInvariantTests|FullyQualifiedName~DepositAccountInvariantTests|FullyQualifiedName~AccountCommandPreconditionTests|FullyQualifiedName~AccountReadAccessInvariantTests|FullyQualifiedName~ProductCommandPreconditionTests|FullyQualifiedName~SyntheticTestDataContractTests|FullyQualifiedName~AccrualAndFinanceClockTests|FullyQualifiedName~AccrualScheduleTests|FullyQualifiedName~PartyRealmFixtureTests|FullyQualifiedName~CritterWatchConfigurationTests|FullyQualifiedName~DevelopmentFaultSwitchTests|FullyQualifiedName~AccountAuthorizationHttpTests|FullyQualifiedName~ContractScaffoldingTests'
-          --logger "console;verbosity=normal"
-          --logger "trx;LogFileName=isolated.trx"
-          --results-directory TestResults/isolated
-          -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Stop build servers
+        run: dotnet build-server shutdown
 
       - name: Verify Docker is ready
         run: docker info --format '{{.ServerVersion}}'
 
-      # One unfiltered invocation shares the serialized fixture, including PlatformSmokeTests.
-      - name: Full Aspire integration suite and AppHost smoke
+      - name: Test Contracts and Portal
+        if: matrix.shard == 0
+        timeout-minutes: 5
+        run: |
+          dotnet test tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=contracts.trx" --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+          dotnet test tests/CoreBanking.Portal.Tests/CoreBanking.Portal.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=portal.trx" --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Test CoreBanking shard
         timeout-minutes: 25
-        run: >-
-          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj
-          --configuration Release --no-build --no-restore
-          --logger "console;verbosity=normal"
-          --logger "trx;LogFileName=aspire.trx"
-          --results-directory TestResults/aspire
-          -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+          DOTNET_gcServer: '0'
+          DOTNET_GCConserveMemory: '5'
+        run: |
+          (
+            while true; do
+              echo "=== Runner resources $(date -u +%FT%TZ) ==="
+              free -m
+              df -h /
+              if [ -r /sys/fs/cgroup/memory.events ]; then
+                cat /sys/fs/cgroup/memory.events
+              fi
+              ps -eo pid,comm,rss,pcpu --sort=-rss | sed -n '1,16p'
+              sleep 20
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          filters="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
+          part=0
+          while IFS= read -r filter; do
+            dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+              --configuration Release --no-build --no-restore \
+              --filter "$filter" \
+              --logger "console;verbosity=normal" \
+              --logger "trx;LogFileName=core-banking-$part.trx" \
+              --results-directory TestResults \
+              -- RunConfiguration.TreatNoTestsAsError=true
+            part=$((part + 1))
+          done <<< "$filters"
 
       - name: Retain test reports, including on failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: core-banking-test-results
+          name: core-banking-test-results-${{ matrix.shard }}
           path: TestResults/**/*.trx
           if-no-files-found: warn
           retention-days: 7
+
+  test-dedicated-class:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        test_class:
+          - CoreBanking.Tests.ProcessSlice7Tests
+          - CoreBanking.Tests.PartyProductProductionHttpTests
+          - CoreBanking.Tests.AccountTransactionTests
+          - CoreBanking.Tests.FinanceAccrualsProductionHttpTests
+          - CoreBanking.Tests.ProductAccountOpeningTests
+          - CoreBanking.Tests.MonthEndCapitalizationTests
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+
+      - name: Set up Node.js for Portal
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Restore solution from nuget.org
+        timeout-minutes: 10
+        run: >-
+          dotnet restore CoreBanking.slnx
+          --source https://api.nuget.org/v3/index.json
+
+      - name: Build solution
+        timeout-minutes: 10
+        run: dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+
+      - name: Stop build servers
+        run: dotnet build-server shutdown
+
+      - name: Verify Docker is ready
+        run: docker info --format '{{.ServerVersion}}'
+
+      - name: Test dedicated CoreBanking class
+        timeout-minutes: 25
+        env:
+          TEST_CLASS: ${{ matrix.test_class }}
+          DOTNET_gcServer: '0'
+          DOTNET_GCConserveMemory: '5'
+        run: |
+          (
+            while true; do
+              echo "=== Runner resources $(date -u +%FT%TZ) ==="
+              free -m
+              df -h /
+              if [ -r /sys/fs/cgroup/memory.events ]; then
+                cat /sys/fs/cgroup/memory.events
+              fi
+              ps -eo pid,comm,rss,pcpu --sort=-rss | sed -n '1,16p'
+              sleep 20
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          filter="$(python3 scripts/ci/test_shard_filter.py --class "$TEST_CLASS")"
+          dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --filter "$filter" \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFileName=core-banking-dedicated.trx" \
+            --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Retain test report, including on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: core-banking-test-results-${{ matrix.test_class }}
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+          retention-days: 7
+
+  build-and-test:
+    if: always()
+    needs: [test-shard, test-dedicated-class]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every test shard and dedicated class job
+        env:
+          SHARD_RESULT: ${{ needs.test-shard.result }}
+          DEDICATED_RESULT: ${{ needs.test-dedicated-class.result }}
+        run: |
+          test "$SHARD_RESULT" = success
+          test "$DEDICATED_RESULT" = success

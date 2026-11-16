@@ -2,7 +2,7 @@
 # Send ONE request at a time; stop on unexpected responses. Never "Send All".
 # Required inherited process environment; keep credentials private:
 # DEMO_DEMOBANK_OPS_TOKEN, DEMO_DEMOBANK_TELLER_TOKEN,
-# DEMO_DEMOBANK_AUDITOR_TOKEN.
+# DEMO_DEMOBANK_AUDITOR_TOKEN, DEMO_RUN_ID (unique non-secret namespace).
 # Optional account IDs for transaction checks:
 # DEMO_USD_ACCOUNT_ID, DEMO_CAD_ACCOUNT_ID, DEMO_EUR_ACCOUNT_ID.
 # Optional statement issuance additionally needs DEMO_USD_PRODUCT_ID and
@@ -10,6 +10,7 @@
 @opsToken = {{$processEnv DEMO_DEMOBANK_OPS_TOKEN}}
 @tellerToken = {{$processEnv DEMO_DEMOBANK_TELLER_TOKEN}}
 @auditorToken = {{$processEnv DEMO_DEMOBANK_AUDITOR_TOKEN}}
+@runId = {{$processEnv DEMO_RUN_ID}}
 @usdAccountId = {{$processEnv DEMO_USD_ACCOUNT_ID}}
 @usdProductId = {{$processEnv DEMO_USD_PRODUCT_ID}}
 @usdProductVersion = {{$processEnv DEMO_USD_PRODUCT_VERSION}}
@@ -32,6 +33,7 @@
 # @name runDailyAccrual
 POST {{accrualsBase}}/api/tenants/{{tenant}}/accruals/daily
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-month-daily
 Content-Type: application/json
 
 {
@@ -60,6 +62,7 @@ Authorization: Bearer {{tellerToken}}
 # @name triggerMonthEnd
 POST {{accrualsBase}}/api/dev/tenants/{{tenant}}/accruals/month-end
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-month-end
 Content-Type: application/json
 
 {
@@ -85,6 +88,7 @@ Authorization: Bearer {{tellerToken}}
 # @name replayMonthEnd
 POST {{accrualsBase}}/api/dev/tenants/{{tenant}}/accruals/month-end
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-month-end-replay
 Content-Type: application/json
 
 {
@@ -103,6 +107,7 @@ Authorization: Bearer {{auditorToken}}
 # @name closePeriod
 POST {{financeBase}}/api/finance/periods/close
 Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-close
 Content-Type: application/json
 
 {
@@ -127,7 +132,8 @@ Authorization: Bearer {{auditorToken}}
 # The account and product/version must be from the same tenant and match.
 # 202 means queued only. Do not retry this request to poll for completion.
 POST {{financeBase}}/api/finance/statements
-Authorization: {{opsToken}}
+Authorization: Bearer {{opsToken}}
+Idempotency-Key: {{runId}}-statement
 Content-Type: application/json
 
 {
