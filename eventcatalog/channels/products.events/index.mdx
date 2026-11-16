@@ -1,0 +1,23 @@
+---
+id: products.events
+name: Products events exchange
+version: 0.0.1
+summary: RabbitMQ exchange carrying committed product catalog facts to Accounts.
+owners:
+  - products-team
+  - accounts-team
+address: products.events
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+routes:
+  - id: accounts.product-catalog
+    version: 0.0.1
+---
+
+`ProductsService` publishes `ProductVersionPublishedV1`, `ProductRetiredV1`,
+and `ProductDisplayMetadataPublishedV1` here. The local exchange binding
+delivers these facts to `accounts.product-catalog`.
+
+<ChannelInformation />
+<NodeGraph />

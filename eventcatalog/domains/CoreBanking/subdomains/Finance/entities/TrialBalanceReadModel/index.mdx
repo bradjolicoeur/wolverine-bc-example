@@ -1,0 +1,43 @@
+---
+id: TrialBalanceReadModel
+name: Trial balance read model
+version: 0.0.1
+summary: Finance projection aggregating signed journal balances by currency and synthetic ledger account.
+owners:
+  - finance-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: string
+    required: true
+    description: Fixed projection document ID, `tenant-trial-balance`.
+  - name: Balances
+    type: object
+    required: true
+    description: Nested map of currency to ledger account code to signed decimal balance.
+  - name: ProjectionPosition
+    type: integer
+    required: true
+    description: Event-store sequence through which this projection has advanced.
+  - name: LastProjectedAt
+    type: date-time
+    required: false
+    description: Timestamp of the latest projected journal.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/Persistence/TrialBalanceProjection.cs
+---
+
+## Overview
+
+The projection sums each journal line by currency and ledger account. A
+currency is balanced when the sum of its account balances is zero. Period
+close requires this projection to exist, be current, and be balanced.
+Projection position is not the event store's event watermark.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- The projection aggregates [[entity|GLJournalTransaction]] postings.

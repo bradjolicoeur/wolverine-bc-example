@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "statementId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "statementId",
+    "reason"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReissueStatementV1"
+}

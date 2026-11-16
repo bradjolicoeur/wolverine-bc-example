@@ -1,0 +1,314 @@
+---
+id: AccrualAndCapitalization
+name: Daily accrual and capitalization
+version: 0.0.1
+summary: |
+  Runs daily accrual work or a month-end capitalization candidate, posts
+  account changes through Accounts, and sends completion facts to Finance.
+owners:
+  - accruals-team
+  - accounts-team
+  - finance-team
+steps:
+  - id: accrual_work_trigger
+    title: Accruals schedule or operations request
+    summary: Accruals has separate daily and month-end-candidate triggers.
+    custom:
+      title: Accruals trigger
+      type: schedule
+      summary: Authenticated daily HTTP request or durable recurring schedule; capitalization is dispatched only on actual month end.
+    next_step:
+      id: accruals_service_start
+      label: Start the selected Accruals workflow
+
+  - id: accruals_service_start
+    service:
+      id: AccrualsService
+      version: 0.0.1
+    next_steps:
+      - id: daily_run_command
+        label: Daily calculation
+      - id: capitalization_start
+        label: Month-end candidate
+
+  - id: daily_run_command
+    message:
+      id: RunDailyAccrualV1
+      version: 0.0.1
+    next_step: daily_calculation
+
+  - id: daily_calculation
+    service:
+      id: AccrualsService
+      version: 0.0.1
+    next_step: accrual_result_mapping
+
+  - id: accrual_result_mapping
+    title: Calculate interest and configured fee rules
+    custom:
+      title: Business-date accrual calculation
+      type: transformation
+      summary: Reconstruct account balance as of BusinessDate, calculate one-day interest, and round each configured fee under the copied terms.
+    next_step: post_account_accrual
+
+  - id: post_account_accrual
+    message:
+      id: PostAccountAccrualV1
+      version: 0.0.1
+    next_step: accounts_accrual_queue
+
+  - id: accounts_accrual_queue
+    channel:
+      id: accounts.accruals
+      version: 0.0.1
+    next_step: accounts_daily_posting
+
+  - id: accounts_daily_posting
+    service:
+      id: AccountsApi
+      version: 0.0.1
+    next_step: account_accrual_effect
+
+  - id: account_accrual_effect
+    title: Apply accrual type to account balances
+    custom:
+      title: Account accrual posting
+      type: transformation
+      summary: Interest adds to AccruedInterest; a fee subtracts from CurrentBalance; capitalization transfers accrued interest into CurrentBalance.
+    next_step: account_accrual_fact
+
+  - id: account_accrual_fact
+    message:
+      id: AccountAccrualPostedV1
+      version: 0.0.1
+    next_step: accounts_accrual_exchange
+
+  - id: accounts_accrual_exchange
+    channel:
+      id: accounts.events.v2
+      version: 0.0.1
+    next_step: accruals_account_queue
+
+  - id: accruals_account_queue
+    channel:
+      id: accruals.account-events
+      version: 0.0.1
+    next_step: daily_acknowledgement
+
+  - id: daily_acknowledgement
+    service:
+      id: AccrualsService
+      version: 0.0.1
+    next_steps:
+      - id: interest_fact
+        label: Interest result
+      - id: fee_fact
+        label: Fee result
+      - id: daily_completion
+        label: All account postings acknowledged
+
+  - id: interest_fact
+    message:
+      id: InterestAccruedV1
+      version: 0.0.1
+    next_step: accruals_exchange
+
+  - id: fee_fact
+    message:
+      id: FeeAssessedV1
+      version: 0.0.1
+    next_step: accruals_exchange
+
+  - id: daily_completion
+    message:
+      id: DailyAccrualCompletedV1
+      version: 0.0.1
+    next_step: accruals_exchange
+
+  - id: accruals_exchange
+    channel:
+      id: accruals.events
+      version: 0.0.1
+    next_step: finance_accruals_queue
+
+  - id: finance_accruals_queue
+    channel:
+      id: finance.accruals
+      version: 0.0.1
+    next_step: finance_service
+
+  - id: finance_service
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: finance_accrual_journal_mapping
+
+  - id: finance_accrual_journal_mapping
+    title: Map interest and fee facts to Finance journals
+    custom:
+      title: Accrual fact to balanced journal
+      type: transformation
+      summary: Interest and fee facts map to distinct balanced signed lines; completion facts create evidence rather than per-account journals.
+    next_step: finance_data
+
+  - id: finance_data
+    container:
+      id: finance-database
+      version: 0.0.1
+
+  - id: capitalization_start
+    title: Month-end capitalization dispatch
+    summary: A candidate schedule is dispatched only if its occurrence is the calendar month's final day.
+    custom:
+      title: Actual month-end check
+      type: decision
+      summary: Accruals does not run capitalization on every date 28–31.
+    next_step: capitalization_command
+
+  - id: capitalization_command
+    message:
+      id: CapitalizeInterestV1
+      version: 0.0.1
+    next_step: accounts_capitalization_queue
+
+  - id: accounts_capitalization_queue
+    channel:
+      id: accounts.accruals
+      version: 0.0.1
+    next_step: accounts_capitalization
+
+  - id: accounts_capitalization
+    service:
+      id: AccountsApi
+      version: 0.0.1
+    next_step: capitalization_balance_transfer
+
+  - id: capitalization_balance_transfer
+    title: Transfer recorded interest into account balance
+    custom:
+      title: Capitalize recorded interest
+      type: transformation
+      summary: Reject amounts above AccruedInterest; otherwise subtract from AccruedInterest and add to CurrentBalance.
+    next_step: capitalized_account_fact
+
+  - id: capitalized_account_fact
+    message:
+      id: AccountAccrualPostedV1
+      version: 0.0.1
+    next_step: capitalization_account_exchange
+
+  - id: capitalization_account_exchange
+    channel:
+      id: accounts.events.v2
+      version: 0.0.1
+    next_step: capitalization_account_queue
+
+  - id: capitalization_account_queue
+    channel:
+      id: accruals.account-events
+      version: 0.0.1
+    next_step: capitalization_acknowledgement
+
+  - id: capitalization_acknowledgement
+    service:
+      id: AccrualsService
+      version: 0.0.1
+    next_step: capitalization_completion
+
+  - id: capitalization_completion
+    message:
+      id: PeriodCapitalizationCompletedV1
+      version: 0.0.1
+    next_step: capitalization_event_exchange
+
+  - id: capitalization_event_exchange
+    channel:
+      id: accruals.events
+      version: 0.0.1
+    next_step: capitalization_finance_queue
+
+  - id: capitalization_finance_queue
+    channel:
+      id: finance.accruals
+      version: 0.0.1
+    next_step: capitalization_finance_service
+
+  - id: capitalization_finance_service
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: capitalization_finance_store
+
+  - id: capitalization_finance_store
+    container:
+      id: finance-database
+      version: 0.0.1
+---
+
+<NodeGraph />
+
+`RunDailyAccrualV1` is a durable local Wolverine message, not RabbitMQ.
+`PostAccountAccrualV1` and `CapitalizeInterestV1` are the active RabbitMQ
+commands to Accounts. `AccountAccrualPostedV1` is the committed Accounts
+fact used by Accruals to acknowledge work. Completion facts to Finance are
+published only after the relevant posting acknowledgements. This workflow
+does not make Finance's EOD audit a whole-bank orchestrator.
+
+## Documented calculation and posting transformations
+
+These tables describe the checked-in handlers and are not executable lineage.
+Accruals uses its tenant-local account evidence and the selected account's
+immutable terms; it does not read Accounts' database. Daily runs are keyed by
+tenant, business date, product/version, currency, and calculation version.
+The configured timezone is `America/New_York`; no holiday-calendar policy or
+whole-bank EOD orchestration is implied.
+
+### Account evidence → daily interest and fees
+
+| Source field | Rule | Calculation result |
+|---|---|---|
+| `AccrualAccountSnapshot.OpeningBalance`, `OpeningBusinessDate`, `Transactions[]` | Reconstruct `BalanceAsOf(BusinessDate)`: add deposits/capitalized interest, subtract withdrawals/fees, include only dates `<= BusinessDate` | `BasisBalance` |
+| Latest qualifying source fact timestamp/version | Use latest by business date, then stream version, then timestamp; fall back to opening provenance | `SourceEventTimestamp`, `SourceStreamVersion` |
+| `BasisBalance`, `AnnualInterestRate`, `DayCountConvention` | If basis or rate is nonpositive, interest is zero; otherwise `basis × rate ÷ 365` for Actual365 or `÷ 360` for Actual360 | `InterestAccrued` amount |
+| `RoundingPolicy` | Round calculated value to two decimal places using `ToEven` or `AwayFromZero` | `Amount` |
+| Each copied fee rule (`Code`, `Amount`) | Round configured fee by the same policy; ignore nonpositive result | One `FeeAssessed` result per positive fee |
+| `RunKey`, account ID, result kind | Derive a stable operation key and deterministic source event ID | Replay-safe posting identity |
+
+| Synthetic input | Synthetic calculated output |
+|---|---|
+| Basis `$1,000.00`, annual rate `0.0365`, `Actual365`, `ToEven`, fee rule `SERVICE=$2.50`, business date `2025-01-31` | Interest: `$1,000 × 0.0365 ÷ 365 = $0.10`; fee: `$2.50`; both rounded to cents |
+
+`PostAccountAccrualV1` carries the computed amount, basis, product/version,
+date, fee code, calculation version, and source provenance. Accounts verifies
+tenant/session, product terms/date, idempotency digest, account lifecycle,
+current balance for fees, and recorded accrued interest for capitalization.
+It publishes `AccountAccrualPostedV1` after its account event is appended.
+
+| `AccrualType` | Accounts transformation | Resulting account state |
+|---|---|---|
+| `InterestAccrued` | Add amount to `AccruedInterest` | `CurrentBalance` unchanged |
+| `FeeAssessed` | Subtract amount from `CurrentBalance` | `AccruedInterest` unchanged |
+| `InterestCapitalized` | Require amount `<= AccruedInterest`; subtract accrued and add current | Current balance increases; uncapitalized interest decreases |
+
+Capitalization is requested for actual month-end only. `PeriodCapitalizationCompletedV1`
+is published after all requests are acknowledged; it summarizes account count
+and total by currency. Finance receives this completion evidence. The
+per-account capitalized account fact is not mapped to an additional Finance
+journal by the current handler.
+
+### Accrual facts → Finance journal
+
+| Source fact | Rule | Finance lines |
+|---|---|---|
+| `InterestAccruedV1.Amount` | Preserve source event ID and account/product/date provenance | `interest-expense +amount`; `deposit-liability -amount` |
+| `FeeAssessedV1.Amount` | Preserve fee source identity and provenance | `deposit-liability +amount`; `fee-income -amount` |
+| `DailyAccrualCompletedV1`, `PeriodCapitalizationCompletedV1` | Record completion evidence; these summaries are not account-level journal postings | Tenant-local completion receipts |
+
+For the example above, Finance records interest lines `+0.10 / -0.10` and fee
+lines `+2.50 / -2.50`; each pair sums to zero. Accrual fact context is checked
+for trusted Accruals publisher, issuer, tenant, and service actor before the
+Finance tenant session is used. See [calculation](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/AccrualCalculation.cs),
+[daily run](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/Features/RunDailyAccrual.cs),
+[Accounts posting](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/ApplyAccountAccrual.cs),
+[accrual acknowledgement](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/Features/RecordAccountAccrual.cs),
+and [Finance accrual posting](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/AccrualFactJournalPosting.cs).

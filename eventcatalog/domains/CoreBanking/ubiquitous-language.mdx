@@ -1,0 +1,44 @@
+---
+dictionary:
+  - id: Bounded Context
+    name: Bounded context
+    summary: A service-owned boundary for a distinct banking capability and vocabulary.
+    description: |
+      Party & Onboarding, Products, Accounts, Accruals, and Finance each own
+      their behavior, persistence, and integration contracts. Similar concepts
+      may have different representations across those boundaries.
+    icon: Layers
+  - id: Bank Tenant
+    name: Bank tenant
+    summary: A configured bank identity mapped to a context-specific database.
+    description: |
+      A tenant is selected from the validated issuer through the configured
+      bank registry. Local example tenants are `demobank` and `harborcu`.
+      Message tenant fields are consistency data and do not authorize a caller.
+    icon: Building2
+  - id: Integration Contract
+    name: Integration contract
+    summary: A public message type owned by the producing or handling context.
+    description: |
+      Public contracts are versioned DTOs in context-owned contracts
+      assemblies. Some defined contracts do not have a current route; consult
+      each resource's routing status and the source-verified producer/consumer
+      matrix before treating it as active.
+    icon: FileCode
+  - id: Account Fact
+    name: Account fact
+    summary: A committed Accounts outcome published for downstream contexts.
+    description: |
+      Account opening, transaction, lifecycle, and posted-accrual facts are
+      public integration contracts. Marten event classes remain private
+      persistence events and are not published as integration messages.
+    icon: Landmark
+  - id: Finance EOD Audit
+    name: Finance EOD audit
+    summary: A Finance job record, not a whole-bank close coordinator.
+    description: |
+      The `EndOfDayRunRequested` command is routed to Finance and records
+      Finance-local audit state. It does not orchestrate Accruals or other
+      bounded contexts.
+    icon: ClipboardList
+---

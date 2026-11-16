@@ -1,0 +1,25 @@
+{
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "tenantId": "demobank",
+  "openingAmount": 1000,
+  "currency": "USD",
+  "openedAt": "2025-01-31T12:00:00\u002B00:00",
+  "contractVersion": 1,
+  "partyId": "partyId-example",
+  "businessDate": "2025-01-31",
+  "terms": {
+    "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+    "productVersion": 2,
+    "effectiveFrom": "2025-01-01",
+    "currency": "USD",
+    "annualInterestRate": 0.0365,
+    "feeRules": [
+      {
+        "code": "MONTHLY",
+        "amount": 12.50
+      }
+    ],
+    "dayCountConvention": "Actual365",
+    "roundingPolicy": "ToEven"
+  }
+}

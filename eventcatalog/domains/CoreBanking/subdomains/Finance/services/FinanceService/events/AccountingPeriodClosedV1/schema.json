@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "periodId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date"
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date"
+    },
+    "closedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contractVersion": {
+      "type": "integer"
+    },
+    "eventWatermark": {
+      "type": "integer"
+    },
+    "trialBalanceWatermark": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "periodId",
+    "periodStart",
+    "periodEnd",
+    "closedAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccountingPeriodClosedV1"
+}

@@ -1,0 +1,22 @@
+---
+id: party-database
+name: Party tenant databases
+version: 0.0.1
+summary: |
+  Per-bank PostgreSQL databases holding Party-owned event streams, tenant
+  documents, and the onboarding projection.
+owners:
+  - party-onboarding-team
+container_type: database
+technology: postgres
+authoritative: true
+access_mode: readWrite
+classification: internal
+---
+
+The current local examples provision `party-demobank` and `party-harborcu`.
+These are separate logical databases in the shared local Aspire PostgreSQL
+server. Party maps only configured tenant IDs to these databases; it does not
+use a shared cross-context business database or create a tenant from a message.
+
+<NodeGraph />

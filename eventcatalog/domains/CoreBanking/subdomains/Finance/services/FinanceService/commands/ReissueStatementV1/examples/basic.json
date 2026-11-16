@@ -1,0 +1,7 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "statementId": "14846b21-fcd0-59e0-39c1-23d3181187c3",
+  "reason": "Corrected source data",
+  "contractVersion": 1
+}

@@ -1,0 +1,11 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "statementId": "14846b21-fcd0-59e0-39c1-23d3181187c3",
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "periodStart": "2025-01-01",
+  "periodEnd": "2025-01-31",
+  "contractVersion": 1
+}

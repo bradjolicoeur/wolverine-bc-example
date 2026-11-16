@@ -1,0 +1,68 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "effectiveFrom": {
+      "type": "string",
+      "format": "date"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "annualInterestRate": {
+      "type": "number"
+    },
+    "dayCountConvention": {
+      "type": "string"
+    },
+    "feeRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "amount"
+        ]
+      }
+    },
+    "roundingPolicy": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "productId",
+    "productVersion",
+    "effectiveFrom",
+    "currency",
+    "annualInterestRate",
+    "dayCountConvention"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProductVersionPublishedV1"
+}

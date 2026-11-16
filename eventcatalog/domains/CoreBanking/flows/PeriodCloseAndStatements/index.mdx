@@ -1,0 +1,226 @@
+---
+id: PeriodCloseAndStatements
+name: Finance period close and statements
+version: 0.0.1
+summary: |
+  Closes a Finance accounting period after evidence checks, then allows an
+  operator to separately request statement issuance or reissue.
+owners:
+  - finance-team
+steps:
+  - id: finance_operator
+    title: Finance operator starts close
+    actor:
+      name: Authorized Finance operator
+    next_step: finance_operations_choice
+
+  - id: finance_operations_choice
+    title: Choose a Finance operation
+    custom:
+      title: Finance operator request
+      type: decision
+      summary: Period close and Finance EOD audit are separate operations.
+    next_steps:
+      - id: close_command
+        label: Close an accounting period
+      - id: eod_audit
+        label: Record a Finance EOD job
+
+  - id: close_command
+    message:
+      id: CloseAccountingPeriodV1
+      version: 0.0.1
+    next_step: close_queue
+
+  - id: close_queue
+    channel:
+      id: finance.period-close
+      version: 0.0.1
+    next_step: close_handler
+
+  - id: close_handler
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: period_close_evidence_mapping
+
+  - id: period_close_evidence_mapping
+    title: Validate close evidence and capture watermarks
+    custom:
+      title: Finance close evidence gate
+      type: transformation
+      summary: Require no journals in flight, complete accrual evidence, a fresh trial balance, and a balanced trial balance before writing the close.
+    next_step: period_record
+
+  - id: period_record
+    container:
+      id: finance-database
+      version: 0.0.1
+    next_step: closed_fact
+
+  - id: closed_fact
+    message:
+      id: AccountingPeriodClosedV1
+      version: 0.0.1
+    next_steps:
+      - id: finance_events
+        label: Publish the close fact (no current consumer)
+      - id: operator_statement_decision
+        label: Operator separately chooses statement action
+
+  - id: finance_events
+    channel:
+      id: finance.events
+      version: 0.0.1
+
+  - id: operator_statement_decision
+    title: Operator separately chooses statement action
+    summary: Closing a period does not automatically issue a statement.
+    custom:
+      title: Separate operator action
+      type: decision
+      summary: Statement issue/reissue is an explicit Finance HTTP operation.
+    next_steps:
+      - id: issue_statement
+        label: Issue a statement
+      - id: reissue_statement
+        label: Create a new statement revision
+
+  - id: issue_statement
+    message:
+      id: IssueStatementV1
+      version: 0.0.1
+    next_step: statement_queue
+
+  - id: reissue_statement
+    message:
+      id: ReissueStatementV1
+      version: 0.0.1
+    next_step: statement_queue
+
+  - id: statement_queue
+    channel:
+      id: finance.statements
+      version: 0.0.1
+    next_step: statement_handler
+
+  - id: statement_handler
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: statement_revision_mapping
+
+  - id: statement_revision_mapping
+    title: Select journal movements and create statement revision
+    custom:
+      title: Finance journals to statement snapshot
+      type: transformation
+      summary: Select account liability lines by inclusive business date, invert signed liability amount for statement display, and capture event/projection watermarks.
+    next_step: statement_store
+
+  - id: statement_store
+    container:
+      id: finance-database
+      version: 0.0.1
+    next_step: statement_available
+
+  - id: statement_available
+    message:
+      id: StatementAvailableV1
+      version: 0.0.1
+    next_step: finance_event_exchange
+
+  - id: finance_event_exchange
+    channel:
+      id: finance.events
+      version: 0.0.1
+
+  - id: eod_audit
+    title: Separate Finance EOD audit request
+    summary: This is not a period-close trigger or whole-bank orchestration step.
+    actor:
+      name: Finance operations
+    next_step: eod_command
+
+  - id: eod_command
+    message:
+      id: EndOfDayRunRequested
+      version: 0.0.1
+    next_step: eod_queue
+
+  - id: eod_queue
+    channel:
+      id: finance.eod
+      version: 0.0.1
+    next_step: eod_handler
+
+  - id: eod_handler
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: eod_audit_store
+
+  - id: eod_audit_store
+    container:
+      id: finance-database
+      version: 0.0.1
+---
+
+<NodeGraph />
+
+Period close validates its own accrual-completion evidence, the projection
+watermark, and a balanced trial balance. Statement issuance/reissue is a
+separate operator action. Finance's EOD request is shown as a separate
+Finance-only audit path; it does not dispatch Accruals or orchestrate the
+bank. `finance.events` currently has no consumer binding.
+
+## Documented close and statement transformations
+
+These are explanatory mappings from the current Finance handlers, not
+executable lineage or a whole-bank month-end orchestrator.
+
+### Close command → closed period record
+
+| Source `CloseAccountingPeriodV1` / evidence | Rule | `AccountingPeriod` target |
+|---|---|---|
+| `TenantId`, `CorrelationId`, actor/issuer/header context | Validate authenticated Finance actor, allowlisted tenant, matching envelope and session | Tenant-local command and audit context |
+| `PeriodStart`, `PeriodEnd` | Require valid range under 366 days and `PeriodEnd` at calendar month end | `PeriodStart`, `PeriodEnd` |
+| In-flight Finance journals | Any in flight blocks close; retry after commit | No record until clear |
+| Daily and capitalization completion evidence | Require expected daily product/currency/date and month-end currency completion, including empty-batch evidence as applicable | Evidence gate |
+| Trial-balance projection | Must exist, be fresh, and sum to zero by currency | Evidence gate |
+| Finance event and projection positions | Capture after checks | `EventWatermark`, `TrialBalanceWatermark` |
+| Finance clock | Read on successful close | `ClosedAt` |
+
+| Synthetic evidence | Synthetic output |
+|---|---|
+| Tenant `demobank`, period `2025-01-01` through `2025-01-31`, all expected accrual completions present, no journal in flight, current balanced trial-balance position `812` | `AccountingPeriodClosedV1` carries the same period, `ClosedAt`, and captured event/trial-balance watermarks |
+
+The close fact is published only on success. A stale/absent or unbalanced
+projection, missing completion, or in-flight journal rejects the request.
+The published close fact has no current consumer binding.
+
+### Finance journal evidence → statement revision
+
+| Source value | Rule | Revision field |
+|---|---|---|
+| Requested account, product/version, period | Validate statement identity; period must already be closed | `AccountId`, `ProductId`, `ProductVersion`, `PeriodStart`, `PeriodEnd` |
+| Finance event snapshot | Capture while journal writes are fenced; filter journals for account and captured watermark | `EventWatermark` |
+| Trial-balance projection | Must exist, be balanced, and be current through journal watermark | `ProjectionWatermark` |
+| `GLJournalPosted.Lines[]` for `deposit-liability` | Include only lines with business dates within the inclusive period; output amount is `-journalLine.Amount` | `Lines[].Amount` (statement-facing sign) |
+| Journal currency | Require exactly one consistent currency | `Currency` |
+| Sufficient opening and dated liability journal evidence | Derive optional opening and closing balances; otherwise leave unavailable | `Balances` |
+| First issue / correction | Start at revision 1; reissue increments and links the replaced revision, with required bounded reason | `Revision`, `ReplacesRevision`, `CorrectionReason` |
+| Finance clock | Read when revision is created | `IssuedAt` |
+
+| Synthetic journal input | Synthetic statement output |
+|---|---|
+| Deposit liability journal line `-125.50 USD`, business date `2025-01-15` | Statement movement line `+125.50 USD`, business date `2025-01-15` |
+| Original revision 1; correction requested with reason `late source event` | New revision 2 with `replacesRevision=1`; earlier revision remains in stream |
+
+Statement opening/closing balances are optional, not guaranteed. A correction
+is a newly appended immutable revision and a new `StatementAvailableV1`
+publication. The current EOD command records Finance-local job audit state
+only; no full-bank schedule is inferred. See [period close handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/AccountingPeriodCloseHandler.cs),
+[close evidence](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/AccountingPeriodEvidence.cs),
+[statement construction](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/StatementIssuance.cs),
+and [statement projection](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/Persistence/StatementProjection.cs).

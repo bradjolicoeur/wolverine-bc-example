@@ -1,0 +1,21 @@
+---
+id: products-database
+name: Products tenant databases
+version: 0.0.1
+summary: |
+  Per-bank PostgreSQL databases holding product drafts, version streams,
+  published terms, and tenant-local product documents.
+owners:
+  - products-team
+container_type: database
+technology: postgres
+authoritative: true
+access_mode: readWrite
+classification: internal
+---
+
+The current local logical databases are `products-demobank` and
+`products-harborcu`. They are isolated from the other bounded contexts' data
+stores and are mapped only through the configured tenant registry.
+
+<NodeGraph />

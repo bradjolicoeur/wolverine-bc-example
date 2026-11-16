@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "accrualRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "accrualRunId",
+    "businessDate",
+    "currency"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccrualRequestedV1"
+}

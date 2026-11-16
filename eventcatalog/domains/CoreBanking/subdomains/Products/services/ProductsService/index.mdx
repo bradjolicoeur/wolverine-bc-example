@@ -1,0 +1,71 @@
+---
+id: ProductsService
+name: Products Service
+version: 0.0.1
+summary: |
+  Owns deposit-product drafts and versions and publishes committed version,
+  retirement, and display-metadata facts for Accounts.
+owners:
+  - products-team
+entities:
+  - id: DepositProduct
+    version: 0.0.1
+sends:
+  - id: ProductVersionPublishedV1
+    version: 0.0.1
+    to:
+      - id: products.events
+        version: 0.0.1
+  - id: ProductRetiredV1
+    version: 0.0.1
+    to:
+      - id: products.events
+        version: 0.0.1
+  - id: ProductDisplayMetadataPublishedV1
+    version: 0.0.1
+    to:
+      - id: products.events
+        version: 0.0.1
+writesTo:
+  - id: products-database
+    version: 0.0.1
+  - id: products-master-database
+    version: 0.0.1
+readsFrom:
+  - id: products-database
+    version: 0.0.1
+  - id: products-master-database
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/tree/main/src/CoreBanking.Products.Service
+---
+
+## Overview
+
+Product drafts and term definitions are handled through authenticated HTTP
+operations. Publication emits `ProductVersionPublishedV1`; retirement emits
+`ProductRetiredV1`; the local Aspire configuration enables publication of
+`ProductDisplayMetadataPublishedV1`. All three are published only after the
+local transaction succeeds, through `products.events`, bound to
+`accounts.product-catalog`.
+
+The public `PublishProductVersionV1` command type is **defined but not routed**.
+The implemented publication path is HTTP, not an incoming broker command.
+
+<NodeGraph />
+
+## Owned data
+
+<EntityMap />
+
+## Persistence
+
+`products-database` represents per-bank logical databases
+(`products-demobank`, `products-harborcu`). `products-master-database` is the
+separate `products-master` Wolverine/Marten main connection.
+
+## Source
+
+- [Service routes and message configuration](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Service/Program.cs)
+- [Marten configuration](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Service/Persistence/MartenConfiguration.cs)
+- [Products contracts](https://github.com/bradjolicoeur/wolverine-bc-example/tree/main/src/CoreBanking.Products.Contracts)

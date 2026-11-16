@@ -1,0 +1,20 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "accrualRunId": "ef929fb5-5dd4-a3a9-3504-dbc75cc8e42b",
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "sourceEventId": "e6da09be-b299-1f5e-b028-b49b38bfab38",
+  "businessDate": "2025-01-31",
+  "amount": 12.50,
+  "currency": "USD",
+  "contractVersion": 1,
+  "runKey": "demobank:2025-01-31:Daily:calc-v1",
+  "basisBalance": 1000,
+  "dayCountConvention": "Actual365",
+  "roundingPolicy": "ToEven",
+  "calculationVersion": 1,
+  "sourceEventTimestamp": "2025-01-31T12:00:00\u002B00:00",
+  "sourceStreamVersion": 5
+}

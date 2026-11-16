@@ -1,0 +1,24 @@
+---
+id: AccountAccrualPostedV1
+name: Account accrual posted
+version: 0.0.1
+schemaPath: schema.json
+summary: Indicates an accrual posting was committed to an account.
+owners:
+  - accounts-team
+x-routing-status: active-rabbitmq
+---
+
+Published by [[service|AccountsApi]] on `accounts.events.v2` with routing key
+`account-accrual`. Accruals receives this through
+`accruals.account-events`, whose binding accepts all account-fact keys.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Contracts/V1/AccountAccrualPostedV1.cs)

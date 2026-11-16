@@ -1,0 +1,44 @@
+---
+id: Finance
+name: Finance
+version: 0.0.1
+summary: |
+  Owns general-ledger journals, trial-balance and statement projections,
+  accounting-period close, statement issuance, and Finance job audit state.
+owners:
+  - finance-team
+entities:
+  - id: GLJournalTransaction
+    version: 0.0.1
+  - id: TrialBalanceReadModel
+    version: 0.0.1
+  - id: AccountingPeriod
+    version: 0.0.1
+  - id: StatementArtifact
+    version: 0.0.1
+services:
+  - id: FinanceService
+    version: 0.0.1
+---
+
+## Responsibility
+
+Finance consumes account and accrual facts, posts journal state, exposes
+period-readiness and statement reads, and handles close and statement
+commands. Statements are part of Finance, not a separate bounded context.
+`AccountingPeriodClosedV1` and `StatementAvailableV1` are published on
+`finance.events`; no consumer binding is currently configured.
+
+The `EndOfDayRunRequested` command creates a Finance-local audit event. It is
+not a whole-bank end-of-day coordinator and does not trigger Accruals.
+
+## Business dictionary and data model
+
+The [Finance dictionary](/docs/domains/Finance/language/) defines signed journal
+lines, close watermarks, and immutable statement revisions. The entity map
+links the journal, trial-balance projection, period record, and statement
+artifact.
+
+<EntityMap />
+
+<NodeGraph />

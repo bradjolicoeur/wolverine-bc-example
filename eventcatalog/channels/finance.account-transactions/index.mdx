@@ -1,0 +1,19 @@
+---
+id: finance.account-transactions
+name: Finance account-transactions queue
+version: 0.0.1
+summary: RabbitMQ queue receiving account transaction facts for Finance.
+owners:
+  - accounts-team
+  - finance-team
+address: finance.account-transactions
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+Bound to the `account-transactions` routing key on `accounts.events.v2` and
+consumed by `FinanceService`.
+
+<ChannelInformation />
+<NodeGraph />

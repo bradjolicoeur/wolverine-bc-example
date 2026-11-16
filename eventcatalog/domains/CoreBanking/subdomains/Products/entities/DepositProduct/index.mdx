@@ -1,0 +1,110 @@
+---
+id: DepositProduct
+name: Deposit product
+version: 0.0.1
+summary: Product aggregate containing display metadata, retirement state, and numbered terms versions.
+owners:
+  - products-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Tenant-local product stream identifier.
+  - name: Name
+    type: string
+    required: true
+    description: Product name used in the catalog.
+  - name: ProductType
+    type: string
+    required: false
+    description: Optional display metadata, separate from financial terms.
+  - name: FriendlyCode
+    type: string
+    required: false
+    description: Optional display code.
+  - name: MetadataRevision
+    type: integer
+    required: true
+    description: Revision used to reject stale/conflicting display metadata.
+  - name: SearchName
+    type: string
+    required: true
+    description: Upper-invariant search form derived from Name.
+  - name: Retired
+    type: boolean
+    required: true
+    description: Product-level retirement flag.
+  - name: Versions
+    type: array
+    required: true
+    description: Embedded numbered product versions. Published terms are immutable and effective dates increase by version.
+    items:
+      type: object
+      properties:
+        - name: Version
+          type: integer
+          required: true
+          description: Product version number.
+        - name: Published
+          type: boolean
+          required: true
+          description: True after the version has been published.
+        - name: Terms
+          type: object
+          required: true
+          description: Financial terms snapshot for this version.
+          properties:
+            - name: EffectiveFrom
+              type: date
+              required: true
+            - name: Currency
+              type: string
+              required: true
+              description: Supported values are USD, CAD, and EUR.
+              enum: [USD, CAD, EUR]
+            - name: AnnualInterestRate
+              type: decimal
+              required: true
+              description: Decimal fraction from 0 through 1.
+            - name: FeeRules
+              type: array
+              required: true
+              description: Fee code and nonnegative amount; configured fee amount is limited to two decimal places.
+              items:
+                type: object
+                properties:
+                  - name: Code
+                    type: string
+                    required: true
+                  - name: Amount
+                    type: decimal
+                    required: true
+            - name: DayCountConvention
+              type: string
+              required: true
+              enum: [Actual365, Actual360]
+            - name: RoundingPolicy
+              type: string
+              required: true
+              enum: [ToEven, AwayFromZero]
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Service/Domain/DepositProduct.cs
+---
+
+## Overview
+
+The aggregate keeps product display metadata and financial terms versions
+separate. A later publication adds a version; it does not change terms already
+snapshotted onto open accounts. Values and validations shown here are those
+implemented in the local demo, not a complete banking product model.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- Accounts stores a copy of the selected product terms on
+  [[entity|DepositAccount]] at opening; the account does not point at mutable
+  live terms for calculation.

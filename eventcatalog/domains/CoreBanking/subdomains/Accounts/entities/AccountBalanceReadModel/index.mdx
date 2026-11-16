@@ -1,0 +1,129 @@
+---
+id: AccountBalanceReadModel
+name: Account balance read model
+version: 0.0.1
+summary: Accounts projection of posted balance, holds, lifecycle, transactions, and stream/projection positions.
+owners:
+  - accounts-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Account stream identifier.
+    references: DepositAccount
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: PartyId
+    type: string
+    required: false
+    description: Optional party ID copied from the account opening event.
+  - name: Currency
+    type: string
+    required: true
+  - name: Status
+    type: string
+    required: true
+    enum: [Open, Frozen, Dormant, Closed]
+  - name: CurrentBalance
+    type: decimal
+    required: true
+    description: Posted balance, excluding the separately tracked hold total.
+  - name: HeldAmount
+    type: decimal
+    required: true
+  - name: AvailableBalance
+    type: decimal
+    required: true
+    description: Derived as CurrentBalance minus HeldAmount.
+  - name: StreamVersion
+    type: integer
+    required: true
+    description: Latest account stream version observed by the projection.
+  - name: ProjectionPosition
+    type: integer
+    required: true
+    description: Latest event-store sequence observed by the projection.
+  - name: Transactions
+    type: array
+    required: true
+    description: Transaction/hold/accrual activity with source and stream provenance.
+    items:
+      type: object
+      properties:
+        - name: TransactionId
+          type: UUID
+          required: true
+        - name: SourceEventId
+          type: UUID
+          required: true
+        - name: OperationKey
+          type: string
+          required: true
+        - name: TransactionType
+          type: string
+          required: true
+        - name: Amount
+          type: decimal
+          required: true
+          description: Amount of the activity; direction is represented by TransactionType.
+        - name: Currency
+          type: string
+          required: true
+        - name: BusinessDate
+          type: date
+          required: false
+        - name: HoldId
+          type: UUID
+          required: false
+        - name: StreamVersion
+          type: integer
+          required: true
+        - name: ProjectionPosition
+          type: integer
+          required: true
+  - name: LifecycleEvents
+    type: array
+    required: true
+    description: Lifecycle history with business date, occurred/recorded timestamps, and provenance.
+    items:
+      type: object
+      properties:
+        - name: State
+          type: string
+          required: true
+        - name: ReasonCode
+          type: string
+          required: true
+        - name: BusinessDate
+          type: date
+          required: true
+        - name: OccurredAt
+          type: date-time
+          required: true
+        - name: RecordedAt
+          type: date-time
+          required: true
+        - name: StreamVersion
+          type: integer
+          required: true
+        - name: ProjectionPosition
+          type: integer
+          required: true
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Persistence/AccountBalanceProjection.cs
+---
+
+## Overview
+
+This Marten read model is a projection of account events. `AvailableBalance`
+is derived as `CurrentBalance - HeldAmount`; it is not a separately posted
+value. `StreamVersion` and `ProjectionPosition` expose projection progress.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `Id` identifies the corresponding [[entity|DepositAccount]] stream.

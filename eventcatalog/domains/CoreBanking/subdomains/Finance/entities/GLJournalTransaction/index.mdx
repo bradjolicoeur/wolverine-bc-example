@@ -1,0 +1,98 @@
+---
+id: GLJournalTransaction
+name: General-ledger journal transaction
+version: 0.0.1
+summary: Finance event-stream aggregate storing one account fact as a balanced, signed general-ledger posting.
+owners:
+  - finance-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Finance stream ID; the posting handler starts the stream with SourceEventId.
+  - name: AccountId
+    type: UUID
+    required: true
+    description: Deposit account whose business fact produced the journal.
+    references: DepositAccount
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: SourceEventId
+    type: UUID
+    required: true
+    description: Stable source fact identity used for journal idempotency.
+  - name: TransactionId
+    type: UUID
+    required: false
+    description: Optional source transaction ID.
+  - name: SourceFactType
+    type: string
+    required: false
+    description: Source public fact type for accrual postings.
+  - name: OperationKey
+    type: string
+    required: false
+    description: Stable source operation identity, when supplied.
+  - name: SourceEventTimestamp
+    type: date-time
+    required: false
+    description: Original source event-store timestamp, when supplied.
+  - name: SourceStreamVersion
+    type: integer
+    required: false
+    description: Source account stream version, when supplied.
+  - name: Currency
+    type: string
+    required: true
+    enum: [USD, CAD, EUR]
+  - name: Lines
+    type: array
+    required: true
+    description: At least two signed lines whose amounts are rounded to two decimals and sum to zero.
+    items:
+      type: object
+      properties:
+        - name: Account
+          type: string
+          required: true
+          description: Synthetic ledger account code.
+          enum: [synthetic-cash, deposit-liability, interest-expense, fee-income]
+        - name: Amount
+          type: decimal
+          required: true
+          description: Signed amount; positive and negative lines balance to zero.
+  - name: PostedAt
+    type: date-time
+    required: true
+    description: Finance processing timestamp, not the source business date.
+  - name: ProductId
+    type: UUID
+    required: false
+  - name: ProductVersion
+    type: integer
+    required: false
+  - name: BusinessDate
+    type: date
+    required: false
+    description: Source fact business date retained for date-based reporting.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/GLJournalTransaction.cs
+---
+
+## Overview
+
+Finance starts the journal stream with the source event ID and stores the
+posting as a **persistence event**, not a public integration contract.
+Supported currencies are USD, CAD, and EUR. Each posting requires at least
+two lines, cent-rounded amounts, and a signed sum of zero.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `AccountId` identifies the source [[entity|DepositAccount]].
+- Product ID/version and business date preserve source provenance; the
+  journal's `PostedAt` is the Finance recording time.

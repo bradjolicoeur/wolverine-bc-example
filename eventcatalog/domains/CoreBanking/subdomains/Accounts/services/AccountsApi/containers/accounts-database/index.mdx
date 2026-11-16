@@ -1,0 +1,23 @@
+---
+id: accounts-database
+name: Accounts tenant databases
+version: 0.0.1
+summary: |
+  Per-bank PostgreSQL databases holding account streams, account-side
+  idempotency records, eligibility/product views, and read projections.
+owners:
+  - accounts-team
+container_type: database
+technology: postgres
+authoritative: true
+access_mode: readWrite
+classification: internal
+---
+
+The local registry maps banks to separate logical databases such as
+`accounts-demobank` and `accounts-harborcu`. Account streams and account-owned
+documents are isolated from Party, Products, Accruals, and Finance stores.
+The asynchronous balance projection is a read model within the Accounts
+boundary, not a separate cross-context database.
+
+<NodeGraph />

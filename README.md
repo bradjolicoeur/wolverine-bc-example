@@ -14,8 +14,10 @@ teaching slices, not production banking, accounting or regulatory functionality.
 ## Prerequisites and run
 
 - .NET SDK **10.0.401** (see `global.json`, `latestFeature` roll-forward).
-- Node.js **20.19+** and npm. The first Portal project build runs `npm ci` and
+- Node.js **22+** (required by EventCatalog) and npm. The first Portal project build runs `npm ci` and
   builds its pinned React/TypeScript client; subsequent builds reuse `node_modules`.
+  Install EventCatalog's dependencies once with `cd eventcatalog && npm ci` before
+  starting Aspire.
 - Docker, or Podman with a running machine. On macOS ARM64 this was exercised
   with the `aspire-rosetta` Podman machine and `/opt/podman/bin/podman`.
 - Internet access for NuGet and first container pulls. No Aspire workload or CLI
@@ -71,7 +73,14 @@ login link; keep the access token private.
 | Accruals health | `http://localhost:18087/health` |
 | Staff demo portal | `http://localhost:18088` |
 | CritterWatch | `http://localhost:18083` |
+| EventCatalog (Development only) | `http://localhost:18089` |
 | RabbitMQ management | Open endpoint from Aspire dashboard (allocated port) |
+
+EventCatalog starts as an Aspire resource when the AppHost runs in Development.
+Its npm dependencies must be installed once from `eventcatalog/`; the resource
+runs its `dev` script from that directory and is available in the Aspire dashboard.
+It is a local documentation/catalog server, independent of application startup,
+so no banking service readiness dependency is required.
 
 Party uses its own `party-master` Wolverine coordination database and isolated
 `party-demobank` / `party-harborcu` tenant databases. Aspire creates these before

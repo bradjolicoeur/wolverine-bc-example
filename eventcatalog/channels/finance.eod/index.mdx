@@ -1,0 +1,19 @@
+---
+id: finance.eod
+name: Finance EOD job queue
+version: 0.0.1
+summary: RabbitMQ queue for Finance's local EndOfDayRunRequested job command.
+owners:
+  - finance-team
+address: finance.eod
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+The Finance operations endpoint publishes `EndOfDayRunRequested` here and
+`FinanceService` consumes it. The handler records Finance-local job audit
+state only; this queue does not orchestrate all bounded contexts.
+
+<ChannelInformation />
+<NodeGraph />

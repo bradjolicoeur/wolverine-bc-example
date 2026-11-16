@@ -1,0 +1,24 @@
+---
+id: AccountingPeriodClosedV1
+name: Accounting period closed
+version: 0.0.1
+schemaPath: schema.json
+summary: Announces that Finance accepted and recorded an accounting-period close.
+owners:
+  - finance-team
+x-routing-status: published-no-consumer
+---
+
+Published by [[service|FinanceService]] to the `finance.events` exchange.
+The exchange currently has **no consumer binding**. The fact is available
+from the configured publisher, but no downstream receiver is configured.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Contracts/V1/AccountingPeriodClosedV1.cs)

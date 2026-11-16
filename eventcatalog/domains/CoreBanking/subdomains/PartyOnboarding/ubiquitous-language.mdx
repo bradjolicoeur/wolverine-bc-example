@@ -1,0 +1,47 @@
+---
+dictionary:
+  - id: Party
+    name: Party
+    summary: A synthetic individual or organization represented by the Party context.
+    description: |
+      Party state is identified by a `Guid` and records an onboarding-case
+      reference plus the latest eligibility state. Profile details are stored
+      separately as `PartyProfile`; the demo's screening outcome is synthetic,
+      not a real identity or KYC determination.
+    icon: UserRound
+  - id: Onboarding Case
+    name: Onboarding case
+    summary: Tenant-scoped workflow state for registering and screening a party.
+    description: |
+      An onboarding case stores synthetic name/document inputs and whether the
+      synthetic KYC work completed. The flow starts over HTTP and uses a
+      durable service-local `kyc` queue; `StartOnboardingV1` is defined but is
+      not the active route.
+    icon: ClipboardList
+  - id: Eligibility Decision
+    name: Eligibility decision
+    summary: The latest synthetic Party outcome consumed by Accounts.
+    description: |
+      Party publishes `PartyEligibleV1` or `PartyIneligibleV1`. Accounts keeps
+      its own tenant-local `EligibleParty` view and ignores an older decision
+      timestamp. This outcome is not authorization and does not itself open an
+      account.
+    icon: BadgeCheck
+  - id: Party Profile
+    name: Party profile
+    summary: A separately stored profile document with synthetic party details.
+    description: |
+      The profile contains a kind and legal name with optional preferred or
+      trading names, addresses, contacts, and tax identifiers. This local
+      teaching data is synthetic; it is not suitable for real customer
+      identity information.
+    icon: Contact
+  - id: Synthetic KYC
+    name: Synthetic KYC
+    summary: Deterministic demo screening that produces an eligible or ineligible outcome.
+    description: |
+      The local Party workflow evaluates synthetic registration inputs and
+      records a result. It does not call an external identity provider or
+      provide production KYC, AML, sanctions, or compliance checks.
+    icon: ScanSearch
+---

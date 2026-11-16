@@ -1,0 +1,106 @@
+{
+  "type": "object",
+  "properties": {
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "openingAmount": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "openedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contractVersion": {
+      "type": "integer"
+    },
+    "partyId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "businessDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "terms": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "productId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "productVersion": {
+          "type": "integer"
+        },
+        "effectiveFrom": {
+          "type": "string",
+          "format": "date"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "annualInterestRate": {
+          "type": "number"
+        },
+        "feeRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "code",
+              "amount"
+            ]
+          }
+        },
+        "dayCountConvention": {
+          "type": "string"
+        },
+        "roundingPolicy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "productId",
+        "productVersion",
+        "effectiveFrom",
+        "currency",
+        "annualInterestRate",
+        "feeRules",
+        "dayCountConvention",
+        "roundingPolicy"
+      ]
+    }
+  },
+  "required": [
+    "accountId",
+    "tenantId",
+    "openingAmount",
+    "currency",
+    "openedAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccountOpened"
+}

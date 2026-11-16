@@ -1,0 +1,21 @@
+---
+id: party-master-database
+name: Party master database
+version: 0.0.1
+summary: |
+  Context-specific PostgreSQL main connection for Party's Wolverine/Marten
+  coordination and durable messaging infrastructure.
+owners:
+  - party-onboarding-team
+container_type: database
+technology: postgres
+authoritative: false
+access_mode: readWrite
+classification: internal
+---
+
+The local AppHost provisions `party-master` separately from the bank-specific
+Party databases. Party's Marten/Wolverine setup explicitly uses this main
+connection and registers resource setup at startup.
+
+<NodeGraph />

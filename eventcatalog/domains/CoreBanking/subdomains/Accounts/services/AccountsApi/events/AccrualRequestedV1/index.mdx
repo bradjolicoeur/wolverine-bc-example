@@ -1,0 +1,24 @@
+---
+id: AccrualRequestedV1
+name: Accrual requested
+version: 0.0.1
+schemaPath: schema.json
+summary: Contract describing a request to accrue an account.
+owners:
+  - accounts-team
+x-routing-status: defined-not-routed
+---
+
+This Accounts contract is present but is not routed by the checked-in
+services. Accrual calculation is currently started by Accruals' own HTTP or
+scheduled workflow rather than this public contract.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Contracts/V1/AccrualRequestedV1.cs)

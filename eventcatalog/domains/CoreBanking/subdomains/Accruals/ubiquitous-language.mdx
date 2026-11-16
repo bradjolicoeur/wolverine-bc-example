@@ -1,0 +1,56 @@
+---
+dictionary:
+  - id: Accrual Basis
+    name: Accrual basis
+    summary: An account balance reconstructed from opening and posted input facts through a business date.
+    description: |
+      Accruals calculates `BalanceAsOf(date)` from the opening balance and
+      business-dated deposits, withdrawals, fees, and capitalized interest.
+      Interest not yet capitalized is not added to this balance basis.
+    icon: Calculator
+  - id: Accrued Interest
+    name: Accrued interest
+    summary: Interest calculated for a business date and tracked separately on the account until capitalized.
+    description: |
+      For a positive basis and rate, the demo calculates
+      `basis × annualRate ÷ 365` or `÷ 360`, then rounds to two decimal
+      places under the published rounding policy. Posting
+      `InterestAccrued` increases `AccruedInterest`, not `CurrentBalance`.
+    icon: TrendingUp
+  - id: Assessed Fee
+    name: Assessed fee
+    summary: A positive configured fee rule amount rounded and posted against the account.
+    description: |
+      The demo assesses each positive product fee rule during a daily run;
+      it rounds the configured amount using the product's rounding policy.
+      Accounts subtracts the fee from current balance, and Finance records a
+      balanced fee-income journal.
+    icon: Receipt
+  - id: Interest Capitalization
+    name: Interest capitalization
+    summary: A month-end posting that transfers recorded accrued interest into current balance.
+    description: |
+      Accruals requests capitalization from the account's recorded
+      uncapitalized interest. Accounts rejects an amount greater than its
+      accrued interest, then decreases `AccruedInterest` and increases
+      `CurrentBalance`. Capitalization is dispatched only for an actual
+      month-end occurrence.
+    icon: PiggyBank
+  - id: Day-Count Convention
+    name: Day-count convention
+    summary: The configured divisor used in the demo's one-day interest formula.
+    description: |
+      The supported values are `Actual365` (divide by 365) and `Actual360`
+      (divide by 360). The implementation calculates one daily amount; it
+      does not claim to implement a complete market day-count calendar.
+    icon: CalendarClock
+  - id: Accrual Run Key
+    name: Accrual run key
+    summary: A stable tenant/date/product/version/currency identity for a daily accrual run.
+    description: |
+      The run key includes the tenant, business date, run type, calculation
+      version, product ID/version, and currency. Stable per-account operation
+      keys support replay checks; reuse with different calculation inputs is
+      rejected.
+    icon: KeyRound
+---

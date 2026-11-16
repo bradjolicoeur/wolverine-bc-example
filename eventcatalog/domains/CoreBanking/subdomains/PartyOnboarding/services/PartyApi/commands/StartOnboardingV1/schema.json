@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partyKind": {
+      "type": "string"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "partyId",
+    "partyKind",
+    "displayName"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartOnboardingV1"
+}

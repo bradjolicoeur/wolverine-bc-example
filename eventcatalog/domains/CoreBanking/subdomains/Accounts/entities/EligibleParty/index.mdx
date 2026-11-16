@@ -1,0 +1,37 @@
+---
+id: EligibleParty
+name: Eligible party view
+version: 0.0.1
+summary: Accounts-side tenant-local latest eligibility decision used during account opening.
+owners:
+  - accounts-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Party identifier.
+    references: Party
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: IsEligible
+    type: boolean
+    required: true
+    description: True for PartyEligibleV1 and false for PartyIneligibleV1.
+  - name: DecisionAt
+    type: date-time
+    required: true
+    description: Eligibility message timestamp used to avoid replacing newer state with an older decision.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/EligibleParty.cs
+---
+
+## Overview
+
+The eligibility projection belongs to Accounts; it is not a shared Party
+database. The Party handler validates publisher and tenant context before
+storing it, and account opening checks this view before creating the account.
+
+<EntityPropertiesTable />

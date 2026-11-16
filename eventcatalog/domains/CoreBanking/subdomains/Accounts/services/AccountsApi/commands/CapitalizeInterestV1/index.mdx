@@ -1,0 +1,24 @@
+---
+id: CapitalizeInterestV1
+name: Capitalize interest
+version: 0.0.1
+schemaPath: schema.json
+summary: Commands Accounts to apply a capitalization amount to an eligible account.
+owners:
+  - accounts-team
+x-routing-status: active-rabbitmq
+---
+
+Accruals sends this command to the `accounts.accruals` RabbitMQ queue;
+[[service|AccountsApi]] validates and applies the account-side result. The
+operation is separate from Finance's EOD audit.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Contracts/V1/CapitalizeInterestV1.cs)

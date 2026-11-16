@@ -1,0 +1,19 @@
+---
+id: finance.accruals
+name: Finance accruals queue
+version: 0.0.1
+summary: RabbitMQ queue receiving Accruals facts for Finance.
+owners:
+  - accruals-team
+  - finance-team
+address: finance.accruals
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+Bound from `accruals.events` and consumed by `FinanceService`. These are
+integration facts, separate from Accruals' internal event streams.
+
+<ChannelInformation />
+<NodeGraph />

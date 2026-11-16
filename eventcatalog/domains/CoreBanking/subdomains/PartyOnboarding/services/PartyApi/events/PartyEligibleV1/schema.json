@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eligibleAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "partyId",
+    "eligibleAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PartyEligibleV1"
+}

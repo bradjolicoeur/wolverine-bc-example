@@ -1,0 +1,9 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "businessDate": "2025-01-31",
+  "frozenAt": "2025-01-31T12:00:00\u002B00:00",
+  "reasonCode": "KYC_APPROVED",
+  "contractVersion": 1
+}

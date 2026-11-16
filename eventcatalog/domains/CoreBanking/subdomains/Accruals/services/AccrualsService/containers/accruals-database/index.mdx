@@ -1,0 +1,22 @@
+---
+id: accruals-database
+name: Accruals tenant databases
+version: 0.0.1
+summary: |
+  Per-bank PostgreSQL databases containing Accruals-owned input snapshots,
+  batch/event streams, idempotency evidence, and capitalization state.
+owners:
+  - accruals-team
+container_type: database
+technology: postgres
+authoritative: true
+access_mode: readWrite
+classification: internal
+---
+
+The configured local tenant databases are `accruals-demobank` and
+`accruals-harborcu`. They are distinct from Accounts and Finance data stores.
+Account facts are consumed as integration messages and recorded as
+Accruals-owned evidence; no other context directly reads this database.
+
+<NodeGraph />

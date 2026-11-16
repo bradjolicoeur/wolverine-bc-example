@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "statementId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date"
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date"
+    },
+    "issuedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "eventWatermark": {
+      "type": "integer"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "replacesRevision": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "projectionWatermark": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "statementId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "periodStart",
+    "periodEnd",
+    "issuedAt",
+    "eventWatermark",
+    "currency"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StatementAvailableV1"
+}

@@ -1,0 +1,18 @@
+---
+id: finance.statements
+name: Finance statements queue
+version: 0.0.1
+summary: RabbitMQ queue for Finance statement issue and reissue commands.
+owners:
+  - finance-team
+address: finance.statements
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+Finance routes `IssueStatementV1` and `ReissueStatementV1` here after its
+HTTP endpoints accept authorized requests. `FinanceService` consumes them.
+
+<ChannelInformation />
+<NodeGraph />

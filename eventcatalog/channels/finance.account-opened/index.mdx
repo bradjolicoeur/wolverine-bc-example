@@ -1,0 +1,19 @@
+---
+id: finance.account-opened
+name: Finance account-opened queue
+version: 0.0.1
+summary: RabbitMQ queue receiving AccountOpened facts for Finance.
+owners:
+  - accounts-team
+  - finance-team
+address: finance.account-opened
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+Bound to the `account-opened` routing key on `accounts.events.v2` and
+consumed by `FinanceService`.
+
+<ChannelInformation />
+<NodeGraph />

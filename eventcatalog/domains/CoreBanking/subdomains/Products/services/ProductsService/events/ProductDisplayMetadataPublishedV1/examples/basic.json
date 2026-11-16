@@ -1,0 +1,11 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "name": "Everyday Savings",
+  "productType": "Savings",
+  "friendlyCode": "SAV",
+  "metadataRevision": 1,
+  "contractVersion": 1
+}

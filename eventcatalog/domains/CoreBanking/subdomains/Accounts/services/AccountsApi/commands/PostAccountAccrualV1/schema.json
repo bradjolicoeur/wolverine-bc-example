@@ -1,0 +1,108 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accrualRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "operationKey": {
+      "type": "string"
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "runKey": {
+      "type": "string"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "accrualType": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "basisBalance": {
+      "type": "number"
+    },
+    "dayCountConvention": {
+      "type": "string"
+    },
+    "roundingPolicy": {
+      "type": "string"
+    },
+    "feeCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "calculationVersion": {
+      "type": "integer"
+    },
+    "sourceEventTimestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "sourceStreamVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accrualRunId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "operationKey",
+    "sourceEventId",
+    "runKey",
+    "businessDate",
+    "accrualType",
+    "amount",
+    "currency",
+    "basisBalance",
+    "dayCountConvention",
+    "roundingPolicy",
+    "feeCode",
+    "calculationVersion",
+    "sourceEventTimestamp",
+    "sourceStreamVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostAccountAccrualV1"
+}

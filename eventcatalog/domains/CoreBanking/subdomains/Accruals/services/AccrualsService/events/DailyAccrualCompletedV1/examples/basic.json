@@ -1,0 +1,15 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "accrualRunId": "ef929fb5-5dd4-a3a9-3504-dbc75cc8e42b",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "businessDate": "2025-01-31",
+  "accountsProcessed": 1,
+  "totalInterest": 0.10,
+  "totalFees": 2.50,
+  "currency": "USD",
+  "contractVersion": 1,
+  "runKey": "demobank:2025-01-31:Daily:calc-v1",
+  "calculationVersion": 1
+}

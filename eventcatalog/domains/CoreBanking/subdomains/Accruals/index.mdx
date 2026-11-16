@@ -1,0 +1,41 @@
+---
+id: Accruals
+name: Accruals
+version: 0.0.1
+summary: |
+  Calculates synthetic daily interest and fees, dispatches postings to
+  Accounts, and handles scheduled month-end capitalization candidates.
+owners:
+  - accruals-team
+entities:
+  - id: AccrualAccountSnapshot
+    version: 0.0.1
+  - id: AccrualBatch
+    version: 0.0.1
+services:
+  - id: AccrualsService
+    version: 0.0.1
+---
+
+## Responsibility
+
+Accruals consumes account facts, maintains tenant-local input evidence, and
+uses durable local scheduling and Wolverine messages to calculate work.
+It sends `PostAccountAccrualV1` and `CapitalizeInterestV1` to Accounts, then
+publishes interest, fee, daily-completion, and capitalization-completion
+facts to Finance.
+
+Daily scheduling is separate from Finance's EOD audit. Schedules use an
+explicit New York business-date policy and local recurring work; they do not
+provide a holiday calendar or whole-bank orchestration.
+
+## Business dictionary and data model
+
+The [Accruals dictionary](/docs/domains/Accruals/language/) explains the account
+calculation basis, day-count convention, fees, interest accrual, and
+capitalization. The entity map shows Accruals-owned account evidence and
+durable batch state; it does not imply shared persistence with Accounts.
+
+<EntityMap />
+
+<NodeGraph />

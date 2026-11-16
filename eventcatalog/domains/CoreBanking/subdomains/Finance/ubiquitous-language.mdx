@@ -1,0 +1,68 @@
+---
+dictionary:
+  - id: General Ledger Journal
+    name: General-ledger journal
+    summary: A source-event-keyed Finance stream containing balanced signed lines in one currency.
+    description: |
+      Each journal requires at least two lines, each line amount must be
+      rounded to two decimals, and signed line amounts sum to zero. Demo
+      account names include `synthetic-cash`, `deposit-liability`,
+      `interest-expense`, and `fee-income`. These are sample postings, not a
+      production chart of accounts.
+    icon: BookOpenCheck
+  - id: Debit and Credit Sign
+    name: Debit/credit sign convention
+    summary: Finance stores debit-side sample lines as positive and credit-side lines as negative.
+    description: |
+      A deposit maps to positive `synthetic-cash` and negative
+      `deposit-liability`; a withdrawal reverses the signs. Interest accrual
+      maps to positive `interest-expense` and negative `deposit-liability`;
+      fee assessment maps to positive `deposit-liability` and negative
+      `fee-income`. The signed sum is zero for each journal.
+    icon: ArrowLeftRight
+  - id: Accounting Period
+    name: Accounting period
+    summary: An explicitly closed calendar range with captured event and trial-balance watermarks.
+    description: |
+      Close is a separate Finance command. It rejects in-flight journals,
+      missing daily/capitalization completion evidence, an absent or stale
+      trial-balance projection, or an unbalanced trial balance. The period is
+      not automatically closed by the Finance EOD audit command.
+    icon: CalendarRange
+  - id: Event Watermark
+    name: Event watermark
+    summary: The highest relevant Finance event sequence captured for a close or statement snapshot.
+    description: |
+      The watermark records the event-store boundary used when reading
+      journals. A separate projection watermark indicates how far the trial
+      balance projection has progressed; statement issuance requires that
+      projection to be current through the captured journal watermark.
+    icon: Gauge
+  - id: Statement Revision
+    name: Statement revision
+    summary: An immutable issued snapshot for one account and closed period, with corrections appended as revisions.
+    description: |
+      The first issuance has revision 1. Reissue recomputes from Finance
+      journals, increments the revision, records which revision it replaces,
+      and requires a bounded correction reason. It keeps the original
+      account, product version, currency, and period provenance.
+    icon: Files
+  - id: Statement Business Date
+    name: Statement business date
+    summary: The inclusive activity date used to select statement movement lines.
+    description: |
+      Statement lines are selected using the account fact's business date
+      within the requested inclusive period. Finance `IssuedAt` and event
+      timestamps describe recording time, not the transaction's business
+      date.
+    icon: CalendarCheck
+  - id: Statement Balance Snapshot
+    name: Statement balance snapshot
+    summary: Optional opening and closing liability balances derived when Finance has sufficient dated evidence.
+    description: |
+      Finance includes balances only when it can identify one compatible
+      opening journal, matching account product/version and currency, and
+      date all relevant liability journals consistently. A missing snapshot
+      is explicitly marked unavailable; statement lines can still exist.
+    icon: Scale
+---

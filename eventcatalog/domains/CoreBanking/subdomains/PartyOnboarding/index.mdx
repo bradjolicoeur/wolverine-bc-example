@@ -1,0 +1,42 @@
+---
+id: PartyOnboarding
+name: Party & Onboarding
+version: 0.0.1
+summary: |
+  Owns synthetic party registration, profile and onboarding state, and
+  synthetic KYC outcomes for the configured local bank tenants.
+owners:
+  - party-onboarding-team
+entities:
+  - id: Party
+    version: 0.0.1
+  - id: OnboardingCase
+    version: 0.0.1
+  - id: PartyProfile
+    version: 0.0.1
+services:
+  - id: PartyApi
+    version: 0.0.1
+---
+
+## Responsibility
+
+The Party API accepts authenticated HTTP registration and profile requests,
+dispatches synthetic KYC work to a durable **local** `kyc` queue, and publishes
+eligibility outcomes for Accounts. The public `StartOnboardingV1` contract is
+defined but is not the active onboarding route: the checked-in workflow starts
+through HTTP.
+
+[[service|PartyApi]] owns tenant-scoped Party streams and the onboarding
+projection. Its persistence and source links are on the service page.
+
+## Business dictionary and data model
+
+See the [Party & Onboarding dictionary](/docs/domains/PartyOnboarding/language/) for this
+context's specific terms. Its source-backed entity map covers
+[[entity|Party]], [[entity|OnboardingCase]], and
+[[entity|PartyProfile]].
+
+<EntityMap />
+
+<NodeGraph />
