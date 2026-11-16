@@ -7,7 +7,7 @@ from collections import Counter
 BALANCED_SHARDS = 6
 SHARDS = BALANCED_SHARDS + 1
 ISOLATED_CLASS = "CoreBanking.Tests.FinanceJournalRecoveryTests"
-TEMPORARILY_EXCLUDED_CLASSES = (
+DEDICATED_CLASSES = (
     "CoreBanking.Tests.ProcessSlice7Tests",
     "CoreBanking.Tests.PartyProductProductionHttpTests",
     "CoreBanking.Tests.AccountTransactionTests",
@@ -17,15 +17,20 @@ TEMPORARILY_EXCLUDED_CLASSES = (
 )
 
 
-if len(sys.argv) not in (2, 3) or (
-    len(sys.argv) == 3 and sys.argv[2] != "--full-suite"
-):
-    raise SystemExit(f"Usage: {sys.argv[0]} <shard 0-{SHARDS - 1}> [--full-suite]")
-
-shard = int(sys.argv[1])
-if not 0 <= shard < SHARDS:
-    raise ValueError(f"Shard must be between 0 and {SHARDS - 1}")
-full_suite = len(sys.argv) == 3
+if len(sys.argv) == 3 and sys.argv[1] == "--class":
+    dedicated_class = sys.argv[2]
+    if dedicated_class not in DEDICATED_CLASSES:
+        raise SystemExit(f"Unknown dedicated test class: {dedicated_class}")
+    shard = None
+elif len(sys.argv) == 2:
+    shard = int(sys.argv[1])
+    if not 0 <= shard < SHARDS:
+        raise ValueError(f"Shard must be between 0 and {SHARDS - 1}")
+    dedicated_class = None
+else:
+    raise SystemExit(
+        f"Usage: {sys.argv[0]} <shard 0-{SHARDS - 1}> | --class <fully-qualified-class>"
+    )
 
 result = subprocess.run(
     [
@@ -53,10 +58,10 @@ for line in result.stdout.splitlines():
 if not classes:
     raise ValueError("No CoreBanking tests were discovered")
 
-missing_exclusions = sorted(set(TEMPORARILY_EXCLUDED_CLASSES) - classes.keys())
-if missing_exclusions:
+missing_dedicated = sorted(set(DEDICATED_CLASSES) - classes.keys())
+if missing_dedicated:
     raise ValueError(
-        f"Expected temporarily excluded test classes not found: {missing_exclusions}"
+        f"Expected dedicated test classes not found: {missing_dedicated}"
     )
 
 for name in classes:
@@ -67,27 +72,29 @@ for name in classes:
 if ISOLATED_CLASS not in classes:
     raise ValueError(f"Expected recovery test class not found: {ISOLATED_CLASS}")
 
-excluded_classes = set() if full_suite else set(TEMPORARILY_EXCLUDED_CLASSES)
-excluded_count = sum(classes[name] for name in excluded_classes)
-if full_suite:
+if dedicated_class:
     print(
-        f"FULL SUITE: no tests excluded; {sum(classes.values())} CoreBanking cases discovered.",
+        f"Dedicated fresh-runner job: {dedicated_class} has "
+        f"{classes[dedicated_class]} discovered test cases.",
         file=sys.stderr,
     )
-else:
-    print(
-        f"TEMPORARY AUTOMATIC-CI EXCLUSION: {excluded_count} discovered CoreBanking "
-        f"cases in {len(excluded_classes)} explicit classes:",
-        file=sys.stderr,
-    )
-    for name in TEMPORARILY_EXCLUDED_CLASSES:
-        print(f"  {name}: {classes[name]} cases", file=sys.stderr)
+    print(f"FullyQualifiedName~{dedicated_class}.")
+    raise SystemExit(0)
+
+dedicated_count = sum(classes[name] for name in DEDICATED_CLASSES)
+print(
+    f"Base shard set delegates {dedicated_count} discovered CoreBanking cases "
+    f"to six dedicated fresh-runner jobs:",
+    file=sys.stderr,
+)
+for name in DEDICATED_CLASSES:
+    print(f"  {name}: {classes[name]} cases", file=sys.stderr)
 
 selected_classes = {
-    name: count for name, count in classes.items() if name not in excluded_classes
+    name: count for name, count in classes.items() if name not in DEDICATED_CLASSES
 }
 if len(selected_classes) < SHARDS:
-    raise ValueError(f"Only {len(selected_classes)} selected classes for {SHARDS} shards")
+    raise ValueError(f"Only {len(selected_classes)} base-shard classes for {SHARDS} shards")
 
 buckets = [[] for _ in range(BALANCED_SHARDS)]
 sizes = [0] * BALANCED_SHARDS
