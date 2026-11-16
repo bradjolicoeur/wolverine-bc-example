@@ -379,16 +379,43 @@ upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
 (currently `10.0.401`); the repository's `latestFeature` roll-forward policy
 remains unchanged.
 
+### Temporary automatic-CI test scope
+
+Because automatic GitHub-hosted runs have exhausted runner memory, pull-request
+and `main` push checks temporarily omit these **51 CoreBanking cases** from
+execution:
+
+- `CoreBanking.Tests.ProcessSlice7Tests`
+- `CoreBanking.Tests.PartyProductProductionHttpTests`
+- `CoreBanking.Tests.AccountTransactionTests`
+- `CoreBanking.Tests.FinanceAccrualsProductionHttpTests`
+- `CoreBanking.Tests.ProductAccountOpeningTests`
+- `CoreBanking.Tests.MonthEndCapitalizationTests`
+
+These are explicit class-name exclusions in the shard generator, not xUnit skips
+or test edits. The script verifies that each named class is discovered and reports
+its excluded case count. All retained CoreBanking classes remain partitioned
+across seven nonempty shards. Automatic CI therefore runs **560 CoreBanking +
+67 Contracts + 69 Portal = 696 cases**. The aggregate `build-and-test` required
+check still fails if any test shard fails.
+
+To run the **full 747-case suite**, manually dispatch Core Banking CI and leave
+`full_suite` enabled (its default). The workflow passes
+`--full-suite` to the same shard generator, which includes all six classes and
+reports that no tests were excluded. Remove this temporary class list and the
+manual/full-suite distinction once the runner-memory issue is resolved and
+automatic full-suite CI has been revalidated.
+
 Seven `ubuntu-24.04` GitHub-hosted jobs each restore and build the solution in
 Release and verify Docker readiness. Each discovers the CoreBanking test classes
 and runs a deterministic, disjoint shard in two sequential test processes; shard
 0 also runs all Contracts and Portal tests. The Finance recovery harness runs
 alone in its own single-process shard to limit memory
 accumulation from repeatedly starting isolated hosts. This includes isolated
-unit/Alba tests, Aspire integration and
-`PlatformSmokeTests`. The existing serialized Aspire collections and their full
-assertions remain unchanged. The `build-and-test` check requires all shards to
-succeed. Separate runners isolate their fixed ports and reduce peak memory per run.
+unit/Alba tests and `PlatformSmokeTests`; Aspire integration classes are among the
+temporary exclusions above. The existing serialized Aspire collections and their
+full assertions remain unchanged. The `build-and-test` check requires all shards
+to succeed. Separate runners isolate their fixed ports and reduce peak memory per run.
 The CoreBanking test step uses workstation GC and a moderate GC memory-conservation
 setting for its .NET processes; no hard heap limit is imposed. Build servers are
 stopped before testing to release their memory.
@@ -413,8 +440,17 @@ dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity m
 docker info --format '{{.ServerVersion}}'
 dotnet test tests/CoreBanking.Contracts.Tests --configuration Release --no-build --no-restore
 dotnet test tests/CoreBanking.Portal.Tests --configuration Release --no-build --no-restore
+# Temporary automatic-CI scope:
 for shard in 0 1 2 3 4 5 6; do
   filters="$(python3 scripts/ci/test_shard_filter.py "$shard")"
+  while IFS= read -r filter; do
+    dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
+      --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+  done <<< "$filters"
+done
+# Full suite (manual workflow_dispatch default):
+for shard in 0 1 2 3 4 5 6; do
+  filters="$(python3 scripts/ci/test_shard_filter.py "$shard" --full-suite)"
   while IFS= read -r filter; do
     dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
       --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true

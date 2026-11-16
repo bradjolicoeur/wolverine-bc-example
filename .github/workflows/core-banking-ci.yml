@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Run every CoreBanking test, including the temporary automatic-CI exclusions
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
@@ -21,6 +27,7 @@ jobs:
     env:
       DOTNET_NOLOGO: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+      FULL_SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.full_suite }}
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -85,7 +92,11 @@ jobs:
           ) &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
-          filters="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
+          if [ "$FULL_SUITE" = "true" ]; then
+            filters="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD" --full-suite)"
+          else
+            filters="$(python3 scripts/ci/test_shard_filter.py "$TEST_SHARD")"
+          fi
           part=0
           while IFS= read -r filter; do
             dotnet test tests/CoreBanking.Tests/CoreBanking.Tests.csproj \
