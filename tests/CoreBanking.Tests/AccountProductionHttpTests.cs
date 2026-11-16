@@ -294,6 +294,9 @@ public sealed class AccountProductionHttpTests(AspireFixture fixture, AccountPro
         var customer = await identity.TokenAsync(tenant, "customer");
         var invalid = new OpenAccountRequest(-1m, Currency(tenant), accounts.OwnerPartyIds[tenant],
             SyntheticTestData.IdFor($"production-http/{tenant}/product"), 2, SyntheticTestData.BusinessDate);
+        using var session = Host.DocumentStore().QuerySession(tenant);
+        var before = (await session.Events.QueryAllRawEvents().ToListAsync(Cancellation))
+            .Select(item => (item.Id, item.StreamId, item.Version)).OrderBy(item => item.Id).ToArray();
         foreach (var url in new[] { "/api/accounts", $"/api/tenants/{tenant}/accounts" })
         {
             await PostAsync(url, invalid, null, 401);
@@ -303,8 +306,11 @@ public sealed class AccountProductionHttpTests(AspireFixture fixture, AccountPro
             Assert.NotNull(problem);
             Assert.Contains(nameof(OpenAccountRequest.OpeningAmount), problem.Errors.Keys);
         }
-        using var session = Host.DocumentStore().QuerySession(tenant);
-        Assert.Equal(tenant == "demobank" ? 3 : 2, await session.Events.QueryAllRawEvents().CountAsync(Cancellation));
+        using var afterSession = Host.DocumentStore().QuerySession(tenant);
+        var after = (await afterSession.Events.QueryAllRawEvents().ToListAsync(Cancellation))
+            .Select(item => (item.Id, item.StreamId, item.Version)).OrderBy(item => item.Id).ToArray();
+        Assert.NotEmpty(before);
+        Assert.Equal(before, after);
     }
 
     private async Task<IScenarioResult> PostAsync(string url, OpenAccountRequest request, string? token, int status)

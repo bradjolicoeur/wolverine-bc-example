@@ -14,7 +14,10 @@ public record GLJournalPosted(
     string? SourceFactType = null,
     string? OperationKey = null,
     DateTimeOffset? SourceEventTimestamp = null,
-    long? SourceStreamVersion = null);
+    long? SourceStreamVersion = null)
+{
+    public string? SourceFactFingerprint { get; init; }
+}
 
 public class GLJournalTransaction
 {
@@ -26,6 +29,7 @@ public class GLJournalTransaction
     public string? OperationKey { get; set; }
     public DateTimeOffset? SourceEventTimestamp { get; set; }
     public long? SourceStreamVersion { get; set; }
+    public string? SourceFactFingerprint { get; set; }
     public string Currency { get; set; } = "USD";
     public GLJournalLine[] Lines { get; set; } = [];
     public DateTimeOffset PostedAt { get; set; }
@@ -43,6 +47,7 @@ public class GLJournalTransaction
         OperationKey = posted.OperationKey;
         SourceEventTimestamp = posted.SourceEventTimestamp;
         SourceStreamVersion = posted.SourceStreamVersion;
+        SourceFactFingerprint = posted.SourceFactFingerprint;
         Currency = posted.Currency;
         Lines = posted.Lines;
         PostedAt = posted.PostedAt;

@@ -230,7 +230,7 @@ OPS_TOKEN=$(curl --fail --silent --show-error \
 PRODUCT_ID=$(curl --fail --silent --show-error -X POST \
   http://localhost:18086/api/tenants/demobank/products \
   -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: demo-savings-product' -d '{"name":"SYNTHETIC Savings"}' \
+  -H 'Idempotency-Key: demo-savings-product' -d '{"name":"SYNTHETIC Savings","productType":"Savings","friendlyCode":"DEMO-SAVINGS"}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["productId"])')
 curl --fail --silent --show-error -X POST \
   "http://localhost:18086/api/tenants/demobank/products/$PRODUCT_ID/versions" \
@@ -245,8 +245,9 @@ curl --fail --silent --show-error \
 unset OPS_TOKEN
 ```
 
-Keep `PRODUCT_ID` for the opening example below. Repeating draft with the same
-key/name reuses the product; defining the same effective date again returns 409.
+Keep `PRODUCT_ID` for the opening example below. The friendly code must be
+unique per tenant. Repeating draft with the same key and payload reuses the
+product; defining the same effective date again returns 409.
 Publishing is idempotent. Define/publish a **strictly later effective date** for
 changed rates/fees; no update operation exists for published terms. Catalog
 returns the latest published effective version per product. `asOf` is an explicit
@@ -412,7 +413,7 @@ a production KYC, accounting or funds workflow.
 | `teller` | Any account in own bank | Yes | No |
 | `customer-service` | Any account in own bank (read-only) | No | No |
 | `auditor` | Any account in own bank (read-only) | No | Trial balance, closed periods, and statements |
-| `ops` | Any account in own bank | No | EOD, accrual, period-close and statement triggers; Development diagnostics |
+| `ops` | Any account in own bank | No | Finance reads; EOD, accrual, period-close and statement triggers; Development diagnostics |
 
 No platform-administrator role or separate platform-admin realm is provisioned.
 Any future platform administration must use an explicitly isolated realm and
@@ -430,7 +431,7 @@ policy; none of the bank roles grants platform-level access by default.
 | `GET /api/accounts/{id}/transactions` | Account-read roles in that bank | Asynchronously projected transactions with stream versions and projection positions |
 | `POST /api/accounts/{id}/freeze`, `/unfreeze`, `/dormancy`, `/reactivate`, or `/close` | `teller` in that bank | `reasonCode` and `businessDate`; requires `Idempotency-Key`; close requires zero balance and no active holds |
 | `GET http://localhost:18082/diagnostics/tenants/{tenantId}/journals/{id}` | `ops`, Development only | **200** journal with `id`, `accountId`, `currency`, `lines`, `postedAt`; **404** until asynchronously consumed |
-| `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
+| `POST http://localhost:18082/api/ops/eod` | `ops` in request bank | Requires `Idempotency-Key`; `{"tenantId":"demobank"}` → **202** `{"jobId":"<uuid>","tenantId":"demobank","accepted":true}` |
 | `GET http://localhost:18082/api/ops/eod/{jobId}` | `ops` in that bank | **200** persisted EOD audit; **404** if absent or owned by another bank |
 
 Missing or invalid JWTs return **401**. Wrong roles and explicit cross-tenant
@@ -505,14 +506,18 @@ business date at or after the account's opening date:
 ```sh
 curl --fail --silent --show-error -X POST \
   http://localhost:18087/api/tenants/demobank/accruals/daily \
-  -H "Authorization: ******" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-daily-20261020' \
   -d '{"businessDate":"2026-10-20","timeZoneId":"America/New_York","runKey":"demobank:2026-10-20:Daily:calc-v1","calculationVersion":1}'
 # 202 {runKey,status:"queued"}; completion is asynchronous.
 ```
 
-The run must use the stable key shown for that tenant, date, run type and
-calculation version. Repeating it is idempotent; a different key cannot silently
-recalculate a completed date/product batch. Delivery and projections are
+The run must use the stable business key shown for that tenant, date, run type
+and calculation version. Each process POST also requires a separate HTTP admission
+key. Reusing an admission key with the same payload replays its acceptance;
+use a fresh admission key with the same business payload to exercise downstream
+stable-key replay. A different business key cannot silently recalculate a
+completed date/product batch. Delivery and projections are
 asynchronous, so allow them to catch up before inspecting Finance.
 
 ### Development-only failure/recovery walkthrough
@@ -535,6 +540,7 @@ curl --fail --silent --show-error -X POST http://localhost:18082/api/dev/faults/
   -H "Authorization: Bearer $OPS_TOKEN"
 curl --fail --silent --show-error -X POST http://localhost:18082/api/ops/eod \
   -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-eod-fault' \
   -d '{"tenantId":"demobank"}'
 ```
 
@@ -559,6 +565,7 @@ curl --fail --silent --show-error -X POST \
 curl --fail --silent --show-error -X POST \
   http://localhost:18087/api/tenants/demobank/accruals/daily \
   -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-daily-fault' \
   -d "{\"businessDate\":\"$BUSINESS_DATE\",\"timeZoneId\":\"America/New_York\",\"runKey\":\"demobank:$BUSINESS_DATE:Daily:calc-v1\",\"calculationVersion\":1}"
 ```
 
@@ -592,11 +599,11 @@ separate walkthrough runs.
 | Method and route | Authorization | Purpose / response |
 | --- | --- | --- |
 | `POST /api/tenants/{tenantId}/accruals/daily` (`18087`) | `ops` in that bank | Explicit `businessDate`, `timeZoneId`, stable `runKey`, `calculationVersion`; **202** queued |
-| `GET /api/finance/trial-balance` (`18082`) | `auditor` in that bank | Finance-owned balances grouped by currency and ledger account, plus projection/event positions and `isCurrent` |
+| `GET /api/finance/trial-balance` (`18082`) | `ops` or `auditor` in that bank | Finance-owned balances grouped by currency and ledger account, plus projection/event positions and `isCurrent` |
 | `POST /api/finance/periods/close` (`18082`) | `ops` in that bank | `tenantId`, `periodId`, `periodStart`, `periodEnd`; **202** queued. Finance requires daily completion receipts, month-end capitalization receipts, and a fresh balanced trial balance |
-| `GET /api/finance/periods/{periodId}` (`18082`) | `auditor` in that bank | Closed-period record and event/trial-balance watermarks; absent or foreign-tenant periods return **404** |
+| `GET /api/finance/periods/{periodId}` (`18082`) | `ops` or `auditor` in that bank | Closed-period record and event/trial-balance watermarks; absent or foreign-tenant periods return **404** |
 | `POST /api/finance/statements` (`18082`) | `ops` in that bank | Tenant, statement/account/product ids and version, and period dates; **202** queued. The period must already be closed |
-| `GET /api/finance/accounts/{accountId}/statements/{statementId}` (`18082`) | `auditor` in that bank | Tenant-local statement snapshot, journal lines, revisions, event/projection watermarks and freshness |
+| `GET /api/finance/accounts/{accountId}/statements/{statementId}` (`18082`) | `ops` or `auditor` in that bank | Tenant-local statement snapshot, journal lines, revisions, event/projection watermarks and freshness |
 | `POST /api/finance/statements/reissue` (`18082`) | `ops` in that bank | Statement id and bounded correction reason; appends a new revision rather than editing an issued revision |
 
 Statement snapshots contain synthetic deposit-liability journal lines built
@@ -667,12 +674,18 @@ remains the local shared-credential boundary described above, not signed delegat
 
 [Core Banking CI](.github/workflows/core-banking-ci.yml) restores and builds
 `CoreBanking.slnx` with the SDK pinned by `global.json`, runs contracts and
-infrastructure-free unit/Alba tests separately, then runs the full Aspire suite
-(including AppHost smoke tests) on an isolated Ubuntu Docker runner. No repository
-secrets or commercial license are required. The job is bounded to 45 minutes.
+Portal tests plus all CoreBanking tests across seven balanced shards and six
+dedicated fresh-runner class jobs. The classes
+`ProcessSlice7Tests`, `PartyProductProductionHttpTests`, `AccountTransactionTests`,
+`FinanceAccrualsProductionHttpTests`, `ProductAccountOpeningTests`, and
+`MonthEndCapitalizationTests` run separately to limit runner memory pressure;
+all 747 tests still execute on automatic pull-request, `main` push, and manual
+runs. Tests and assertions are unchanged. Node.js 22 builds the
+Portal client. Restore uses nuget.org
+only; no JasperFx feed credentials, repository secrets or commercial license are
+required. Each job is bounded to 45 minutes.
 See the [test guide and CI evidence](tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2)
-for commands, test selectors, timeout limits and report locations.
-The workflow is configured; its GitHub Actions execution has not yet been verified.
+for commands, timeout limits and report locations.
 
 ## Code conventions
 

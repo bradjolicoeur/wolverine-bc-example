@@ -5,6 +5,13 @@
 **Result:** Passed the first-account walkthrough against the directly started
 AppHost. This does not validate the other walkthroughs or close E10-S2.
 
+**Current projection expectation (2026-11-14):** Account opening now appends
+both `AccountOpened` and `AccountDisplayReferenceAssigned`. The balance
+projection watermark therefore reaches stream version 2 after opening; the
+reference-only event does not create a monetary transaction or change balances.
+The version 1 / position 1 value in the historical evidence below predates this
+projection behavior and is not the expected value for a fresh run today.
+
 ## Runtime and data provenance
 
 Before startup, ports `18080–18087` had no listeners and `podman ps -a` showed
@@ -51,7 +58,7 @@ integration-test substitute.
 | 6. Publish | HTTP 200. |
 | 7. Catalog gate | HTTP 200; this product's version 1 appeared as published and not retired with matching terms. |
 | 8. Open account | HTTP 201 on the claim-resolved `POST /api/accounts` route; account `cfe66ee5-663f-5e39-bdf0-a247d9ae0471`; no eligibility retries. |
-| 9. Balance projection | First read HTTP 404, then HTTP 200; USD/Open, current and available balance 125.50, held amount 0, `streamVersion=1`, `projectionPosition=1`. |
+| 9. Balance projection | Historical capture: first read HTTP 404, then HTTP 200; USD/Open, current and available balance 125.50, held amount 0, `streamVersion=1`, `projectionPosition=1`. A fresh run now reports stream version 2 after the reference-only assignment. |
 | 10. Finance journal | HTTP 200; journal/account IDs matched; USD `synthetic-cash` +125.50 and `deposit-liability` -125.50, total zero. |
 
 The owned PostgreSQL instance was queried in memory through its exact container

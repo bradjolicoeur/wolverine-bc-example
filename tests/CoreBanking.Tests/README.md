@@ -1,5 +1,27 @@
 # Core Banking integration tests
 
+## Account-reference regression validation — 2026-11-14
+
+The full `dotnet test CoreBanking.slnx --no-restore` run passed **747/747**
+with no failures or skipped tests: CoreBanking **611**, Contracts **67**, and
+Portal **69**. It ran with `ASPIRE_CONTAINER_RUNTIME=podman` and no competing
+AppHost. Existing `NU1507` package-source warnings remain.
+
+The fixes include reference-event balance watermarks and recorded-time replay,
+excluding allocator streams from balance readiness, and keeping account-event
+assertions consistent with opening plus reference assignment. Daily/month-end
+workflow replay tests use fresh HTTP admission keys with unchanged business
+keys, and require durable processing before asserting no additional writes.
+
+Direct local HTTP walkthrough checks also passed for account opening, EOD and
+daily accrual, recorded-time balance and automatic retry recovery, all 25 role
+checks, and USD/CAD/EUR month-end capitalization/replay and Finance close.
+The walkthroughs now include required product fields and HTTP admission keys;
+ops Finance reads follow the existing ops/auditor policy, not an auditor-only
+expectation. Validation-owned AppHosts and containers were stopped afterward.
+This does not cover the optional historical portal fixture, browser PKCE,
+optional statement issuance, or the pending-inbox visual capture during retry.
+
 The default Aspire fixture starts `CoreBanking.AppHost` once for its serialized
 test collection and disposes it after the suite. `AccrualBatchTests` uses a
 separate serialized Aspire collection with `DemoFaults:Enabled=true` passed
@@ -198,8 +220,7 @@ Connection strings and bearer tokens stay in memory, application log providers
 are disabled for this in-process host, and assertions do not dump response
 bodies or authorization headers. See the
 [production-host evidence](../../docs/validation/e9-domain-tests.md#production-accounts-alba-and-persistence--2026-10-31).
-CI's unfiltered infrastructure stage already includes this class; do not add it
-to the infrastructure-free selector.
+CI's CoreBanking shards include this class.
 
 ### Production Party and Products HTTP coverage
 
@@ -248,8 +269,7 @@ run passed the same 108 cases in 1m40s; the final run includes the added
 tampered-signature and malformed-key assertions. Initial compilation errors in
 the new test code were corrected before either successful run.
 
-CI's existing unfiltered infrastructure stage already includes these tests.
-Do not add them to the fast selector. No full suite was rerun after this block;
+CI's CoreBanking shards include these tests. No full suite was rerun after this block;
 the historical 341/341 result is not post-change evidence. The later
 accumulated full suite passed 367/367, and Brad accepted the completed E9-S1
 example scope described above. See the
@@ -337,8 +357,7 @@ contributed 7 cases (both-bank persisted reads, policy/validation and queued
 triggers, plus route/readiness discovery); Accounts contributed 24 and
 Party/Products 13. Release build completed with **0 errors** and **16 NU1507
 package-source warnings**. No full suite was rerun at that stage: the historical 341/341
-result predates this block. CI's unfiltered infrastructure stage already
-includes the class; it remains outside the fast selector. The subsequent
+result predates this block. CI's CoreBanking shards include the class. The subsequent
 accumulated unfiltered run passed 367/367.
 
 Both in-process hosts are disposed before the fixture drops and verifies its
@@ -355,32 +374,45 @@ Browser OIDC flow automation remains separate. E11 signed expiry/audience and fu
 
 [Core Banking CI](../../.github/workflows/core-banking-ci.yml) runs on pull
 requests, pushes to `main`, and manual dispatch with only `contents: read`
-repository permission. It uses SHA-pinned checkout, SDK setup and test-report
+repository permission. It uses SHA-pinned checkout, .NET/Node setup and test-report
 upload actions. `setup-dotnet` reads the exact SDK version from `global.json`
 (currently `10.0.401`); the repository's `latestFeature` roll-forward policy
 remains unchanged.
 
-A single `ubuntu-24.04` GitHub-hosted job restores and builds the whole solution,
-then executes the following sequential stages:
+### Dedicated low-memory CI class jobs
 
-1. All `CoreBanking.Contracts.Tests` (no infrastructure).
-2. The explicit `CoreBanking.Tests` fast selector: `BankTenantRegistryTests`,
-   `TenantProvisioningTests`, `FinanceInvariantTests`, `GLJournalInvariantTests`,
-   `ProductTermsInvariantTests`, `ProductDomainInvariantTests`,
-   `AccrualDomainInvariantTests`, `PartyDomainInvariantTests`,
-   `DepositAccountInvariantTests`, `AccountCommandPreconditionTests`,
-   `AccountReadAccessInvariantTests`, `ProductCommandPreconditionTests`,
-   `SyntheticTestDataContractTests`,
-   `AccrualAndFinanceClockTests`,
-   `AccrualScheduleTests`, `PartyRealmFixtureTests`,
-   `CritterWatchConfigurationTests`, `DevelopmentFaultSwitchTests`, and
-   `AccountAuthorizationHttpTests` (isolated Alba HTTP host). None uses the Aspire
-   collection. Update the selector when adding infrastructure-free test classes.
-3. Docker readiness, then the **unfiltered** `CoreBanking.Tests` suite, including
-   `PlatformSmokeTests` for health, issuer/authentication, read-only keyless
-   CritterWatch startup and monitored service registrations. This intentionally
-   reruns the isolated tests and uses one serialized Aspire fixture for all
-   integration cases; it does not launch a second AppHost for smoke tests.
+Because automatic GitHub-hosted runs have exhausted runner memory, six classes
+are assigned to independent fresh-runner jobs rather than the balanced shards:
+
+- `CoreBanking.Tests.ProcessSlice7Tests`
+- `CoreBanking.Tests.PartyProductProductionHttpTests`
+- `CoreBanking.Tests.AccountTransactionTests`
+- `CoreBanking.Tests.FinanceAccrualsProductionHttpTests`
+- `CoreBanking.Tests.ProductAccountOpeningTests`
+- `CoreBanking.Tests.MonthEndCapitalizationTests`
+
+Together the six classes contain **51 CoreBanking cases**. The shard generator
+validates every class exists and gives each matrix job one exact
+`FullyQualifiedName` filter; base shards omit only these classes. The seven
+balanced jobs still contain every other CoreBanking class, including the
+single-process Finance recovery harness. Contracts and Portal run once on base
+shard 0. The complete automatic and manual run is therefore **611 CoreBanking +
+67 Contracts + 69 Portal = 747 cases**, with each test selected exactly once.
+The aggregate `build-and-test` check requires both the balanced shards and all
+six dedicated jobs to succeed.
+
+All 13 GitHub-hosted jobs restore and build the solution in Release and verify
+Docker readiness. Each dedicated class job receives its own fresh runner, and
+runs only that class in one test process. Balanced shards continue to use two
+sequential test processes; shard 0 also runs the Contracts and Portal tests. The
+existing serialized Aspire collections and all assertions remain unchanged.
+Separate runners isolate fixed ports and reduce peak memory per run.
+The CoreBanking test step uses workstation GC and a moderate GC memory-conservation
+setting for its .NET processes; no hard heap limit is imposed. Build servers are
+stopped before testing to release their memory.
+The Portal project build runs `npm ci` on a clean checkout, then typechecks and
+builds the client. The separate frontend Vitest and browser smoke commands
+documented in the root README are not part of this .NET solution test invocation.
 
 The runner uses Docker by default: no Podman path/runtime overrides, external
 services, repository secrets or `JASPERFX__LICENSEKEY` are configured. AppHost and
@@ -388,27 +420,67 @@ realm settings remain the existing public, synthetic local-only fixtures. Fixed
 issuer/service ports belong solely to this runner; never run the full suite
 alongside a local/shared AppHost.
 
-Restore explicitly uses the public `nuget.org` and JasperFx feeds (needed for the
-CritterWatch packages), so it does not depend on a developer's user NuGet config:
+Restore explicitly uses only public `nuget.org`. All currently pinned packages,
+including CritterWatch 1.1.1 and Wolverine.CritterWatch 1.1.1, are available there.
+The previous JasperFx feed returned HTTP 401 and is not required; it is used for
+AI skills tooling, not application restore.
 
 ```sh
-dotnet restore CoreBanking.slnx \
-  --source https://api.nuget.org/v3/index.json \
-  --source https://packages.jasperfx.net/nuget/v3/index.json
+dotnet restore CoreBanking.slnx --source https://api.nuget.org/v3/index.json
 dotnet build CoreBanking.slnx --configuration Release --no-restore --verbosity minimal
+docker info --format '{{.ServerVersion}}'
+dotnet test tests/CoreBanking.Contracts.Tests --configuration Release --no-build --no-restore
+dotnet test tests/CoreBanking.Portal.Tests --configuration Release --no-build --no-restore
+# Seven balanced base shards:
+for shard in 0 1 2 3 4 5 6; do
+  filters="$(python3 scripts/ci/test_shard_filter.py "$shard")"
+  while IFS= read -r filter; do
+    dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
+      --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+  done <<< "$filters"
+done
+# Six dedicated fresh-runner class jobs:
+for test_class in \
+  CoreBanking.Tests.ProcessSlice7Tests \
+  CoreBanking.Tests.PartyProductProductionHttpTests \
+  CoreBanking.Tests.AccountTransactionTests \
+  CoreBanking.Tests.FinanceAccrualsProductionHttpTests \
+  CoreBanking.Tests.ProductAccountOpeningTests \
+  CoreBanking.Tests.MonthEndCapitalizationTests; do
+  filter="$(python3 scripts/ci/test_shard_filter.py --class "$test_class")"
+  dotnet test tests/CoreBanking.Tests --configuration Release --no-build --no-restore \
+    --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+done
 ```
 
-The exact test commands and fast filter are in the workflow. Every test invocation
-uses `--configuration Release --no-build --no-restore`, normal console test
-logging, a separate TRX report and `RunConfiguration.TreatNoTestsAsError=true`.
+CI uses `--configuration Release --no-build --no-restore`, uniquely named TRX
+reports for each shard/class job and test project, and
+`RunConfiguration.TreatNoTestsAsError=true`.
 Failures propagate normally; there is no `continue-on-error` or retry masking.
-The overall job timeout is **45 minutes**; restore/build each allow 10 minutes,
-each fast stage 5 minutes, and the full Aspire stage 25 minutes. The overall
+Each job's overall timeout is **45 minutes**; restore/build each allow 10
+minutes, and the CoreBanking test stage 25 minutes. The overall
 deadline also bounds setup and cleanup if several stages consume their limits.
 Console output is available in the named Actions steps. TRX files under
-`TestResults/{contracts,isolated,aspire}` are uploaded even after test failures
-as `core-banking-test-results`, retained for seven days; a failure before tests
-may leave no reports. No raw AppHost logs, tokens or memory dumps are uploaded.
+`TestResults` are uploaded even after test failures
+as `core-banking-test-results-<shard-or-class>`, retained for seven days; a
+failure before tests may leave no reports. No raw AppHost logs, tokens or memory
+dumps are uploaded.
+
+### Simplified workflow validation — 2026-11-14
+
+The existing workflow was reused, not duplicated. A fresh copy of the committed
+source restored successfully with an empty isolated package directory,
+`--no-http-cache --force`, and an explicit NuGet configuration containing only
+nuget.org. All 20 projects restored without JasperFx feed credentials or package
+version changes. Restore reported existing package vulnerability advisories;
+these were not suppressed or addressed by this CI-only change.
+The clean Release solution build succeeded with zero errors and existing
+warnings. Contracts (67/67) and Portal (69/69) tests passed with the CI test/report
+options; concurrent test projects retained separate TRX reports.
+YAML parsing, shell syntax and workflow structure were checked locally.
+The full local suite previously passed 747/747 (611 CoreBanking, 67 Contracts,
+69 Portal); this workflow edit does not claim a fresh full-suite run or a green
+GitHub Actions run. Its first updated remote run remains to be verified.
 
 ### Configuration validation — 2026-10-29
 

@@ -35,20 +35,29 @@ public sealed partial class FinanceJournalRecoveryTests
     {
         await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
         var message = NewAccountOpened();
+        var redelivery = message with
+        {
+            OpenedAt = message.OpenedAt.AddMinutes(1),
+            OpeningAmount = message.OpeningAmount + 0.00m,
+            Terms = message.Terms! with
+            {
+                AnnualInterestRate = message.Terms.AnnualInterestRate + 0.0000m
+            }
+        };
         var firstCorrelationId = Guid.NewGuid().ToString("D");
         var secondCorrelationId = Guid.NewGuid().ToString("D");
 
         var first = await harness.SendAccountOpenedAsync(message, firstCorrelationId);
         var original = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
-        var second = await harness.SendAccountOpenedAsync(message, secondCorrelationId);
+        var second = await harness.SendAccountOpenedAsync(redelivery, secondCorrelationId);
         var afterDuplicate = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
 
         AssertAccountOpenedMatches(message, first.Sent.SingleMessage<AccountOpened>());
         AssertAccountOpenedMatches(message, first.Received.SingleMessage<AccountOpened>());
-        AssertAccountOpenedMatches(message, second.Sent.SingleMessage<AccountOpened>());
-        AssertAccountOpenedMatches(message, second.Received.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(redelivery, second.Sent.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(redelivery, second.Received.SingleMessage<AccountOpened>());
         AssertAccountOpenedMatches(message, first.MessageSucceeded.SingleMessage<AccountOpened>());
-        AssertAccountOpenedMatches(message, second.MessageSucceeded.SingleMessage<AccountOpened>());
+        AssertAccountOpenedMatches(redelivery, second.MessageSucceeded.SingleMessage<AccountOpened>());
         Assert.NotEqual(firstCorrelationId, secondCorrelationId);
         Assert.NotEqual(
             first.Received.SingleEnvelope<AccountOpened>().Id,
@@ -57,6 +66,95 @@ public sealed partial class FinanceJournalRecoveryTests
         Assert.True(JsonSerializer.Serialize(original.Data) == JsonSerializer.Serialize(afterDuplicate.Data),
             "The duplicate changed the persisted journal event.");
         Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+    }
+
+    [Fact]
+    public async Task ReusingAccountOpenedIdentityForDifferentOpeningFactsMovesEnvelopeToErrorQueue()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountOpened();
+        await harness.SendAccountOpenedAsync(message, Guid.NewGuid().ToString("D"));
+        var original = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+
+        var conflicting = message with { OpeningAmount = message.OpeningAmount + 1m };
+        var rejected = await harness.SendAccountOpenedAsync(
+            conflicting, Guid.NewGuid().ToString("D"), expectFailure: true);
+        var rejectedEnvelope = rejected.MovedToErrorQueue.SingleEnvelope<AccountOpened>();
+
+        AssertAccountOpenedMatches(conflicting, rejected.MovedToErrorQueue.SingleMessage<AccountOpened>());
+        Assert.Equal(typeof(SourceEventConflictException).FullName,
+            await harness.DeadLetterExceptionTypeAsync(message.TenantId, rejectedEnvelope.Id));
+        var afterConflict = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+        Assert.Equal(original.Id, afterConflict.Id);
+        Assert.Equal(JsonSerializer.Serialize(original.Data), JsonSerializer.Serialize(afterConflict.Data));
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+    }
+
+    [Fact]
+    public async Task ReusingAccountOpenedIdentityForDifferentTermsMovesEnvelopeToErrorQueue()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountOpened();
+        await harness.SendAccountOpenedAsync(message, Guid.NewGuid().ToString("D"));
+        var original = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+        var conflicting = message with
+        {
+            Terms = message.Terms! with { AnnualInterestRate = message.Terms.AnnualInterestRate + 0.01m }
+        };
+
+        var rejected = await harness.SendAccountOpenedAsync(
+            conflicting, Guid.NewGuid().ToString("D"), expectFailure: true);
+        var rejectedEnvelope = rejected.MovedToErrorQueue.SingleEnvelope<AccountOpened>();
+
+        Assert.Equal(typeof(SourceEventConflictException).FullName,
+            await harness.DeadLetterExceptionTypeAsync(message.TenantId, rejectedEnvelope.Id));
+        var afterConflict = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.AccountId));
+        Assert.Equal(original.Id, afterConflict.Id);
+        Assert.Equal(JsonSerializer.Serialize(original.Data), JsonSerializer.Serialize(afterConflict.Data));
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.AccountId));
+    }
+
+    [Fact]
+    public async Task DuplicateAccountTransactionSourceEventWithDifferentTimestampsPersistsOneFinanceJournal()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountTransaction();
+        var first = await harness.SendAccountTransactionAsync(message, Guid.NewGuid().ToString("D"));
+        var original = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.SourceEventId));
+        var redelivery = message with
+        {
+            CorrelationId = Guid.NewGuid(),
+            SourceEventTimestamp = message.SourceEventTimestamp!.Value.AddMinutes(1)
+        };
+        var second = await harness.SendAccountTransactionAsync(redelivery, Guid.NewGuid().ToString("D"));
+        var afterDuplicate = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.SourceEventId));
+
+        Assert.NotEqual(first.Received.SingleEnvelope<AccountTransactionPostedV1>().Id,
+            second.Received.SingleEnvelope<AccountTransactionPostedV1>().Id);
+        Assert.Equal(original.Id, afterDuplicate.Id);
+        Assert.Equal(JsonSerializer.Serialize(original.Data), JsonSerializer.Serialize(afterDuplicate.Data));
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.SourceEventId));
+    }
+
+    [Fact]
+    public async Task ReusingAccountTransactionSourceEventForDifferentAmountMovesEnvelopeToErrorQueue()
+    {
+        await using var harness = await FinanceTestHarness.StartAsync(fixture, accountOpenedScenario: true);
+        var message = NewAccountTransaction();
+        await harness.SendAccountTransactionAsync(message, Guid.NewGuid().ToString("D"));
+        var original = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.SourceEventId));
+
+        var rejected = await harness.SendAccountTransactionAsync(
+            message with { Amount = message.Amount + 1m },
+            Guid.NewGuid().ToString("D"), expectFailure: true);
+        var rejectedEnvelope = rejected.MovedToErrorQueue.SingleEnvelope<AccountTransactionPostedV1>();
+
+        Assert.Equal(typeof(SourceEventConflictException).FullName,
+            await harness.DeadLetterExceptionTypeAsync(message.TenantId, rejectedEnvelope.Id));
+        var afterConflict = Assert.Single(await harness.JournalEventsForAsync(message.TenantId, message.SourceEventId));
+        Assert.Equal(original.Id, afterConflict.Id);
+        Assert.Equal(JsonSerializer.Serialize(original.Data), JsonSerializer.Serialize(afterConflict.Data));
+        Assert.Single(await harness.StreamEventsForAsync(message.TenantId, message.SourceEventId));
     }
 
     [Fact]
@@ -151,6 +249,19 @@ public sealed partial class FinanceJournalRecoveryTests
             BusinessDate = businessDate,
             Terms = new AccountProductTermsSnapshotV1(Guid.NewGuid(), 1, businessDate,
                 "USD", 0.01m, [], "Actual365", "ToEven")
+        };
+    }
+
+    private static AccountTransactionPostedV1 NewAccountTransaction()
+    {
+        var sourceEventId = Guid.NewGuid();
+        return new AccountTransactionPostedV1(
+            BankTenantRegistry.DemoBank, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
+            sourceEventId, sourceEventId, $"synthetic-operation-{sourceEventId:N}",
+            new DateOnly(2026, 10, 31), 23m, "USD", "Deposit")
+        {
+            SourceEventTimestamp = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero),
+            SourceStreamVersion = 2
         };
     }
 

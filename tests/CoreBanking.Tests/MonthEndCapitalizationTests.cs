@@ -181,6 +181,18 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
                 Get(EventData(item), "accountId").GetGuid() == accountIds[currency]);
             Assert.Equal(Get(EventData(targetRequest), "amount").GetDecimal(),
                 Get(EventData(accountEvent), "amount").GetDecimal());
+
+            var recordedAt = DateTimeOffset.Parse(Get(accountEvent, "timestamp").GetString()!,
+                CultureInfo.InvariantCulture);
+            using var replay = await identity.SendAsync(
+                HttpMethod.Get,
+                $"/api/accounts/{accountIds[currency]}/balance?asOfTimestamp={Uri.EscapeDataString(recordedAt.ToString("O"))}",
+                teller);
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            using var replayBody = await JsonDocument.ParseAsync(
+                await replay.Content.ReadAsStreamAsync(Cancellation), cancellationToken: Cancellation);
+            Assert.Equal(10_000m + Get(EventData(accountEvent), "amount").GetDecimal(),
+                Get(replayBody.RootElement, "currentBalance").GetDecimal());
         }
 
         var batchEventCount = await EventCountAsync("accruals-demobank", periodId);
@@ -197,7 +209,8 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
         }
 
         var handledBeforeReplay = await ReadCapitalizationEnvelopesAsync();
-        using (var replay = await SendTriggerAsync(accruals, Tenant, ops, businessDate))
+        var replayAdmissionKey = $"{rootRunKey}:workflow-replay:{Guid.NewGuid():N}";
+        using (var replay = await SendTriggerAsync(accruals, Tenant, ops, businessDate, replayAdmissionKey))
         {
             Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
             using var response = await replay.Content.ReadFromJsonAsync<JsonDocument>(Cancellation);
@@ -428,7 +441,7 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
     }
 
     private static async Task<HttpResponseMessage> SendTriggerAsync(
-        HttpClient accruals, string tenant, string token, DateOnly businessDate)
+        HttpClient accruals, string tenant, string token, DateOnly businessDate, string? idempotencyKey = null)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Post, $"/api/dev/tenants/{tenant}/accruals/month-end")
@@ -436,7 +449,8 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
             Content = JsonContent.Create(new { businessDate })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Headers.Add("Idempotency-Key", $"{tenant}:{businessDate:yyyy-MM-dd}:MonthEnd:calc-v1");
+        request.Headers.Add("Idempotency-Key",
+            idempotencyKey ?? $"{tenant}:{businessDate:yyyy-MM-dd}:MonthEnd:calc-v1");
         return await accruals.SendAsync(request, Cancellation);
     }
 
@@ -472,7 +486,8 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
     private async Task<JsonElement[]> ReadEventsAsync(string resource, Guid streamId)
     {
         var json = (string)(await ScalarAsync(resource, """
-            select coalesce(jsonb_agg(jsonb_build_object('type', type, 'data', data) order by seq_id), '[]'::jsonb)::text
+            select coalesce(jsonb_agg(jsonb_build_object(
+                'type', type, 'data', data, 'timestamp', timestamp) order by seq_id), '[]'::jsonb)::text
             from mt_events where stream_id = @id
             """, streamId))!;
         using var document = JsonDocument.Parse(json);
@@ -510,18 +525,16 @@ public sealed class MonthEndCapitalizationTests(AspireFixture fixture)
         {
             var replayEnvelopes = (await ReadCapitalizationEnvelopesAsync())
                 .Where(item => !previousIds.Contains(Get(item, "id").GetGuid())).ToArray();
-            foreach (var messageType in new[] { "RunPeriodCapitalization", "DispatchCapitalizationBatch" })
-            {
-                var matching = replayEnvelopes.Where(item =>
-                    Get(item, "messageType").GetString()!.Contains(messageType, StringComparison.Ordinal)).ToArray();
-                if (matching.Length == 0 ||
-                    matching.Any(item => Get(item, "status").GetString() != "Handled"))
-                    return false;
-            }
+            var roots = replayEnvelopes.Where(item =>
+                Get(item, "messageType").GetString()!.Contains("RunPeriodCapitalization", StringComparison.Ordinal))
+                .ToArray();
+            if (roots.Length != 1 || Get(roots[0], "status").GetString() != "Handled") return false;
 
-            // The root always publishes dispatch; a completed batch makes dispatch a handled no-op.
-            return true;
-        }, "The replay root and its no-op capitalization dispatch have durable Handled acknowledgements");
+            var dispatches = replayEnvelopes.Where(item =>
+                Get(item, "messageType").GetString()!.Contains("DispatchCapitalizationBatch", StringComparison.Ordinal))
+                .ToArray();
+            return dispatches.Length == 1 && Get(dispatches[0], "status").GetString() == "Handled";
+        }, "The fresh capitalization replay root and its dispatch have durable Handled acknowledgements");
     }
 
     private async Task WaitForAccountTransactionAsync(

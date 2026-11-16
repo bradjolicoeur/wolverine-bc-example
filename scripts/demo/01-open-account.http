@@ -3,11 +3,13 @@
 # Required inherited process environment (no credentials belong in this file):
 # DEMO_TELLER_TOKEN: demobank teller1 access token; DEMO_OPS_TOKEN: demobank ops1.
 # DEMO_RUN_ID: non-secret, unique printable ASCII namespace, e.g. e10-s2-local01.
+# DEMO_PRODUCT_CODE: unique 2–20 character uppercase letter/digit/hyphen code.
 # Keep the run ID AND bodies unchanged for replay; use a new ID for a new demo.
 # No login request here: token responses must not be printed/saved with the demo.
 @tellerToken = {{$processEnv DEMO_TELLER_TOKEN}}
 @opsToken = {{$processEnv DEMO_OPS_TOKEN}}
 @runId = {{$processEnv DEMO_RUN_ID}}
+@productCode = {{$processEnv DEMO_PRODUCT_CODE}}
 @partyBase = http://localhost:18085
 @productsBase = http://localhost:18086
 @accountsBase = http://localhost:18081
@@ -35,7 +37,7 @@ GET {{partyBase}}/api/tenants/{{tenant}}/parties/{{registerParty.response.body.$
 Authorization: Bearer {{tellerToken}}
 
 ### 3. Draft a run-specific product (ops, not teller).
-# 201: productId; identical key/name replay returns the same productId.
+# 201: productId; identical key/payload replay returns the same productId.
 # @name draftProduct
 POST {{productsBase}}/api/tenants/{{tenant}}/products
 Authorization: Bearer {{opsToken}}
@@ -43,7 +45,9 @@ Content-Type: application/json
 Idempotency-Key: {{runId}}-product
 
 {
-  "name": "SYNTHETIC E10 Savings"
+  "name": "SYNTHETIC E10 Savings",
+  "productType": "Savings",
+  "friendlyCode": "{{productCode}}"
 }
 
 ### 4. Inspect event-sourced product before defining terms (also the replay gate).
@@ -98,7 +102,7 @@ Idempotency-Key: {{runId}}-account
 
 ### 9. Bounded balance gate: at most 10 reads / 60 seconds.
 # 404 may precede 200. Fresh, untouched account: USD/Open, currentBalance and
-# availableBalance=125.50, heldAmount=0, streamVersion=1, projectionPosition>0.
+# availableBalance=125.50, heldAmount=0, streamVersion=2, projectionPosition>0.
 GET {{accountsBase}}/api/accounts/{{openAccount.response.body.$.id}}/balance
 Authorization: Bearer {{tellerToken}}
 

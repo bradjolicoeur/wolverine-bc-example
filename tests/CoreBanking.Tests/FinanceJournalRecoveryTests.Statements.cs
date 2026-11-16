@@ -95,8 +95,11 @@ public sealed partial class FinanceJournalRecoveryTests
         Assert.Equal(currency, firstRevision.Currency);
         var originalJson = JsonSerializer.Serialize(firstRevision);
 
+        // Stop coordinator reconciliation before controlling individual shards; otherwise
+        // it can restart a stopped shard between the stale read and the reissue.
+        await harness.Coordinator.PauseAsync();
         var daemon = await harness.DaemonAsync(tenant);
-        await daemon.StopAgentAsync(nameof(TrialBalanceReadModel) + ":All");
+        await daemon.StartAgentAsync(nameof(StatementReadModel) + ":All", Cancellation);
         var beforeLateBalance = await harness.LoadTrialBalanceAsync(tenant);
         var late = Fact(new DateOnly(2026, 1, 20), 1.75m);
         await PostAsync(tenant, late);
@@ -104,6 +107,8 @@ public sealed partial class FinanceJournalRecoveryTests
         Assert.True(lateEvent.Sequence > firstRevision.EventWatermark);
         Assert.True(lateEvent.Timestamp > firstRevision.IssuedAt);
         Assert.True(late.BusinessDate < end);
+        // Cross multiple coordinator health checks to verify the paused shard stays stopped.
+        await Task.Delay(TimeSpan.FromSeconds(12), Cancellation);
         var staleTrial = await ReadTrialBalanceAsync(harness, tenant);
         Assert.False(staleTrial.IsCurrent);
         Assert.Equal(lateEvent.Sequence, staleTrial.ProjectionTargetPosition);

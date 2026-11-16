@@ -32,6 +32,10 @@ Finance close; each **202 Accepted** response confirms queueing only.
   `DEMO_USD_PRODUCT_ID` and `DEMO_USD_PRODUCT_VERSION` for the same USD account.
   Use the Ops identity to issue only after the closed-period and fresh,
   balanced-trial-balance gates; statement issuance is not a portal operation.
+- Set a unique non-secret `DEMO_RUN_ID` for the required HTTP admission keys.
+  The replay uses a fresh admission key with the same business payload so that
+  a new durable command exercises the downstream stable business key. Reusing
+  the original admission key only returns the original HTTP acceptance.
 - The example date is **2026-09-30**, a completed month-end in
   `America/New_York` as of this walkthrough. The trigger rejects a missing,
   non-month-end, or future business date. Its stable root run key is
@@ -114,6 +118,15 @@ projection progress through the latest GL journal, and a balanced trial
 balance; it can reject an early or incomplete close asynchronously.
 
 ## Verification boundary
+
+Direct HTTP revalidation on **2026-11-14** passed the September 30 daily run,
+month-end capitalization, downstream stable-key replay, and one-day Finance
+close on a fresh validation-owned AppHost. USD/CAD/EUR each accrued and
+capitalized **1.00**, with three daily and three capitalization receipts.
+After the replay's exact new inbox IDs were `Handled`, batch/account/journal
+events and receipts were unchanged. Close watermarks were **7/7**; the final
+trial balance was current at **8**, target **7**, and zero-sum per currency.
+Optional statement issuance was not rerun.
 
 The manual walkthrough was directly run against a validation-owned AppHost.
 See the [E10 month-end report](../../docs/validation/e10-month-end-walkthrough.md)

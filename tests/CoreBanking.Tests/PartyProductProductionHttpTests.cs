@@ -163,7 +163,7 @@ public sealed class PartyProductProductionHttpTests(AspireFixture fixture, Party
             await SendAsync(contexts.Party, "POST", PartyPath(tenant), token, 400,
                 Registration(tenant, Guid.Empty));
             await SendAsync(contexts.Party, "POST", PartyPath(tenant), token, 400,
-                new RegisterPartyRequest("not synthetic", "not a demo", missing));
+                Registration(tenant, missing) with { SyntheticName = new string('x', 129) });
             var invalidKey = await SendAsync(contexts.Party, "POST", PartyPath(tenant), token, 400,
                 Registration(tenant, missing), idempotencyKey: "invalid key");
             Assert.Equal("Idempotency-Key must contain 1–128 printable ASCII characters.",

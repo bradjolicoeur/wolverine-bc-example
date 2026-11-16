@@ -35,8 +35,8 @@ public static class AccountTransactionPostedHandler
             message.SourceEventId, token: cancellationToken);
         if (existing is not null)
         {
-            if (existing.SourceEventId == message.SourceEventId) return null;
-            throw new InvalidOperationException("The source event id is already used by a different GL journal.");
+            if (MatchesExistingJournal(existing, message)) return null;
+            throw new SourceEventConflictException(message.SourceEventId);
         }
 
         GLJournalLine[] lines = message.TransactionType switch
@@ -139,5 +139,26 @@ public static class AccountTransactionPostedHandler
         if (envelope.Source != publisher)
             failures.Add("envelope-source");
         return failures.ToArray();
+    }
+
+    private static bool MatchesExistingJournal(GLJournalTransaction journal, AccountTransactionPostedV1 message)
+    {
+        var cashAmount = message.TransactionType == "Deposit" ? message.Amount : -message.Amount;
+        var liabilityAmount = -cashAmount;
+        var lines = journal.Lines;
+        return journal.Id == message.SourceEventId &&
+               journal.AccountId == message.AccountId &&
+               journal.SourceEventId == message.SourceEventId &&
+               journal.TransactionId == message.TransactionId &&
+               journal.SourceFactType == nameof(AccountTransactionPostedV1) &&
+               journal.OperationKey == message.OperationKey &&
+               journal.Currency == message.Currency &&
+               journal.ProductId == message.ProductId &&
+               journal.ProductVersion == message.ProductVersion &&
+               journal.BusinessDate == message.BusinessDate &&
+               journal.SourceStreamVersion == message.SourceStreamVersion &&
+               lines is { Length: 2 } &&
+               lines.Any(line => line.Account == "synthetic-cash" && line.Amount == cashAmount) &&
+               lines.Any(line => line.Account == "deposit-liability" && line.Amount == liabilityAmount);
     }
 }
