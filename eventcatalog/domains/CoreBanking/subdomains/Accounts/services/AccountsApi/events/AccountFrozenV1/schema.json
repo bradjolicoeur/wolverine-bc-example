@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "frozenAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reasonCode": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "businessDate",
+    "frozenAt",
+    "reasonCode"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccountFrozenV1"
+}

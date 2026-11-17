@@ -1,0 +1,53 @@
+---
+id: Party
+name: Party
+version: 0.0.1
+summary: Party context state linking a registered party to its latest synthetic eligibility outcome.
+owners:
+  - party-onboarding-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Party identifier used as the stream and profile identity.
+  - name: Version
+    type: integer
+    required: true
+    description: Event-stream version used for Party state.
+  - name: OnboardingCaseId
+    type: UUID
+    required: true
+    description: The onboarding case associated with this Party.
+    references: OnboardingCase
+    referencesIdentifier: Id
+    relationType: hasOne
+  - name: State
+    type: string
+    required: true
+    description: Current synthetic screening state.
+    enum: [Pending, Eligible, Ineligible]
+  - name: EligibilityDecisionAt
+    type: date-time
+    required: false
+    description: Timestamp of the latest screening outcome, absent before screening completes.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Party.Api/Domain/Party.cs
+---
+
+## Overview
+
+The Party aggregate records the onboarding-case reference and synthetic
+screening result. Profile data is stored separately in [[entity|PartyProfile]],
+and onboarding input/work state is represented by [[entity|OnboardingCase]].
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `OnboardingCaseId` identifies the related [[entity|OnboardingCase]].
+
+This is synthetic local teaching data. Eligibility is not an authorization
+credential or a real KYC/AML determination.

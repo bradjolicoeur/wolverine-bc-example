@@ -1,0 +1,19 @@
+---
+id: finance.period-close
+name: Finance period-close queue
+version: 0.0.1
+summary: RabbitMQ queue for Finance's accounting-period close command.
+owners:
+  - finance-team
+address: finance.period-close
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+`FinanceService` routes `CloseAccountingPeriodV1` here after an authorized
+operator's HTTP request; the Finance service consumes it through a durable
+inbox.
+
+<ChannelInformation />
+<NodeGraph />

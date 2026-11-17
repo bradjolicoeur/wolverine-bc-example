@@ -1,0 +1,178 @@
+---
+id: StatementArtifact
+name: Statement artifact
+version: 0.0.1
+summary: Finance statement stream retaining immutable issue/correction revisions for one account and closed period.
+owners:
+  - finance-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Statement stream identifier.
+  - name: TenantId
+    type: string
+    required: true
+  - name: AccountId
+    type: UUID
+    required: true
+    references: DepositAccount
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: ProductId
+    type: UUID
+    required: true
+    references: DepositProduct
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: ProductVersion
+    type: integer
+    required: true
+    description: Product version preserved for statement provenance.
+  - name: Currency
+    type: string
+    required: true
+    enum: [USD, CAD, EUR]
+  - name: PeriodStart
+    type: date
+    required: true
+  - name: PeriodEnd
+    type: date
+    required: true
+    description: Inclusive activity end date.
+  - name: CurrentRevision
+    type: integer
+    required: true
+    description: Latest issued revision number.
+  - name: Balances
+    type: object
+    required: false
+    description: Optional opening and closing liability balances when Finance has sufficient dated evidence.
+    properties:
+      - name: OpeningBalance
+        type: decimal
+        required: true
+      - name: ClosingBalance
+        type: decimal
+        required: true
+      - name: CalculationVersion
+        type: integer
+        required: true
+  - name: Revisions
+    type: array
+    required: true
+    description: Append-only statement issue/correction events.
+    items:
+      type: object
+      properties:
+        - name: TenantId
+          type: string
+          required: true
+        - name: StatementId
+          type: UUID
+          required: true
+        - name: AccountId
+          type: UUID
+          required: true
+          references: DepositAccount
+          referencesIdentifier: Id
+          relationType: belongsTo
+        - name: ProductId
+          type: UUID
+          required: true
+          references: DepositProduct
+          referencesIdentifier: Id
+          relationType: belongsTo
+        - name: ProductVersion
+          type: integer
+          required: true
+        - name: Currency
+          type: string
+          required: true
+        - name: PeriodStart
+          type: date
+          required: true
+        - name: PeriodEnd
+          type: date
+          required: true
+        - name: Revision
+          type: integer
+          required: true
+        - name: ReplacesRevision
+          type: integer
+          required: false
+        - name: CorrectionReason
+          type: string
+          required: false
+        - name: IssuedAt
+          type: date-time
+          required: true
+        - name: EventWatermark
+          type: integer
+          required: true
+        - name: ProjectionWatermark
+          type: integer
+          required: true
+        - name: Lines
+          type: array
+          required: true
+          items:
+            type: object
+            properties:
+              - name: SourceEventId
+                type: UUID
+                required: true
+              - name: TransactionId
+                type: UUID
+                required: false
+              - name: BusinessDate
+                type: date
+                required: true
+              - name: Currency
+                type: string
+                required: true
+              - name: Account
+                type: string
+                required: true
+              - name: Amount
+                type: decimal
+                required: true
+                description: Customer-facing sign is inverted from the signed Finance deposit-liability journal line.
+        - name: Balances
+          type: object
+          required: false
+          description: Optional opening/closing balance calculation snapshot.
+          properties:
+            - name: OpeningBalance
+              type: decimal
+              required: true
+            - name: ClosingBalance
+              type: decimal
+              required: true
+            - name: CalculationVersion
+              type: integer
+              required: true
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/StatementIssuance.cs
+---
+
+## Overview
+
+Issuance requires a closed period and a current balanced trial-balance
+projection. Statement movements are selected by inclusive business date and
+deposit-liability account; displayed line amounts invert the signed
+liability-journal value. A reissue appends a numbered revision with a
+replacement reference and correction reason. Opening/closing balances are
+optional and may be unavailable even when movement lines are present.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `AccountId` identifies the account; `ProductId` and `ProductVersion`
+  preserve the original product provenance.
+- Revision watermarks refer to the Finance event and projection positions
+  captured while the snapshot is built.

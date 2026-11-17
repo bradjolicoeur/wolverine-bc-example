@@ -1,0 +1,25 @@
+---
+id: StartOnboardingV1
+name: Start onboarding
+version: 0.0.1
+schemaPath: schema.json
+summary: Contract for requesting a Party onboarding process.
+owners:
+  - party-onboarding-team
+x-routing-status: defined-not-routed
+---
+
+This command contract is defined in `CoreBanking.Party.Contracts`, but is not
+registered as an active message route. The current workflow starts through
+Party's authenticated HTTP API; synthetic KYC then uses a durable local
+Wolverine queue. Do not treat this contract's existence as a broker route.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Party.Contracts/V1/StartOnboardingV1.cs)

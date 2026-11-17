@@ -1,0 +1,46 @@
+---
+dictionary:
+  - id: Deposit Product
+    name: Deposit product
+    summary: A tenant-owned savings/deposit offering with draft metadata and terms versions.
+    description: |
+      A `DepositProduct` aggregate contains product identity, display
+      metadata, retirement state, and an ordered set of versions. Display
+      metadata is separate from the financial terms carried by each version.
+    icon: Landmark
+  - id: Product Version
+    name: Product version
+    summary: An immutable numbered set of terms that can be published for new accounts.
+    description: |
+      A version is identified by `(ProductId, ProductVersion)`. Published
+      versions are immutable and effective dates must increase with the
+      version number. Existing accounts keep their selected terms snapshot;
+      later publications affect later account openings, not existing terms.
+    icon: Tags
+  - id: Effective Date
+    name: Effective date
+    summary: The date from which product terms may be selected for account opening and accrual.
+    description: |
+      `EffectiveFrom` is a calendar `DateOnly`, not a publication timestamp or
+      the date a row was recorded. Accounts selects a published version only
+      when its effective date is no later than the requested business date.
+    icon: CalendarDays
+  - id: Product Terms
+    name: Product terms
+    summary: Currency, annual rate, fee rules, day-count convention, and rounding policy for a version.
+    description: |
+      Terms support USD, CAD, or EUR; rates from 0 through 1 as a decimal
+      fraction; `Actual365` or `Actual360`; and `ToEven` or `AwayFromZero`
+      rounding. Fee rules have a code and a nonnegative amount rounded to two
+      decimal places. These are demo validations, not a complete banking
+      product model.
+    icon: FileText
+  - id: Product Retirement
+    name: Product retirement
+    summary: A product-level flag that prevents retired products from being selected for new accounts.
+    description: |
+      Retirement is distinct from a version's publication and does not
+      rewrite already-opened account terms. The active publication flow uses
+      authenticated HTTP; `PublishProductVersionV1` is defined but unrouted.
+    icon: Archive
+---

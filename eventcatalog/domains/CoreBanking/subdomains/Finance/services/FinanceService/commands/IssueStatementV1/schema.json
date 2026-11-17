@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "statementId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date"
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "statementId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "periodStart",
+    "periodEnd"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IssueStatementV1"
+}

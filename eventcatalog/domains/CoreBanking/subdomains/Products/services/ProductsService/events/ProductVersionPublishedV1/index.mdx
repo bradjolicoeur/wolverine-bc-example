@@ -1,0 +1,25 @@
+---
+id: ProductVersionPublishedV1
+name: Product version published
+version: 0.0.1
+schemaPath: schema.json
+summary: Announces a committed deposit-product version for Accounts to consume.
+owners:
+  - products-team
+x-routing-status: active-rabbitmq
+---
+
+Published by [[service|ProductsService]] after product version publication
+through `products.events`, bound to the `accounts.product-catalog` queue
+consumed by Accounts. The implemented publication request is HTTP; the
+separate `PublishProductVersionV1` command contract is not routed.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Contracts/V1/ProductVersionPublishedV1.cs)

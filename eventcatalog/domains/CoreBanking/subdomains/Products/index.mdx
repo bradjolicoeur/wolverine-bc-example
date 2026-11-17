@@ -1,0 +1,37 @@
+---
+id: Products
+name: Products
+version: 0.0.1
+summary: |
+  Owns deposit-product drafts, effective-dated terms, published versions,
+  retirement, and product display metadata.
+owners:
+  - products-team
+entities:
+  - id: DepositProduct
+    version: 0.0.1
+services:
+  - id: ProductsService
+    version: 0.0.1
+---
+
+## Responsibility
+
+The Products service serves authenticated HTTP operations for product drafts,
+term definition, version publication, retirement, and display metadata.
+Published version, retirement, and display metadata facts travel to Accounts
+over RabbitMQ. `PublishProductVersionV1` exists as a public contract, but the
+current publication workflow is HTTP and the command contract is not routed.
+
+[[service|ProductsService]] owns the product stream and tenant-local
+persistence.
+
+## Business dictionary and data model
+
+See the [Products dictionary](/docs/domains/Products/language/) for product-version,
+effective-date, terms, and retirement definitions. The entity map documents
+[[entity|DepositProduct]] and its embedded immutable terms versions.
+
+<EntityMap />
+
+<NodeGraph />

@@ -1,0 +1,11 @@
+{
+  "jobId": "0205513f-1911-f079-a5c4-1b2d9f12977b",
+  "tenantId": "demobank",
+  "requestedAt": "2025-01-31T12:00:00\u002B00:00",
+  "serviceActorId": "finance-service",
+  "serviceSubjectId": "finance-service",
+  "serviceIssuer": "rabbitmq",
+  "initiatorActor": "operator@example.test",
+  "initiatorSubjectId": "operator-001",
+  "initiatorIssuer": "https://identity.example.test"
+}

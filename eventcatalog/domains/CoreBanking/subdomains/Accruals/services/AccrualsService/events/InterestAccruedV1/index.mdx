@@ -1,0 +1,24 @@
+---
+id: InterestAccruedV1
+name: Interest accrued
+version: 0.0.1
+schemaPath: schema.json
+summary: Announces interest calculated by Accruals for an account.
+owners:
+  - accruals-team
+x-routing-status: active-rabbitmq
+---
+
+Published by [[service|AccrualsService]] through `accruals.events`, bound to
+Finance's `finance.accruals` queue. The account posting itself is requested
+separately through `PostAccountAccrualV1`.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Contracts/V1/InterestAccruedV1.cs)

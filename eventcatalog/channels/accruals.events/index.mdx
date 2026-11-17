@@ -1,0 +1,23 @@
+---
+id: accruals.events
+name: Accruals events exchange
+version: 0.0.1
+summary: RabbitMQ exchange carrying Accruals outcomes and completion facts to Finance.
+owners:
+  - accruals-team
+  - finance-team
+address: accruals.events
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+routes:
+  - id: finance.accruals
+    version: 0.0.1
+---
+
+`AccrualsService` publishes interest, fee, daily-completion, and period
+capitalization facts through this exchange. The local binding routes them to
+Finance's `finance.accruals` queue.
+
+<ChannelInformation />
+<NodeGraph />

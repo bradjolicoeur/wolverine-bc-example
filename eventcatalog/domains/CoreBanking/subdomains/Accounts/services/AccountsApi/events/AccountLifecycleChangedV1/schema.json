@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "sourceEventTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sourceStreamVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "sourceEventId",
+    "status",
+    "businessDate",
+    "sourceEventTimestamp",
+    "sourceStreamVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccountLifecycleChangedV1"
+}

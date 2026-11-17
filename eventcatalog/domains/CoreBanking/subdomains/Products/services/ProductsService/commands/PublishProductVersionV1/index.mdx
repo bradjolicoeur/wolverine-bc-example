@@ -1,0 +1,25 @@
+---
+id: PublishProductVersionV1
+name: Publish product version
+version: 0.0.1
+schemaPath: schema.json
+summary: Contract for requesting publication of a deposit-product version.
+owners:
+  - products-team
+x-routing-status: defined-not-routed
+---
+
+This command is present in `CoreBanking.Products.Contracts`, but the Products
+service has no active broker route for it. Current product publication uses
+authenticated HTTP and emits `ProductVersionPublishedV1` after the service's
+local work. Do not infer a command queue from this contract.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Contracts/V1/PublishProductVersionV1.cs)

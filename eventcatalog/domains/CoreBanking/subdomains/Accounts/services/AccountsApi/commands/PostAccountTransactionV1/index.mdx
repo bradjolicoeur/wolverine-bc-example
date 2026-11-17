@@ -1,0 +1,25 @@
+---
+id: PostAccountTransactionV1
+name: Post account transaction
+version: 0.0.1
+schemaPath: schema.json
+summary: Contract for requesting a deposit or withdrawal posting.
+owners:
+  - accounts-team
+x-routing-status: defined-not-routed
+---
+
+This public request contract is not routed by the checked-in services.
+Deposits and withdrawals currently enter through authenticated Accounts HTTP
+endpoints and service-local handlers; committed outcomes publish
+`AccountTransactionPostedV1`.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Contracts/V1/PostAccountTransactionV1.cs)

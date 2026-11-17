@@ -1,0 +1,88 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    },
+    "operationKey": {
+      "type": "string"
+    },
+    "runKey": {
+      "type": "string"
+    },
+    "capitalizationBatchId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "calculationVersion": {
+      "type": "integer"
+    },
+    "basisBalance": {
+      "type": "number"
+    },
+    "dayCountConvention": {
+      "type": "string"
+    },
+    "roundingPolicy": {
+      "type": "string"
+    },
+    "sourceEventTimestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "sourceStreamVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "sourceEventId",
+    "businessDate",
+    "amount",
+    "currency"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CapitalizeInterestV1"
+}

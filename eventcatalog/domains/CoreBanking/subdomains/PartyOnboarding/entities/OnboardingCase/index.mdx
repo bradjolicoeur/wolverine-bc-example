@@ -1,0 +1,53 @@
+---
+id: OnboardingCase
+name: Onboarding case
+version: 0.0.1
+summary: Event-sourced Party workflow state for synthetic registration inputs and screening completion.
+owners:
+  - party-onboarding-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Onboarding case stream identifier.
+  - name: Version
+    type: integer
+    required: true
+    description: Event-stream version.
+  - name: PartyId
+    type: UUID
+    required: true
+    description: Party associated with this case.
+    references: Party
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: SyntheticName
+    type: string
+    required: true
+    description: Synthetic display-name input retained by the local demo.
+  - name: SyntheticDocument
+    type: string
+    required: true
+    description: Synthetic document input retained by the local demo.
+  - name: Completed
+    type: boolean
+    required: true
+    description: True after the synthetic KYC work completes; this is not an approval flag.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Party.Api/Domain/OnboardingCase.cs
+---
+
+## Overview
+
+The case stores synthetic onboarding inputs and records completion of the
+local screening workflow. The approval result is applied to the separate
+[[entity|Party]] state. The model does not integrate a real identity provider.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `PartyId` identifies the Party aggregate associated with this case.

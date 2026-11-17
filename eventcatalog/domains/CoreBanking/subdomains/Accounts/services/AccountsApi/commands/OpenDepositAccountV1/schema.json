@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "openedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "openingAmount": {
+      "type": "number"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "partyId",
+    "productId",
+    "productVersion",
+    "currency",
+    "businessDate",
+    "openedAt",
+    "openingAmount"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenDepositAccountV1"
+}

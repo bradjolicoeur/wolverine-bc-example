@@ -1,0 +1,115 @@
+---
+id: CoreBanking
+name: Core Banking
+version: 0.0.1
+summary: |
+  A synthetic local-only banking example organized around five bounded
+  contexts: Party & Onboarding, Products, Accounts, Accruals, and Finance.
+owners:
+  - project-maintainers
+domains:
+  - id: PartyOnboarding
+    version: 0.0.1
+  - id: Products
+    version: 0.0.1
+  - id: Accounts
+    version: 0.0.1
+  - id: Accruals
+    version: 0.0.1
+  - id: Finance
+    version: 0.0.1
+flows:
+  - id: OnboardingAndAccountOpening
+    version: 0.0.1
+  - id: AccountServicingAndLedger
+    version: 0.0.1
+  - id: AccrualAndCapitalization
+    version: 0.0.1
+  - id: PeriodCloseAndStatements
+    version: 0.0.1
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example
+---
+
+## Architecture overview
+
+This catalog describes checked-in code, not a target-state architecture.
+Each bounded context owns one independently configured service and its own
+Marten data boundary. Cross-context business facts and requests use explicit
+RabbitMQ routes; HTTP endpoints and durable local Wolverine queues are called
+out separately. The five bounded contexts are [[domain|PartyOnboarding]],
+[[domain|Products]], [[domain|Accounts]], [[domain|Accruals]], and
+[[domain|Finance]]. Statements are part of Finance.
+
+<NodeGraph mode="full" />
+
+## Runtime and trust boundaries
+
+- **Local host:** The .NET Aspire AppHost composes the five context services,
+  Portal, PostgreSQL, RabbitMQ, Keycloak, and the CritterWatch console. It
+  provisions a shared local PostgreSQL server and RabbitMQ vhost; it does not
+  represent the production deployment topology.
+- **Persistence:** Each context has its own PostgreSQL logical database for
+  each configured bank, plus a separate context-specific `*-master` database
+  for Wolverine/Marten coordination and durable messaging. No context shares
+  another context's business database. The local tenant registry currently
+  maps `demobank` and `harborcu` to explicit per-context database names; it
+  does not create tenants from arbitrary input.
+- **Messaging:** RabbitMQ is the asynchronous boundary. Wolverine uses
+  durable inbox/outbox processing, and service envelope mappers validate
+  trusted publisher identity and tenant provenance before tenant-specific
+  persistence is selected. The shared development vhost is **not** per-bank
+  queue-ACL isolation. Queue existence or a contract declaration alone does
+  not establish a producer/consumer route.
+- **Identity:** The local Keycloak fixture has disposable `demobank` and
+  `harborcu` realms. Services validate configured issuers, then resolve the
+  tenant through the allowlisted registry and check the canonical tenant
+  claim. Tenant/message fields are routing and consistency data, not
+  authorization credentials.
+- **Monitoring:** The local CritterWatch console has a separate database and
+  RabbitMQ control queue. Its monitoring path can run without licensed
+  operator actions; no commercial operations workflow is claimed here.
+
+Finance's `EndOfDayRunRequested` records a Finance job audit event. It does
+**not** coordinate a whole-bank end-of-day, dispatch Accruals, or prove that
+other contexts have completed. Accruals has its own recurring daily and
+month-end-candidate schedules.
+
+## Business journeys
+
+- [[flow|OnboardingAndAccountOpening]] — synthetic onboarding eligibility,
+  followed by Accounts eligibility/product validation, an immutable product
+  terms snapshot, and Finance's account-opened fact route.
+- [[flow|AccountServicingAndLedger]] — an Accounts transaction and its
+  downstream balanced Finance journal mapping, with the separate Accruals
+  fact route.
+- [[flow|AccrualAndCapitalization]] — scheduled accrual/capitalization work
+  with calculation, balance movement, acknowledgment, and Finance postings
+  grounded in current handlers.
+- [[flow|PeriodCloseAndStatements]] — Finance-owned close and statement
+  evidence gates, statement snapshot/revision mapping, and
+  published-but-currently-unconsumed facts.
+
+## Context dictionaries and data models
+
+Each bounded context page provides its business dictionary and entity map:
+[[domain|PartyOnboarding]], [[domain|Products]], [[domain|Accounts]],
+[[domain|Accruals]], and [[domain|Finance]]. The dictionaries explain the
+context-specific meaning of dates, balances, product versions, accruals,
+journal signs, period watermarks, and statement revisions. Entity pages link
+to the source model classes and distinguish persisted account data from
+public integration contracts.
+
+Every public command/event resource includes an illustrative JSON Schema and
+synthetic example. Schemas reflect camelCase serialization, nullable fields,
+timestamps, and JSON numeric decimals; they are not generated runtime schema
+artifacts. Contract-only commands remain marked unrouted where applicable.
+
+See the source-backed [context map](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/docs/architecture/core-banking-context-map.md)
+and [messaging matrix](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/docs/architecture/messaging.md)
+for fuller topology and contract notes.
+
+> **Scope limitation:** Synthetic teaching data and local-development
+> credentials only. This example does not claim production security,
+> financial-control, regulatory, or compliance guarantees.

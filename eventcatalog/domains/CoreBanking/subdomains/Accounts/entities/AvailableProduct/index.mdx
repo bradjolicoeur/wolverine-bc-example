@@ -1,0 +1,83 @@
+---
+id: AvailableProduct
+name: Available product
+version: 0.0.1
+summary: Accounts-side tenant-local view of published product versions used to validate new account openings.
+owners:
+  - accounts-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Product identifier.
+    references: DepositProduct
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: Retired
+    type: boolean
+    required: true
+    description: Latest observed product retirement state.
+  - name: Versions
+    type: array
+    required: true
+    description: Published version snapshots delivered to Accounts.
+    items:
+      type: object
+      properties:
+        - name: ProductVersion
+          type: integer
+          required: true
+        - name: Terms
+          type: object
+          required: true
+          properties:
+            - name: ProductId
+              type: UUID
+              required: true
+            - name: ProductVersion
+              type: integer
+              required: true
+            - name: EffectiveFrom
+              type: date
+              required: true
+            - name: Currency
+              type: string
+              required: true
+            - name: AnnualInterestRate
+              type: decimal
+              required: true
+            - name: FeeRules
+              type: array
+              required: true
+              items:
+                type: object
+                properties:
+                  - name: Code
+                    type: string
+                    required: true
+                  - name: Amount
+                    type: decimal
+                    required: true
+            - name: DayCountConvention
+              type: string
+              required: true
+              enum: [Actual365, Actual360]
+            - name: RoundingPolicy
+              type: string
+              required: true
+              enum: [ToEven, AwayFromZero]
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/AvailableProduct.cs
+---
+
+## Overview
+
+Accounts builds this read document from trusted Products publication,
+retirement, and metadata messages. New account opening requires an observed
+published version effective on or before the requested business date;
+existing accounts use their own immutable terms snapshot.
+
+<EntityPropertiesTable />

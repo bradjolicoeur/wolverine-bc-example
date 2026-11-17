@@ -1,0 +1,21 @@
+---
+id: accounts-master-database
+name: Accounts master database
+version: 0.0.1
+summary: |
+  Context-specific PostgreSQL main connection for Accounts' Wolverine/Marten
+  coordination and durable messaging infrastructure.
+owners:
+  - accounts-team
+container_type: database
+technology: postgres
+authoritative: false
+access_mode: readWrite
+classification: internal
+---
+
+The local AppHost provisions `accounts-master` separately from the two
+bank-specific Accounts databases. Accounts configures this connection for
+Wolverine/Marten and resource setup.
+
+<NodeGraph />

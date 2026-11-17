@@ -1,0 +1,108 @@
+---
+id: PartyProfile
+name: Party profile
+version: 0.0.1
+summary: Tenant-scoped profile document with synthetic legal identity and optional contact details.
+owners:
+  - party-onboarding-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Party identifier and profile document key.
+    references: Party
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: Profile
+    type: object
+    required: true
+    description: Profile attributes stored as a nested document.
+    properties:
+      - name: Kind
+        type: string
+        required: true
+        description: Party profile kind, such as individual or organization.
+      - name: LegalName
+        type: string
+        required: true
+        description: Synthetic legal-name value.
+      - name: PreferredName
+        type: string
+        required: false
+        description: Optional preferred name.
+      - name: TradingName
+        type: string
+        required: false
+        description: Optional trading name.
+      - name: Addresses
+        type: array
+        required: false
+        description: Optional profile addresses; entries carry type, line, city and country, with optional region/postal/second line.
+        items:
+          type: object
+          properties:
+            - name: Type
+              type: string
+              required: true
+            - name: Line1
+              type: string
+              required: true
+            - name: City
+              type: string
+              required: true
+            - name: Country
+              type: string
+              required: true
+            - name: Region
+              type: string
+              required: false
+            - name: PostalCode
+              type: string
+              required: false
+            - name: Line2
+              type: string
+              required: false
+      - name: Contacts
+        type: array
+        required: false
+        description: Optional contact entries with a type and value.
+        items:
+          type: object
+          properties:
+            - name: Type
+              type: string
+              required: true
+            - name: Value
+              type: string
+              required: true
+      - name: TaxIdentifiers
+        type: array
+        required: false
+        description: Optional synthetic tax identifier entries.
+        items:
+          type: object
+          properties:
+            - name: Type
+              type: string
+              required: true
+            - name: Country
+              type: string
+              required: true
+            - name: Value
+              type: string
+              required: true
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Party.Api/Domain/PartyProfile.cs
+---
+
+## Overview
+
+`PartyProfile` is a document distinct from event-sourced onboarding state.
+Its nested profile values are optional where the C# DTO declares nullable
+properties. The repository intentionally stores synthetic local demo data;
+do not use it to hold real personal or tax data.
+
+<EntityPropertiesTable />

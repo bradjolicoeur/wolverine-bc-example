@@ -1,0 +1,124 @@
+---
+id: AccrualsService
+name: Accruals Service
+version: 0.0.1
+summary: |
+  Calculates daily accruals and period capitalization from account facts,
+  posts account changes, and publishes accrual facts to Finance.
+owners:
+  - accruals-team
+entities:
+  - id: AccrualAccountSnapshot
+    version: 0.0.1
+  - id: AccrualBatch
+    version: 0.0.1
+receives:
+  - id: AccountOpened
+    version: 0.0.1
+    from:
+      - id: accruals.account-events
+        version: 0.0.1
+  - id: AccountTransactionPostedV1
+    version: 0.0.1
+    from:
+      - id: accruals.account-events
+        version: 0.0.1
+  - id: AccountLifecycleChangedV1
+    version: 0.0.1
+    from:
+      - id: accruals.account-events
+        version: 0.0.1
+  - id: AccountAccrualPostedV1
+    version: 0.0.1
+    from:
+      - id: accruals.account-events
+        version: 0.0.1
+  - id: RunDailyAccrualV1
+    version: 0.0.1
+sends:
+  - id: RunDailyAccrualV1
+    version: 0.0.1
+  - id: PostAccountAccrualV1
+    version: 0.0.1
+    to:
+      - id: accounts.accruals
+        version: 0.0.1
+  - id: CapitalizeInterestV1
+    version: 0.0.1
+    to:
+      - id: accounts.accruals
+        version: 0.0.1
+  - id: InterestAccruedV1
+    version: 0.0.1
+    to:
+      - id: accruals.events
+        version: 0.0.1
+  - id: FeeAssessedV1
+    version: 0.0.1
+    to:
+      - id: accruals.events
+        version: 0.0.1
+  - id: DailyAccrualCompletedV1
+    version: 0.0.1
+    to:
+      - id: accruals.events
+        version: 0.0.1
+  - id: PeriodCapitalizationCompletedV1
+    version: 0.0.1
+    to:
+      - id: accruals.events
+        version: 0.0.1
+writesTo:
+  - id: accruals-database
+    version: 0.0.1
+  - id: accruals-master-database
+    version: 0.0.1
+readsFrom:
+  - id: accruals-database
+    version: 0.0.1
+  - id: accruals-master-database
+    version: 0.0.1
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/tree/main/src/CoreBanking.Accruals.Service
+---
+
+## Overview
+
+The service consumes account opening, transaction, lifecycle, and posted
+accrual facts from `accruals.account-events`, a RabbitMQ queue bound to
+`accounts.events.v2` with routing key `#`. It maintains Accruals-owned
+tenant-local calculation inputs and durable batch state.
+
+Daily accrual can be started over authenticated HTTP at
+`POST /api/tenants/{tenantId}/accruals/daily`; the service also registers
+per-tenant daily and month-end-candidate recurring schedules. Local durable
+Wolverine messages fan work out to product/account batches. These are local
+messages, not public integration contracts. The public `RunDailyAccrualV1`
+contract is defined but is not a current handler route.
+
+The service directs `PostAccountAccrualV1` and `CapitalizeInterestV1` to
+`accounts.accruals`. It publishes `InterestAccruedV1`, `FeeAssessedV1`,
+`DailyAccrualCompletedV1`, and `PeriodCapitalizationCompletedV1` to
+`accruals.events`, bound to `finance.accruals`.
+
+<NodeGraph />
+
+## Owned data
+
+<EntityMap />
+
+## Persistence and time policy
+
+`accruals-database` represents per-bank `accruals-*` logical databases.
+`accruals-master-database` represents `accruals-master`, the context's separate
+Wolverine/Marten main connection. Scheduled business dates use the configured
+`America/New_York` zone and occurrence time. The sample has no holiday
+calendar or clock fast-forward.
+
+## Source
+
+- [Schedules, routes, and service setup](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/Program.cs)
+- [Schedule definitions](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/Features/AccrualScheduleDefinitions.cs)
+- [Marten configuration](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/Persistence/MartenConfiguration.cs)
+- [Accruals contracts](https://github.com/bradjolicoeur/wolverine-bc-example/tree/main/src/CoreBanking.Accruals.Contracts)

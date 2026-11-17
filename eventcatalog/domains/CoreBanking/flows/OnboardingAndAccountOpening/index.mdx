@@ -1,0 +1,268 @@
+---
+id: OnboardingAndAccountOpening
+name: Party onboarding and account opening
+version: 0.0.1
+summary: |
+  Registers a synthetic party, evaluates a synthetic eligibility outcome,
+  and—when eligible—allows a separate Accounts HTTP request to open an account.
+owners:
+  - party-onboarding-team
+  - accounts-team
+steps:
+  - id: bank_staff_registers_party
+    title: Bank staff registers a party
+    actor:
+      name: Bank staff
+      summary: Starts authenticated Party registration for a configured bank tenant.
+    next_step:
+      id: party_registration_http
+      label: POST /api/tenants/{tenantId}/parties
+
+  - id: party_registration_http
+    title: Party registration HTTP request
+    summary: Registration is an HTTP workflow, not StartOnboardingV1.
+    custom:
+      title: Party registration HTTP
+      type: http
+      summary: POST /api/tenants/{tenantId}/parties
+    next_step:
+      id: party_registration
+      label: Register tenant-scoped Party state
+
+  - id: party_registration
+    service:
+      id: PartyApi
+      version: 0.0.1
+    next_step:
+      id: local_kyc_queue
+      label: Send synthetic KYC work locally
+
+  - id: local_kyc_queue
+    title: Durable local KYC queue
+    summary: Wolverine local queue named kyc; not a RabbitMQ channel.
+    custom:
+      title: Local durable kyc queue
+      type: queue
+      summary: Party's service-local synthetic KYC work queue.
+    next_step:
+      id: synthetic_screening
+      label: Evaluate synthetic screening rules
+
+  - id: synthetic_screening
+    title: Synthetic KYC result
+    service:
+      id: PartyApi
+      version: 0.0.1
+    next_steps:
+      - id: party_eligible
+        label: Synthetic eligibility outcome
+      - id: party_ineligible
+        label: Synthetic ineligibility outcome
+
+  - id: party_eligible
+    message:
+      id: PartyEligibleV1
+      version: 0.0.1
+    next_step: party_exchange
+
+  - id: party_ineligible
+    message:
+      id: PartyIneligibleV1
+      version: 0.0.1
+    next_step: party_exchange
+
+  - id: party_exchange
+    channel:
+      id: party.events
+      version: 0.0.1
+    next_step: accounts_party_queue
+
+  - id: accounts_party_queue
+    channel:
+      id: accounts.party-eligibility
+      version: 0.0.1
+    next_step:
+      id: account_eligibility_view
+      label: Validate publisher and tenant
+
+  - id: account_eligibility_view
+    service:
+      id: AccountsApi
+      version: 0.0.1
+    next_step: party_to_accounts_mapping
+
+  - id: party_to_accounts_mapping
+    title: Party outcome to Accounts eligibility view
+    custom:
+      title: Map eligibility fact to local view
+      type: transformation
+      summary: PartyId becomes the view ID; outcome becomes IsEligible and the source decision timestamp becomes DecisionAt.
+    next_step: account_eligibility_persisted
+
+  - id: account_eligibility_persisted
+    container:
+      id: accounts-database
+      version: 0.0.1
+    next_step: eligibility_decision
+
+  - id: eligibility_decision
+    title: Party eligibility result
+    custom:
+      title: Eligibility result
+      type: decision
+      summary: Accounts records the Party outcome; an operator separately requests account opening.
+    next_steps:
+      - id: account_open_request
+        label: Eligible; request account opening
+      - id: onboarding_stops
+        label: Ineligible; do not open an account
+
+  - id: onboarding_stops
+    title: Onboarding is not eligible
+    summary: No account-opening request follows this outcome.
+
+  - id: account_open_request
+    title: Bank staff requests account opening
+    actor:
+      name: Bank staff
+      summary: Submits the separate authenticated Accounts HTTP request.
+    next_step:
+      id: account_open_http
+      label: POST /api/accounts
+
+  - id: account_open_http
+    title: Accounts HTTP opening request
+    summary: The public OpenDepositAccountV1 contract is not routed.
+    custom:
+      title: Account opening HTTP
+      type: http
+      summary: POST /api/accounts, handled locally by Accounts.
+    next_step: account_open_handler
+
+  - id: account_open_handler
+    service:
+      id: AccountsApi
+      version: 0.0.1
+    next_step: account_open_validation
+
+  - id: account_open_validation
+    title: Validate party and effective product version
+    custom:
+      title: Account-opening decision
+      type: decision
+      summary: Requires an eligible Party view plus a non-retired published product version matching currency and effective on the requested business date.
+    next_steps:
+      - id: account_terms_snapshot
+        label: Valid request; copy selected terms
+      - id: account_open_rejected
+        label: Party or product is not eligible
+
+  - id: account_open_rejected
+    title: Account opening rejected
+    summary: The HTTP request returns a client error; no account stream or AccountOpened fact is written.
+
+  - id: account_terms_snapshot
+    title: Published product terms to account snapshot
+    custom:
+      title: Copy selected product version
+      type: transformation
+      summary: Copy ProductId/version, EffectiveFrom, Currency, AnnualInterestRate, FeeRules, DayCountConvention, and RoundingPolicy into AccountProductTermsSnapshotV1.
+    next_step: account_opened
+
+  - id: account_opened
+    message:
+      id: AccountOpened
+      version: 0.0.1
+    next_step: account_facts_exchange
+
+  - id: account_facts_exchange
+    channel:
+      id: accounts.events.v2
+      version: 0.0.1
+    next_step: finance_account_opened_queue
+
+  - id: finance_account_opened_queue
+    channel:
+      id: finance.account-opened
+      version: 0.0.1
+    next_step: finance_service
+
+  - id: finance_service
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: finance_account_store
+
+  - id: finance_account_store
+    container:
+      id: finance-database
+      version: 0.0.1
+---
+
+<NodeGraph />
+
+The flow's contract pointers reference the current catalog resources. The
+Party-to-Accounts edge is RabbitMQ; registration, KYC dispatch, and account
+opening are HTTP or durable local messaging. `StartOnboardingV1` and
+`OpenDepositAccountV1` are defined but not routed.
+
+## Documented transformations
+
+These are source-grounded documentation examples, not executable lineage or
+automated data contracts. The Party decision is synthetic; it is neither a
+real KYC result nor permission to open an account by itself.
+
+### Party outcome → Accounts eligibility view
+
+`PartyEligibleV1` and `PartyIneligibleV1` are validated against the envelope,
+publisher, tenant registry, and tenant-specific session before the Accounts
+document is stored. A prior decision newer than the incoming one is retained.
+The `ReasonCode` on ineligibility is not stored in `EligibleParty`.
+
+| Source field | Rule | Accounts target |
+|---|---|---|
+| `PartyId` | Copy as the document key | `EligibleParty.Id` |
+| Event kind | `PartyEligibleV1` → `true`; `PartyIneligibleV1` → `false` | `IsEligible` |
+| `EligibleAt` / `IneligibleAt` | Copy the source decision instant | `DecisionAt` |
+| `TenantId`, `CorrelationId`, contract version, envelope headers | Validate; do not treat message tenant as authorization | Tenant-scoped write and audit context |
+| `ReasonCode` (ineligible only) | Not persisted in this view | — |
+
+| Input (synthetic) | Output (synthetic) |
+|---|---|
+| `{ "partyId": "11111111-1111-4111-8111-111111111111", "eligibleAt": "2025-01-31T12:00:00Z" }` | `{ "id": "11111111-1111-4111-8111-111111111111", "isEligible": true, "decisionAt": "2025-01-31T12:00:00Z" }` |
+
+### Published product version → account terms snapshot
+
+The Products service publishes `ProductVersionPublishedV1` on the existing
+`products.events` route to Accounts. Accounts validates the trusted
+publisher/tenant, effective-date ordering, and terms; it stores a
+tenant-local `AvailableProduct`. On account opening, it selects a published,
+non-retired version effective on or before the requested `AsOf` date, checks
+currency and optional requested version, and copies the terms. A missing,
+retired, future, mismatched-currency, or mismatched-version product is
+rejected before an account write. A subsequent publication does not mutate an
+already-open account's terms.
+
+| Source `ProductVersionPublishedV1` field | Rule | Target `AccountProductTermsSnapshotV1` field |
+|---|---|---|
+| `ProductId` | Preserve selected product identity | `ProductId` |
+| `ProductVersion` | Select exact published version; if omitted by opening request, choose highest eligible version | `ProductVersion` |
+| `EffectiveFrom` | Must be `<= AsOf`; preserve the selected date | `EffectiveFrom` |
+| `Currency` | Must match requested account currency | `Currency` |
+| `AnnualInterestRate` | Copy the published decimal fraction | `AnnualInterestRate` |
+| `FeeRules[]` (`Code`, `Amount`) | Copy each configured rule | `FeeRules[]` |
+| `DayCountConvention`, `RoundingPolicy` | Copy the exact calculation policy | Same-named fields |
+| HTTP `AsOf` | Explicit business date for eligibility; not publication/recording time | Account `BusinessDate` and snapshot selection basis |
+
+| Input terms (synthetic) | Snapshot attached to `AccountOpened` (synthetic) |
+|---|---|
+| `productVersion=2`, `effectiveFrom=2025-01-01`, `currency=USD`, `annualInterestRate=0.0365`, `feeRules=[{code:"SERVICE",amount:2.50}]`, `dayCountConvention=Actual365`, `roundingPolicy=ToEven`; opening `AsOf=2025-01-31` | Same fields copied under `terms`; account also records the chosen `businessDate=2025-01-31` |
+
+`SERVICE` is an illustrative fee identifier, not a cadence: the current
+implementation has no per-rule frequency field and assesses every copied fee
+rule once per daily accrual run.
+
+The implementation evidence is in [Party eligibility handlers](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/PartyEligibleHandler.cs),
+[ineligible handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/PartyIneligibleHandler.cs),
+[product catalog handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/ProductVersionPublishedHandler.cs),
+and [account opening handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/OpenAccount.cs).

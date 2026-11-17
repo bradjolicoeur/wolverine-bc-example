@@ -1,0 +1,24 @@
+---
+id: ProductDisplayMetadataPublishedV1
+name: Product display metadata published
+version: 0.0.1
+schemaPath: schema.json
+summary: Publishes display metadata for a product version to the Accounts catalog consumer.
+owners:
+  - products-team
+x-routing-status: active-rabbitmq
+---
+
+Published by [[service|ProductsService]] through `products.events`, bound to
+the `accounts.product-catalog` queue consumed by Accounts. The local Aspire
+AppHost enables this optional publication.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Products.Contracts/V1/ProductDisplayMetadataPublishedV1.cs)

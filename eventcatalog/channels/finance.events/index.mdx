@@ -1,0 +1,19 @@
+---
+id: finance.events
+name: Finance published events exchange
+version: 0.0.1
+summary: RabbitMQ exchange publishing Finance close and statement facts, currently without consumer bindings.
+owners:
+  - finance-team
+address: finance.events
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+`FinanceService` publishes `AccountingPeriodClosedV1` and
+`StatementAvailableV1` here. No consumer binding is currently configured;
+the catalog intentionally defines no routes from this exchange.
+
+<ChannelInformation />
+<NodeGraph />

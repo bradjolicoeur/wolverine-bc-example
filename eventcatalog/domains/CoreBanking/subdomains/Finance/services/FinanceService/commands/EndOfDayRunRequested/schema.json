@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "requestedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "serviceActorId": {
+      "type": "string"
+    },
+    "serviceSubjectId": {
+      "type": "string"
+    },
+    "serviceIssuer": {
+      "type": "string"
+    },
+    "initiatorActor": {
+      "type": "string"
+    },
+    "initiatorSubjectId": {
+      "type": "string"
+    },
+    "initiatorIssuer": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "jobId",
+    "tenantId",
+    "requestedAt",
+    "serviceActorId",
+    "serviceSubjectId",
+    "serviceIssuer",
+    "initiatorActor",
+    "initiatorSubjectId",
+    "initiatorIssuer"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EndOfDayRunRequested"
+}

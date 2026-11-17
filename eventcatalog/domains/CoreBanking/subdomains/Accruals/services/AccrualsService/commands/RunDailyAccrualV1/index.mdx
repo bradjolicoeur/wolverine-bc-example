@@ -1,0 +1,25 @@
+---
+id: RunDailyAccrualV1
+name: Run daily accrual
+version: 0.0.1
+schemaPath: schema.json
+summary: Requests one product- and business-date-scoped accrual calculation.
+owners:
+  - accruals-team
+x-routing-status: active-local
+---
+
+This versioned contract is actively published by Accruals' local HTTP/schedule
+workflow and handled by Accruals. The checked-in `UseDurableLocalQueues()`
+policy makes this **local Wolverine messaging**, not a RabbitMQ integration
+route; no RabbitMQ channel is assigned to it.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Contracts/V1/RunDailyAccrualV1.cs)

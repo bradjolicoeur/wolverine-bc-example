@@ -1,0 +1,31 @@
+---
+id: accounts.events.v2
+name: Accounts facts topic exchange
+version: 0.0.1
+summary: Topic exchange for committed Accounts facts with contract-specific routing keys.
+owners:
+  - accounts-team
+  - finance-team
+  - accruals-team
+address: accounts.events.v2
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+routes:
+  - id: finance.account-opened
+    version: 0.0.1
+  - id: finance.account-transactions
+    version: 0.0.1
+  - id: accruals.account-events
+    version: 0.0.1
+---
+
+`AccountsApi` publishes account facts to this topic exchange. Finance binds
+`account-opened` to `finance.account-opened` and `account-transactions` to
+`finance.account-transactions`. Accruals binds `#` to
+`accruals.account-events`, receiving all four published account-fact types.
+The exchange type and routing keys are declared by Accounts in the local
+service configuration.
+
+<ChannelInformation />
+<NodeGraph />

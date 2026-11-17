@@ -1,0 +1,129 @@
+---
+id: DepositAccount
+name: Deposit account
+version: 0.0.1
+summary: Event-sourced Accounts aggregate for the posted balance, accrued interest, holds, lifecycle, and opening terms snapshot.
+owners:
+  - accounts-team
+identifier: Id
+aggregateRoot: true
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Account event-stream identifier.
+  - name: OpeningAmount
+    type: decimal
+    required: true
+    description: Opening amount copied to the initial current balance.
+  - name: CurrentBalance
+    type: decimal
+    required: true
+    description: Posted account balance; excludes funds holds and separately accrued, uncapitalized interest.
+  - name: AccruedInterest
+    type: decimal
+    required: true
+    description: Interest posted as accrued but not yet capitalized into CurrentBalance.
+  - name: Holds
+    type: object
+    required: true
+    description: Map from HoldId (UUID) to held amount (decimal); its values sum to HeldAmount.
+  - name: Currency
+    type: string
+    required: true
+    description: Supported posting currencies are USD, CAD, and EUR.
+    enum: [USD, CAD, EUR]
+  - name: Status
+    type: string
+    required: true
+    description: Current account lifecycle state.
+    enum: [Open, Frozen, Dormant, Closed]
+  - name: PartyId
+    type: string
+    required: false
+    description: Optional party identifier retained on the account; the aggregate stores this as a string.
+  - name: AccountReference
+    type: string
+    required: false
+    description: Optional display reference assigned separately from the account stream identifier.
+  - name: Terms
+    type: object
+    required: false
+    description: Immutable copy of the selected product version, absent only on older/legacy account events.
+    properties:
+      - name: ProductId
+        type: UUID
+        required: true
+        description: Product whose terms were selected at opening.
+        references: DepositProduct
+        referencesIdentifier: Id
+        relationType: belongsTo
+      - name: ProductVersion
+        type: integer
+        required: true
+      - name: EffectiveFrom
+        type: date
+        required: true
+      - name: Currency
+        type: string
+        required: true
+      - name: AnnualInterestRate
+        type: decimal
+        required: true
+        description: Annual decimal fraction copied from published terms.
+      - name: FeeRules
+        type: array
+        required: true
+        description: Copied fee code/amount pairs.
+        items:
+          type: object
+          properties:
+            - name: Code
+              type: string
+              required: true
+            - name: Amount
+              type: decimal
+              required: true
+      - name: DayCountConvention
+        type: string
+        required: true
+        enum: [Actual365, Actual360]
+      - name: RoundingPolicy
+        type: string
+        required: true
+        enum: [ToEven, AwayFromZero]
+  - name: BusinessDate
+    type: date
+    required: false
+    description: Opening business date, if supplied on the opening event.
+  - name: LatestBusinessDate
+    type: date
+    required: false
+    description: Greatest business date observed on account events.
+  - name: HeldAmount
+    type: decimal
+    required: true
+    description: Derived sum of active hold amounts.
+  - name: AvailableBalance
+    type: decimal
+    required: true
+    description: Derived as CurrentBalance minus HeldAmount.
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/DepositAccount.cs
+---
+
+## Overview
+
+The aggregate distinguishes the committed balance, holds, and accrued
+interest. Deposits add to `CurrentBalance`; withdrawals and fees subtract;
+interest accrual increases `AccruedInterest`; capitalization moves an amount
+from accrued interest into current balance.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `Terms.ProductId` identifies the selected [[entity|DepositProduct]] and
+  `Terms.ProductVersion` identifies the copied version.
+- The tenant-local read model is [[entity|AccountBalanceReadModel]].

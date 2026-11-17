@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "balanceBasis": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "sourceEventId",
+    "businessDate",
+    "balanceBasis",
+    "currency"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccrualBasisChangedV1"
+}

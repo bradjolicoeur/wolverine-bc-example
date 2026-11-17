@@ -1,0 +1,17 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "transactionId": "734dae6b-5f6c-c31e-235a-3a41b2ed4ceb",
+  "sourceEventId": "734dae6b-5f6c-c31e-235a-3a41b2ed4ceb",
+  "operationKey": "demo-operation-001",
+  "businessDate": "2025-01-31",
+  "amount": 12.50,
+  "currency": "USD",
+  "transactionType": "Deposit",
+  "contractVersion": 1,
+  "sourceEventTimestamp": "2025-01-31T12:00:00\u002B00:00",
+  "sourceStreamVersion": 5
+}

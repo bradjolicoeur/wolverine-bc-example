@@ -1,0 +1,21 @@
+---
+id: accruals.account-events
+name: Accruals account-events queue
+version: 0.0.1
+summary: RabbitMQ queue receiving all configured account facts for Accruals.
+owners:
+  - accounts-team
+  - accruals-team
+address: accruals.account-events
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+---
+
+Bound to `#` on `accounts.events.v2` and consumed by `AccrualsService`.
+The mapper recognizes `AccountOpened`, `AccountTransactionPostedV1`,
+`AccountLifecycleChangedV1`, and `AccountAccrualPostedV1`; this binding does
+not create routes for the other defined-but-unrouted Accounts contracts.
+
+<ChannelInformation />
+<NodeGraph />

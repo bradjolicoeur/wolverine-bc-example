@@ -1,0 +1,24 @@
+---
+id: PartyEligibleV1
+name: Party eligible
+version: 0.0.1
+schemaPath: schema.json
+summary: A synthetic screening outcome indicates that the party is eligible to open an account.
+owners:
+  - party-onboarding-team
+x-routing-status: active-rabbitmq
+---
+
+Published by [[service|PartyApi]] after synthetic screening to `party.events`,
+which is bound to the `accounts.party-eligibility` queue consumed by Accounts.
+This is a teaching fixture outcome, not a real KYC decision.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Party.Contracts/V1/PartyEligibleV1.cs)

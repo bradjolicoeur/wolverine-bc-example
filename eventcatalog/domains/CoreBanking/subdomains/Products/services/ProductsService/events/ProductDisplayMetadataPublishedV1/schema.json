@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "productType": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "friendlyCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "metadataRevision": {
+      "type": "integer"
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "productId",
+    "productVersion",
+    "name",
+    "productType",
+    "friendlyCode",
+    "metadataRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProductDisplayMetadataPublishedV1"
+}

@@ -1,0 +1,23 @@
+---
+id: party.events
+name: Party events exchange
+version: 0.0.1
+summary: RabbitMQ exchange carrying Party eligibility outcomes to Accounts.
+owners:
+  - party-onboarding-team
+  - accounts-team
+address: party.events
+protocols:
+  - rabbitmq
+deliveryGuarantee: at-least-once
+routes:
+  - id: accounts.party-eligibility
+    version: 0.0.1
+---
+
+`PartyApi` publishes `PartyEligibleV1` and `PartyIneligibleV1` here. The
+development binding routes them to the `accounts.party-eligibility` queue.
+This models the checked-in local broker route, not production access control.
+
+<ChannelInformation />
+<NodeGraph />

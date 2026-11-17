@@ -1,0 +1,25 @@
+---
+id: EndOfDayRunRequested
+name: End-of-day run requested
+version: 0.0.1
+schemaPath: schema.json
+summary: Requests Finance to record an EOD job start and audit event.
+owners:
+  - finance-team
+x-routing-status: active-rabbitmq
+---
+
+The Finance operations endpoint `POST /api/ops/eod` publishes this command
+to `finance.eod`, where [[service|FinanceService]] handles it. The handler
+records a Finance-local audit event; this command does not start Accruals or
+coordinate whole-bank EOD processing.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Contracts/EndOfDayRunRequested.cs)

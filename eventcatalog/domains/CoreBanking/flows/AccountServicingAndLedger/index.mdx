@@ -1,0 +1,135 @@
+---
+id: AccountServicingAndLedger
+name: Account servicing and ledger posting
+version: 0.0.1
+summary: |
+  Posts a deposit or withdrawal through Accounts HTTP and delivers the
+  committed transaction fact to Finance and Accruals.
+owners:
+  - accounts-team
+  - finance-team
+  - accruals-team
+steps:
+  - id: teller_initiates_transaction
+    title: Bank staff initiates a deposit or withdrawal
+    actor:
+      name: Bank staff
+    next_step:
+      id: account_transaction_http
+      label: Submit an authenticated Accounts request
+
+  - id: account_transaction_http
+    title: Account transaction HTTP request
+    summary: Deposit and withdrawal endpoints use service-local handlers; PostAccountTransactionV1 is not routed.
+    custom:
+      title: Account transaction HTTP
+      type: http
+      summary: POST /api/accounts/{accountId}/deposits or /withdrawals
+    next_step: accounts_service
+
+  - id: accounts_service
+    service:
+      id: AccountsApi
+      version: 0.0.1
+    next_step: account_transaction_fact
+
+  - id: account_transaction_fact
+    message:
+      id: AccountTransactionPostedV1
+      version: 0.0.1
+    next_step: accounts_topic
+
+  - id: accounts_topic
+    channel:
+      id: accounts.events.v2
+      version: 0.0.1
+    next_steps:
+      - id: finance_transaction_queue
+        label: account-transactions binding
+      - id: accrual_account_queue
+        label: wildcard # binding
+
+  - id: finance_transaction_queue
+    channel:
+      id: finance.account-transactions
+      version: 0.0.1
+    next_step: finance_service
+
+  - id: finance_service
+    service:
+      id: FinanceService
+      version: 0.0.1
+    next_step: transaction_to_journal_mapping
+
+  - id: transaction_to_journal_mapping
+    title: Map account transaction to balanced GL journal
+    custom:
+      title: Account fact to Finance persistence event
+      type: transformation
+      summary: Deposit and withdrawal are mapped to opposite signed cash/liability lines; hold facts are intentionally ignored by Finance.
+    next_step: finance_journal
+
+  - id: finance_journal
+    container:
+      id: finance-database
+      version: 0.0.1
+
+  - id: accrual_account_queue
+    channel:
+      id: accruals.account-events
+      version: 0.0.1
+    next_step: accruals_service
+
+  - id: accruals_service
+    service:
+      id: AccrualsService
+      version: 0.0.1
+    next_step: accruals_input
+
+  - id: accruals_input
+    container:
+      id: accruals-database
+      version: 0.0.1
+---
+
+<NodeGraph />
+
+The Finance binding is specific to transaction facts. Accruals separately
+receives account facts through its `#` binding and maintains its own input
+evidence; the contexts do not share a database.
+
+## Documented transaction-to-journal transformation
+
+This mapping documents the current handler behavior; it is not executable
+lineage and `GLJournalPosted` is a Finance **persistence event**, not a public
+integration contract. Finance validates contract version, source account
+identity, supported currency, envelope/header tenant, trusted issuer,
+publisher, actor, and source-event provenance before choosing the tenant
+session. It records actor/correlation/causation audit metadata. A journal
+already keyed by the source event is an idempotent no-op; an unsupported
+transaction type is rejected. `HoldPlaced` and `HoldReleased` facts return
+without a journal.
+
+| `AccountTransactionPostedV1` field | Rule | Finance journal target |
+|---|---|---|
+| `SourceEventId` | Use as journal stream ID and idempotency identity | `GLJournalTransaction.Id`, `SourceEventId` |
+| `AccountId` | Preserve account provenance | `AccountId` |
+| `TransactionId` | Preserve source transaction identity | `TransactionId` |
+| `TransactionType=Deposit` | `synthetic-cash` positive; `deposit-liability` negative | `Lines[]` |
+| `TransactionType=Withdrawal` | `synthetic-cash` negative; `deposit-liability` positive | `Lines[]` |
+| `Amount`, `Currency` | Amount must be positive, cent-rounded; line signs must sum to zero | Signed `GLJournalLine.Amount`, `Currency` |
+| `ProductId`, `ProductVersion` | Preserve selected product provenance | Same-named fields |
+| `BusinessDate` | Keep source calendar date for reporting | `BusinessDate` |
+| `SourceEventTimestamp`, `SourceStreamVersion`, `OperationKey` | Carry through unchanged when present | Same-named provenance fields |
+| Envelope actor, tenant, correlation and source IDs | Validate and carry audit headers; source event ID is causation | Marten audit metadata (not journal payload fields) |
+| Finance processing clock | Read at handling time | `PostedAt` |
+
+| Input (synthetic deposit) | Output (synthetic persistence event) |
+|---|---|
+| `{ "transactionType": "Deposit", "amount": 125.50, "currency": "USD", "businessDate": "2025-01-31" }` | `{ "lines": [{ "account": "synthetic-cash", "amount": 125.50 }, { "account": "deposit-liability", "amount": -125.50 }], "currency": "USD", "businessDate": "2025-01-31" }` |
+| `{ "transactionType": "Withdrawal", "amount": 40.00, "currency": "USD", "businessDate": "2025-01-31" }` | `{ "lines": [{ "account": "synthetic-cash", "amount": -40.00 }, { "account": "deposit-liability", "amount": 40.00 }], "currency": "USD", "businessDate": "2025-01-31" }` |
+
+Both examples sum to zero. Finance uses the source `BusinessDate` for
+date-based reporting, while `PostedAt` is the current Finance UTC processing
+instant. See the [Finance transaction handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/AccountTransactionPostedHandler.cs)
+and [journal validation/persistence model](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Finance.Service/GLJournalTransaction.cs).

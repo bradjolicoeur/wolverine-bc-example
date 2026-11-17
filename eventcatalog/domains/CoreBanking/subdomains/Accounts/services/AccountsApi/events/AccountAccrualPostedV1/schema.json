@@ -1,0 +1,120 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accrualRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operationKey": {
+      "type": "string"
+    },
+    "runKey": {
+      "type": "string"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "accrualType": {
+      "type": "string"
+    },
+    "feeCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "amount": {
+      "type": "number"
+    },
+    "basisBalance": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "dayCountConvention": {
+      "type": "string"
+    },
+    "roundingPolicy": {
+      "type": "string"
+    },
+    "calculationVersion": {
+      "type": "integer"
+    },
+    "sourceEventTimestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "sourceStreamVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "accountEventTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "accountEventStreamVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "contractVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accrualRunId",
+    "accountId",
+    "productId",
+    "productVersion",
+    "sourceEventId",
+    "operationKey",
+    "runKey",
+    "businessDate",
+    "accrualType",
+    "feeCode",
+    "amount",
+    "basisBalance",
+    "currency",
+    "dayCountConvention",
+    "roundingPolicy",
+    "calculationVersion",
+    "sourceEventTimestamp",
+    "sourceStreamVersion",
+    "accountEventTimestamp",
+    "accountEventStreamVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AccountAccrualPostedV1"
+}

@@ -1,0 +1,13 @@
+{
+  "tenantId": "demobank",
+  "correlationId": "978ceb7d-6a35-3d7c-f858-d86f03bf8506",
+  "accountId": "2f448443-ab6e-2779-6890-a12d647b4224",
+  "partyId": "b670e9be-2ed5-c2a0-dd81-c9d7b687e49c",
+  "productId": "e30264bd-e439-5e57-f829-cce55136a575",
+  "productVersion": 2,
+  "currency": "USD",
+  "businessDate": "2025-01-31",
+  "openedAt": "2025-01-31T12:00:00\u002B00:00",
+  "openingAmount": 1000,
+  "contractVersion": 1
+}

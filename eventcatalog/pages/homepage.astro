@@ -1,0 +1,26 @@
+---
+const { CatalogDashboard } = Astro.props.components;
+---
+
+<div class="not-prose">
+  <CatalogDashboard
+    title="Core Banking Architecture"
+    description="Explore five source-backed bounded contexts, their service-owned contracts, active RabbitMQ routes, persistence boundaries, and business journeys."
+  />
+</div>
+
+<section class="mt-8">
+  <h2>Scope and limitations</h2>
+  <p>
+    This catalog describes synthetic, local-only teaching workflows from the
+    <a href="https://github.com/bradjolicoeur/wolverine-bc-example">Core Banking example repository</a>.
+    It is not a production banking implementation and makes no production
+    security, financial-control, regulatory, or compliance guarantees.
+  </p>
+  <p>
+    Contract files are inventoried whether routed or not. A contract marked
+    as defined but unrouted is not an active integration. Finance's EOD entry
+    records a Finance job audit event; it does not orchestrate a whole-bank
+    end-of-day process.
+  </p>
+</section>

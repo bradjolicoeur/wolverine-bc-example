@@ -1,0 +1,63 @@
+---
+dictionary:
+  - id: Posted Balance
+    name: Posted balance
+    summary: The account's committed current balance, excluding separately tracked accrued interest and holds.
+    description: |
+      `CurrentBalance` starts at the opening amount, increases for deposits
+      and capitalized interest, and decreases for withdrawals and assessed
+      fees. Interest accrual is kept separately until capitalization.
+    icon: Scale
+  - id: Available Balance
+    name: Available balance
+    summary: Current balance minus the amount of active funds holds.
+    description: |
+      The account aggregate and its balance read model derive
+      `AvailableBalance = CurrentBalance - HeldAmount`. A hold reduces
+      availability without changing the posted current balance.
+    icon: Wallet
+  - id: Business Date
+    name: Business date
+    summary: The account activity date used for ordering and date-based calculations.
+    description: |
+      `BusinessDate` is a calendar date carried on account facts. The account
+      tracks the greatest observed business date as `LatestBusinessDate`;
+      it is not the event-store timestamp (`RecordedAt`/`PostedAt`) and is not
+      a product's terms effective date.
+    icon: CalendarDays
+  - id: Funds Hold
+    name: Funds hold
+    summary: A separately identified amount reserved against an account's available balance.
+    description: |
+      Holds are keyed by `HoldId`, included in the held total, and subtracted
+      when deriving available balance. Placing or releasing a hold does not
+      change `CurrentBalance`; Finance currently skips these account facts
+      rather than creating a journal.
+    icon: LockKeyhole
+  - id: Account Lifecycle Status
+    name: Account lifecycle status
+    summary: The account's current Open, Frozen, Dormant, or Closed state.
+    description: |
+      Lifecycle events update the account state. A dormant account may be
+      reactivated to `Open`; frozen/unfrozen and closed transitions are
+      separate account operations. These statuses are not product terms.
+    icon: CircleDot
+  - id: Account Terms Snapshot
+    name: Account terms snapshot
+    summary: A copy of one published product version attached when the account opens.
+    description: |
+      The snapshot preserves product ID/version, effective date, currency,
+      annual rate, fee rules, day-count convention, and rounding policy.
+      Publishing a later product version does not mutate an open account's
+      stored terms.
+    icon: Camera
+  - id: Recorded Timestamp
+    name: Recorded timestamp
+    summary: The instant an event was appended or a posting was recorded by its owning context.
+    description: |
+      Source-event timestamps and Account's `PostedAt` describe recorded
+      instants; they are distinct from the user-supplied business calendar
+      date. Late-arriving facts can therefore have a business date earlier
+      than their recorded timestamp.
+    icon: Clock3
+---

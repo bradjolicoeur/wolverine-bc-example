@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accrualRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productVersion": {
+      "type": "integer"
+    },
+    "businessDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "accountsProcessed": {
+      "type": "integer"
+    },
+    "totalInterest": {
+      "type": "number"
+    },
+    "totalFees": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "contractVersion": {
+      "type": "integer"
+    },
+    "runKey": {
+      "type": "string"
+    },
+    "calculationVersion": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "correlationId",
+    "accrualRunId",
+    "productId",
+    "productVersion",
+    "businessDate",
+    "accountsProcessed",
+    "totalInterest",
+    "totalFees",
+    "currency"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DailyAccrualCompletedV1"
+}

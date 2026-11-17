@@ -1,0 +1,138 @@
+---
+id: AccrualAccountSnapshot
+name: Accrual account snapshot
+version: 0.0.1
+summary: Accruals-owned account evidence assembled from Accounts facts for business-date balance and interest calculations.
+owners:
+  - accruals-team
+identifier: Id
+aggregateRoot: false
+properties:
+  - name: Id
+    type: UUID
+    required: true
+    description: Account ID and tenant-local snapshot key.
+    references: DepositAccount
+    referencesIdentifier: Id
+    relationType: belongsTo
+  - name: TenantId
+    type: string
+    required: true
+    description: Configured bank tenant for this snapshot.
+  - name: OpeningBalance
+    type: decimal
+    required: true
+  - name: OpeningBusinessDate
+    type: date
+    required: true
+  - name: OpenedAt
+    type: date-time
+    required: true
+    description: Recorded opening timestamp, distinct from OpeningBusinessDate.
+  - name: OpeningStreamVersion
+    type: integer
+    required: false
+  - name: Currency
+    type: string
+    required: true
+    enum: [USD, CAD, EUR]
+  - name: Status
+    type: string
+    required: true
+    description: Account lifecycle state most recently observed from Accounts.
+  - name: LifecycleStreamVersion
+    type: integer
+    required: true
+  - name: Terms
+    type: object
+    required: false
+    description: Product terms snapshot copied from the account opening fact.
+    properties:
+      - name: ProductId
+        type: UUID
+        required: true
+        references: DepositProduct
+        referencesIdentifier: Id
+        relationType: belongsTo
+      - name: ProductVersion
+        type: integer
+        required: true
+      - name: EffectiveFrom
+        type: date
+        required: true
+      - name: Currency
+        type: string
+        required: true
+      - name: AnnualInterestRate
+        type: decimal
+        required: true
+      - name: FeeRules
+        type: array
+        required: true
+        items:
+          type: object
+          properties:
+            - name: Code
+              type: string
+              required: true
+            - name: Amount
+              type: decimal
+              required: true
+      - name: DayCountConvention
+        type: string
+        required: true
+        enum: [Actual365, Actual360]
+      - name: RoundingPolicy
+        type: string
+        required: true
+        enum: [ToEven, AwayFromZero]
+  - name: Transactions
+    type: array
+    required: true
+    description: Source account facts retained for date-based balance reconstruction.
+    items:
+      type: object
+      properties:
+        - name: SourceEventId
+          type: UUID
+          required: true
+        - name: TransactionType
+          type: string
+          required: true
+          enum: [Deposit, Withdrawal, FeeAssessed, InterestCapitalized]
+        - name: Amount
+          type: decimal
+          required: true
+        - name: Currency
+          type: string
+          required: true
+        - name: BusinessDate
+          type: date
+          required: true
+        - name: SourceEventTimestamp
+          type: date-time
+          required: false
+        - name: SourceStreamVersion
+          type: integer
+          required: false
+repository:
+  language: C#
+  url: https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accruals.Service/AccrualAccountSnapshot.cs
+---
+
+## Overview
+
+Accruals maintains its own input evidence from public account facts; this is
+not the Accounts database or a shared aggregate. `BalanceAsOf(date)` includes
+deposits and capitalized interest, subtracts withdrawals and assessed fees,
+and selects only transactions whose business date is at or before `date`.
+Accrued-but-uncapitalized interest is not in this balance calculation.
+
+<EntityPropertiesTable />
+
+## Relationships
+
+- `Id` identifies the Accounts [[entity|DepositAccount]] whose facts are
+  summarized here.
+- `Terms.ProductId` refers to [[entity|DepositProduct]] and the version is
+  carried separately.

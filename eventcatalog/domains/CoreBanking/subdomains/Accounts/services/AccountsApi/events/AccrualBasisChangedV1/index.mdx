@@ -1,0 +1,24 @@
+---
+id: AccrualBasisChangedV1
+name: Accrual basis changed
+version: 0.0.1
+schemaPath: schema.json
+summary: Contract describing a change to an account's accrual basis.
+owners:
+  - accounts-team
+x-routing-status: defined-not-routed
+---
+
+This Accounts integration contract is defined but is not currently published
+or consumed through a registered route. Accrual input updates must not be
+assumed from this contract alone.
+
+<NodeGraph />
+
+## Contract schema and example
+
+This illustrative JSON Schema and synthetic payload are shaped from the checked-in C# contract. They reflect camelCase serialization and JSON number encoding for decimals; they are documentation aids, not an authoritative runtime-generated schema. Additional properties are not restricted because the contract serializer skips unmapped members.
+
+<SchemaViewer file="schema.json" title="Illustrative JSON Schema" maxHeight="500" />
+
+[Contract source](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Contracts/V1/AccrualBasisChangedV1.cs)

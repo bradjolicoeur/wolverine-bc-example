@@ -118,7 +118,14 @@ var portal = builder.AddProject<Projects.CoreBanking_Portal>("core-banking-porta
     .WithReference(accounts).WithReference(finance).WithReference(accruals)
     .WaitFor(keycloak).WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance).WaitFor(accruals);
 if (builder.Environment.IsDevelopment())
+{
     portal.WithEnvironment("Portal__UseDevelopmentHttp", "true");
+
+    var eventCatalogRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../eventcatalog"));
+    builder.AddExecutable("eventcatalog", "npm", eventCatalogRoot,
+            "run", "dev", "--", "--", "--port", "18089", "--host", "127.0.0.1")
+        .WithHttpEndpoint(port: 18089, name: "http", isProxied: false);
+}
 
 var demoFaultsConfigured = bool.TryParse(builder.Configuration["DemoFaults:Enabled"], out var configured) && configured;
 var demoFaultsEnabled = DevelopmentFaultSwitch.IsEnabled(

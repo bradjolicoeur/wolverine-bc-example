@@ -1,0 +1,47 @@
+---
+id: Accounts
+name: Accounts
+version: 0.0.1
+summary: |
+  Owns deposit account opening, servicing, account-side events, and tenant-local
+  eligibility, product, directory, and balance read models.
+owners:
+  - accounts-team
+entities:
+  - id: DepositAccount
+    version: 0.0.1
+  - id: AvailableProduct
+    version: 0.0.1
+  - id: EligibleParty
+    version: 0.0.1
+  - id: AccountBalanceReadModel
+    version: 0.0.1
+services:
+  - id: AccountsApi
+    version: 0.0.1
+---
+
+## Responsibility
+
+The Accounts API handles authenticated HTTP account opening, deposits,
+withdrawals, holds, and lifecycle operations. It consumes Party eligibility,
+Products catalog facts, and Accruals account commands. It publishes committed
+account facts to Finance and Accruals. The similarly named public
+`OpenDepositAccountV1` and `PostAccountTransactionV1` contracts are
+defined-but-unrouted; account open and servicing use HTTP and service-local
+handlers instead.
+
+[[service|AccountsApi]] is the sole owner of account streams and
+account-side projections. Its route relationships distinguish the
+Finance-specific topic bindings from Accruals' wildcard account-fact binding.
+
+## Business dictionary and data model
+
+The [Accounts dictionary](/docs/domains/Accounts/language/) distinguishes posted and
+available balances, business dates, lifecycle state, holds, and immutable
+product snapshots. The entity map links the account aggregate and its
+context-owned read models.
+
+<EntityMap />
+
+<NodeGraph />
