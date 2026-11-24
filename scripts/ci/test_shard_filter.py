@@ -51,6 +51,8 @@ for line in result.stdout.splitlines():
     if not line.startswith("    "):
         continue
     test = line.strip().split("(", 1)[0]
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9]*", test):
+        test = f"CoreBanking.Tests.{test}"
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){2,}", test):
         raise ValueError(f"Cannot assign discovered test: {test}")
     classes[test.rsplit(".", 1)[0]] += 1
