@@ -7,6 +7,7 @@ using CoreBanking.ServiceDefaults;
 using CoreBanking.Party.Contracts.V1;
 using Wolverine;
 using Wolverine.CritterWatch;
+using Wolverine.HealthChecks;
 using Wolverine.Marten;
 using Wolverine.RabbitMQ;
 using Wolverine.RabbitMQ.Internal;
@@ -16,6 +17,7 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddHealthChecks().AddWolverine(tags: ["ready"]);
 
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);

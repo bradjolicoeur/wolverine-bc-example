@@ -16,7 +16,8 @@ public static class MartenConfiguration
         var databases = new TenantDatabaseRegistry(builder.Configuration, tenants, BankContext.Accounts);
         var master = TenantDatabaseRegistry.RequireConnection(builder.Configuration, "accounts-master");
         builder.Services.AddSingleton(databases);
-        builder.Services.AddMarten(options => Configure(options, databases))
+        builder.Services.AddMarten(options => Configure(
+                options, databases, builder.Configuration.GetValue("LoadTesting:Enabled", false)))
             .ApplyAllDatabaseChangesOnStartup()
             .AddAsyncDaemon(DaemonMode.Solo)
             .IntegrateWithWolverine(options => options.MainDatabaseConnectionString = master);
@@ -25,8 +26,12 @@ public static class MartenConfiguration
         builder.Services.AddHostedService(provider => provider.GetRequiredService<AccountReferenceBackfillService>());
     }
 
-    public static void Configure(StoreOptions options, TenantDatabaseRegistry databases)
+    public static void Configure(
+        StoreOptions options, TenantDatabaseRegistry databases, bool trackEventCounters = false)
     {
+        if (trackEventCounters)
+            options.OpenTelemetry.TrackEventCounters();
+
         options.MultiTenantedDatabases(mapping =>
         {
             foreach (var database in databases.All)

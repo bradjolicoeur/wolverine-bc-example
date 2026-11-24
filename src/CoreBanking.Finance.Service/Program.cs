@@ -10,6 +10,7 @@ using CoreBanking.ServiceDefaults;
 using JasperFx.MultiTenancy;
 using Wolverine;
 using Wolverine.CritterWatch;
+using Wolverine.HealthChecks;
 using Wolverine.ErrorHandling;
 using Wolverine.Marten;
 using Wolverine.RabbitMQ;
@@ -19,6 +20,7 @@ using Wolverine.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddHealthChecks().AddWolverine(tags: ["ready"]);
 builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
 var demoFaultSwitch = new DevelopmentFaultSwitch(DevelopmentFaultSwitch.IsEnabled(
     builder.Environment.EnvironmentName, builder.Configuration.GetValue<bool>("DemoFaults:Enabled")));

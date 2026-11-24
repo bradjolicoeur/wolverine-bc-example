@@ -7,6 +7,15 @@ BankRealmFixtures.Validate(Path.GetFullPath(Path.Combine(builder.AppHostDirector
 var historicalFixtureEnabled = bool.TryParse(builder.Configuration["PortalHistory:Enabled"], out var historyEnabled) && historyEnabled;
 if (historicalFixtureEnabled && !builder.Environment.IsDevelopment())
     throw new InvalidOperationException("PortalHistory is Development-only; it cannot be enabled in another environment.");
+var loadTestingEnabled = bool.TryParse(builder.Configuration["LoadTesting:Enabled"], out var loadTesting) && loadTesting;
+if (loadTestingEnabled && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("LoadTesting is Development-only; it cannot be enabled in another environment.");
+if (loadTestingEnabled && builder.ExecutionContext.IsPublishMode)
+    throw new InvalidOperationException("LoadTesting preparation is local run-only; it cannot be published.");
+var loadTestPreparation = loadTestingEnabled
+    ? CoreBanking.AppHost.LoadTestingPreparationOptions.FromConfiguration(
+        builder.Configuration, Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../..")))
+    : null;
 
 var postgresPassword = builder.AddParameter("postgres-password", secret: true);
 var rabbitPassword = builder.AddParameter("rabbitmq-password", secret: true);
@@ -36,10 +45,12 @@ var accrualsMaster = postgres.AddDatabase("accruals-master");
 var consoleDb = postgres.AddDatabase("critterwatch");
 var rabbit = builder.AddRabbitMQ("rabbitmq", password: rabbitPassword)
     .WithManagementPlugin()
-    .WithServiceUsers(("guest", rabbitPassword), ("accounts-service", accountsRabbitPassword),
+    .WithServiceUsers(loadTestingEnabled, ("guest", rabbitPassword), ("accounts-service", accountsRabbitPassword),
         ("finance-service", financeRabbitPassword), ("party-service", partyRabbitPassword),
         ("products-service", productsRabbitPassword), ("accruals-service", accrualsRabbitPassword),
         ("critterwatch", consoleRabbitPassword));
+if (loadTestingEnabled)
+    rabbit.WithEndpoint(port: 15692, targetPort: 15692, scheme: "http", name: "prometheus", isProxied: false);
 var accountsRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-accounts", "accounts-service", accountsRabbitPassword);
 var financeRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-finance", "finance-service", financeRabbitPassword);
 var partyRabbit = BankBrokerFixtures.AddServiceConnection(builder, rabbit, "rabbitmq-party", "party-service", partyRabbitPassword);
@@ -198,6 +209,118 @@ if (historicalFixtureEnabled)
         .WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(accruals).WaitFor(finance)
         .WaitFor(keycloak);
     portal.WaitForCompletion(history);
+}
+
+if (loadTestingEnabled)
+{
+    var infrastructure = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../infra/load-testing"));
+    var otelCollector = builder.AddContainer(
+            "loadtest-otel-collector", "otel/opentelemetry-collector-contrib", "0.140.0")
+        .WithArgs("--config=/etc/otelcol-contrib/config.yaml")
+        .WithBindMount(Path.Combine(infrastructure, "otel-collector.yaml"), "/etc/otelcol-contrib/config.yaml", isReadOnly: true)
+        .WithEndpoint(port: 14317, targetPort: 4317, scheme: "http", name: "otlp-grpc", isProxied: false)
+        .WithHttpEndpoint(port: 14318, targetPort: 4318, name: "otlp-http", isProxied: false)
+        .WithHttpEndpoint(port: 13133, targetPort: 13133, name: "health", isProxied: false)
+        .WithHttpHealthCheck("/health", endpointName: "health");
+
+    var prometheus = builder.AddContainer("loadtest-prometheus", "prom/prometheus", "v3.10.0")
+        .WithArgs("--config.file=/etc/prometheus/prometheus.yml",
+            "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d")
+        .WithBindMount(Path.Combine(infrastructure, "prometheus.yml"), "/etc/prometheus/prometheus.yml", isReadOnly: true)
+        .WithHttpEndpoint(port: 19090, targetPort: 9090, name: "http", isProxied: false)
+        .WithHttpHealthCheck("/-/healthy", endpointName: "http")
+        .WaitFor(otelCollector);
+
+    builder.AddContainer("loadtest-grafana", "grafana/grafana", "12.3.0")
+        .WithEnvironment("GF_AUTH_ANONYMOUS_ENABLED", "true")
+        .WithEnvironment("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer")
+        .WithEnvironment("GF_AUTH_DISABLE_LOGIN_FORM", "true")
+        .WithEnvironment("GF_USERS_ALLOW_SIGN_UP", "false")
+        .WithBindMount(Path.Combine(infrastructure, "grafana/provisioning"), "/etc/grafana/provisioning", isReadOnly: true)
+        .WithBindMount(Path.Combine(infrastructure, "grafana/dashboards"), "/var/lib/grafana/dashboards", isReadOnly: true)
+        .WithHttpEndpoint(port: 13000, targetPort: 3000, name: "http", isProxied: false)
+        .WithHttpHealthCheck("/api/health", endpointName: "http")
+        .WaitFor(prometheus);
+
+    var controller = builder.AddProject<Projects.CoreBanking_LoadTests_Controller>("dframe-controller", options =>
+        {
+            options.ExcludeKestrelEndpoints = true;
+            options.ExcludeLaunchProfile = true;
+        })
+        // DFrame binds the two explicit Kestrel listeners; DCP must not reserve their ports.
+        .WithEndpoint(port: 7312, targetPort: 7312, scheme: "http", name: "http", isProxied: false)
+        .WithUrlForEndpoint("http", url => { url.Url = "/launch"; url.DisplayText = "Launch load test"; })
+        .WithEndpoint(port: 7313, targetPort: 7313, scheme: "http", name: "worker-control", isProxied: false)
+        .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+        .WithEnvironment("LoadTesting__Enabled", "true")
+        .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
+        .WithEnvironment("Kestrel__Endpoints__Http__Url", "http://localhost:7312")
+        .WithEnvironment("Kestrel__Endpoints__Http__Protocols", "Http1")
+        .WithEnvironment("Kestrel__Endpoints__Grpc__Url", "http://localhost:7313")
+        .WithEnvironment("Kestrel__Endpoints__Grpc__Protocols", "Http2")
+        .WithEnvironment("OTEL_SERVICE_NAME", "dframe-controller")
+        .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.namespace=corebanking,component_role=controller");
+
+    var preparation = loadTestPreparation!;
+    var root = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
+    var tellerPassword = builder.AddParameter("loadtest-teller-password",
+        () => builder.Configuration["Parameters:loadtest-teller-password"] ??
+              CoreBanking.AppHost.LoadTestingFixtureCredentials.ReadPassword(root, preparation.Tenant, "teller"),
+        secret: true);
+    var operationsPassword = builder.AddParameter("loadtest-operations-password",
+        () => builder.Configuration["Parameters:loadtest-operations-password"] ??
+              CoreBanking.AppHost.LoadTestingFixtureCredentials.ReadPassword(root, preparation.Tenant, "ops"),
+        secret: true);
+    var tokenRefresh = builder.AddExecutable("loadtest-tokens", "dotnet", root, preparation.RefreshArguments())
+        .WithEnvironment("LOADTEST_TELLER_PASSWORD", tellerPassword)
+        .WithEnvironment("LOADTEST_OPERATIONS_PASSWORD", operationsPassword)
+        .WaitFor(keycloak).WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance);
+    var seed = builder.AddExecutable("loadtest-seed", "dotnet", root, preparation.SeedArguments())
+        .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+        .WaitForCompletion(tokenRefresh, exitCode: 0)
+        .WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(finance).WaitFor(keycloak);
+    accounts.WithEnvironment("LoadTesting__Enabled", "true")
+        .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
+        .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.namespace=corebanking,component_role=sut");
+    finance.WithEnvironment("LoadTesting__Enabled", "true")
+        .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
+        .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.namespace=corebanking,component_role=sut");
+
+    var workerCount = int.TryParse(builder.Configuration["LoadTesting:WorkerCount"], out var configuredWorkerCount)
+        ? configuredWorkerCount
+        : 1;
+    if (workerCount is < 1 or > 4)
+        throw new InvalidOperationException("LoadTesting:WorkerCount must be between 1 and 4.");
+    controller
+        .WithEnvironment("LoadTesting__RepositoryRoot", root)
+        .WithEnvironment("LoadTesting__Tenant", preparation.Tenant)
+        .WithEnvironment("LoadTesting__SeedSet", preparation.SeedSet)
+        .WithEnvironment("LoadTesting__TokenFilePath", preparation.TokenFilePath)
+        .WithEnvironment("LoadTesting__WorkerCount", workerCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        .WithEnvironment("LOADTEST_TELLER_PASSWORD", tellerPassword)
+        .WithEnvironment("LOADTEST_OPERATIONS_PASSWORD", operationsPassword);
+    for (var slot = 1; slot <= workerCount; slot++)
+    {
+        builder.AddProject<Projects.CoreBanking_LoadTests_Worker>($"dframe-worker-{slot}")
+            .WithEnvironment("DFrame__ControllerAddress", controller.GetEndpoint("worker-control"))
+            .WithEnvironment("LoadTesting__Enabled", "true")
+            .WithEnvironment("LoadTesting__WorkerSlot", slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WithEnvironment("LoadTesting__WorkerCount", workerCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+            .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES",
+                "service.namespace=corebanking,component_role=generator,worker_slot=" +
+                slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WithEnvironment("OTEL_SERVICE_NAME",
+                "dframe-worker-" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WithEnvironment("LoadTesting__AccountsBaseAddress", "http://localhost:18081")
+            .WithEnvironment("LoadTesting__FinanceBaseAddress", "http://localhost:18082")
+            .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
+            .WithEnvironment("LoadTesting__ArtifactDirectory", Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../artifacts/load-tests")))
+            .WithEnvironment("LoadTesting__TokenFilePath", preparation.TokenFilePath)
+            .WithReference(accounts).WithReference(finance)
+            .WaitFor(accounts).WaitFor(finance).WaitFor(controller).WaitFor(otelCollector)
+            .WaitForCompletion(seed, exitCode: 0);
+    }
 }
 
 builder.Build().Run();

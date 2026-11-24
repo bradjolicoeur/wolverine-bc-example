@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Wolverine;
 using Wolverine.CritterWatch;
+using Wolverine.HealthChecks;
 using Wolverine.ErrorHandling;
 using Wolverine.Http;
 using Wolverine.Marten;
@@ -18,6 +19,7 @@ using Marten.Exceptions;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddHealthChecks().AddWolverine(tags: ["ready"]);
 builder.Services.TryAddSingleton<TimeProvider>(TimeProvider.System);
 var demoFaultSwitch = new DevelopmentFaultSwitch(DevelopmentFaultSwitch.IsEnabled(
     builder.Environment.EnvironmentName, builder.Configuration.GetValue<bool>("DemoFaults:Enabled")));
@@ -53,6 +55,15 @@ builder.Host.UseWolverine(options =>
     options.Policies.OnException<ConcurrentUpdateException>()
         .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500))
         .Then.MoveToErrorQueue();
+    // Batch acknowledgements contend on one stream; spread retries and allow a bounded drain window.
+    options.Policies.OnException<JasperFx.ConcurrencyException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(250))
+        .Then.ScheduleRetry(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20))
+        .Then.MoveToErrorQueue().WithFullJitter();
+    options.Policies.OnInnerException<JasperFx.ConcurrencyException>()
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(250))
+        .Then.ScheduleRetry(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20))
+        .Then.MoveToErrorQueue().WithFullJitter();
     var rabbitMq = options.UseRabbitMq(new Uri(rabbitConnection));
     rabbitMq.DisableDeadLetterQueueing().AutoProvision();
     rabbitMq.ConfigureSenders(senders => senders.UseInterop((runtime, endpoint) =>

@@ -3,6 +3,9 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);SEED_TESTS;REFRESH_TESTS</DefineConstants>
+    <!-- Permit SDK directives in linked file-script sources; their entry points are excluded above. -->
+    <Features>$(Features);FileBasedProgram</Features>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Alba" />
@@ -27,6 +30,11 @@
     <ProjectReference Include="../../src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" Aliases="global,ProductsService" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Exercise worker logic without loading its DFrame/MessagePack 3 runtime into the Aspire test host. -->
+    <Compile Include="../CoreBanking.LoadTests.Worker/LoadTest*.cs" Link="LoadTesting/Worker/%(Filename)%(Extension)" />
+    <Compile Include="../CoreBanking.LoadTests.Controller/LoadTestLauncher.cs" Link="LoadTesting/Controller/LoadTestLauncher.cs" />
+    <Compile Include="../../scripts/load-testing/seed.cs" Link="LoadTesting/Seed.cs" />
+    <Compile Include="../../scripts/load-testing/refresh_tokens.cs" Link="LoadTesting/RefreshTokens.cs" />
     <Content Include="../../realms/*-realm.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="CompatibilityFixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -6,6 +6,7 @@
     <ProjectReference Include="../CoreBanking.Accruals.Contracts/CoreBanking.Accruals.Contracts.csproj" />
     <ProjectReference Include="../CoreBanking.Finance.Contracts/CoreBanking.Finance.Contracts.csproj" />
     <PackageReference Include="WolverineFx" />
+    <PackageReference Include="WolverineFx.HealthChecks" />
     <PackageReference Include="WolverineFx.Marten" />
     <PackageReference Include="WolverineFx.RabbitMQ" />
     <PackageReference Include="WolverineFx.Http" />

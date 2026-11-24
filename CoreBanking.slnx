@@ -3,6 +3,7 @@
     <Project Path="tests/CoreBanking.Contracts.Tests/CoreBanking.Contracts.Tests.csproj" />
     <Project Path="tests/CoreBanking.Tests/CoreBanking.Tests.csproj" />
     <Project Path="tests/CoreBanking.Portal.Tests/CoreBanking.Portal.Tests.csproj" />
+    <Project Path="tests/CoreBanking.LoadTests.Worker/CoreBanking.LoadTests.Worker.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
@@ -22,5 +23,6 @@
     <Project Path="src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
     <Project Path="src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
     <Project Path="src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <Project Path="tests/CoreBanking.LoadTests.Controller/CoreBanking.LoadTests.Controller.csproj" />
   </Folder>
 </Solution>

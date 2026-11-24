@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Aspire.Hosting.Testing;
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -123,6 +125,41 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
             await durability.CountAsync("accounts-demobank", "mt_events", actual365AwayAccount));
         Assert.Equal(beforeReplayFinance,
             await durability.CountAsync("finance-demobank", "mt_events", version2SourceEventId));
+    }
+
+    [Fact]
+    public async Task ConcurrentAccountAccrualAcknowledgementsRetryAndCompleteTheBatch()
+    {
+        const int accountCount = 8;
+        const string tenant = "demobank";
+        var identity = new IdentityProbe(fixture);
+        var ops = await identity.TokenAsync(tenant, "ops");
+        var teller = await identity.TokenAsync(tenant, "teller");
+        await using var products = new ProductProbe(fixture);
+
+        var product = await products.CreatePublishedAsync(tenant, ops, LeapDay,
+            new ProductTerms("USD", 0.00365m, [], "Actual365", "AwayFromZero"));
+        var accountIds = new List<Guid>(accountCount);
+        for (var index = 0; index < accountCount; index++)
+            accountIds.Add(await OpenAccountAsync(identity, teller, product.ProductId, product.ProductVersion, LeapDay));
+
+        var deadLettersBefore = await AccountAccrualDeadLetterCountAsync();
+        await RequestDailyAsync(tenant, ops, LeapDay);
+
+        var runKey = ProductRunKey(tenant, LeapDay, product.ProductId, product.ProductVersion, "USD");
+        var events = await WaitForBatchPostedAsync(AccrualStreamId(runKey), "accruals-demobank");
+        var calculated = EventsOfType(events, "accrual_calculated").ToArray();
+        var acknowledgements = EventsOfType(events, "accrual_posting_acknowledged").ToArray();
+
+        Assert.Equal(accountCount, calculated.Length);
+        Assert.Equal(accountCount, acknowledgements.Length);
+        Assert.Equal(accountIds.Order(), calculated.Select(item =>
+            Property(EventData(item), "accountId").GetGuid()).Order());
+        Assert.Equal(accountIds.Order(), acknowledgements.Select(item =>
+            Property(EventData(item), "accountId").GetGuid()).Order());
+        Assert.Single(EventsOfType(events, "accrual_batch_posted"));
+        Assert.Single(EventsOfType(events, "daily_accrual_completion_published"));
+        Assert.Equal(deadLettersBefore, await AccountAccrualDeadLetterCountAsync());
     }
 
     [Fact]
@@ -340,11 +377,39 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
     private async Task<JsonElement[]> WaitForBatchPostedAsync(Guid streamId, string resource)
     {
         JsonElement[]? events = null;
-        await DurabilityProbe.UntilAsync(async () =>
+        try
         {
-            events = await ReadEventsAsync(resource, streamId);
-            return events.Any(item => EventType(item).Contains("accrual_batch_posted", StringComparison.Ordinal));
-        }, $"Accrual batch {streamId:D} completed posting");
+            await DurabilityProbe.UntilAsync(async () =>
+            {
+                events = await ReadEventsAsync(resource, streamId);
+                return events.Any(item => EventType(item).Contains("accrual_batch_posted", StringComparison.Ordinal));
+            }, $"Accrual batch {streamId:D} completed posting");
+        }
+        catch (TimeoutException)
+        {
+            var diagnostics = new List<string>();
+            foreach (var database in new[] { "accruals-demobank", "accruals-master", "accounts-demobank" })
+            {
+                await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync(database));
+                await connection.OpenAsync(Cancellation);
+                await using var query = new NpgsqlCommand("""
+                    select coalesce(jsonb_agg(d), '[]'::jsonb)::text from (
+                        select message_type, exception_type, count(*) as count
+                        from wolverine_dead_letters group by message_type, exception_type
+                    ) d
+                    """, connection);
+                diagnostics.Add($"{database}: {await query.ExecuteScalarAsync(Cancellation)}");
+            }
+            var logger = fixture.Application.Services.GetRequiredService<ResourceLoggerService>();
+            var model = fixture.Application.Services.GetRequiredService<DistributedApplicationModel>();
+            var logLines = new List<string>();
+            await foreach (var lines in logger.GetAllAsync(model.Resources.Single(item => item.Name == "accruals-service")))
+                logLines.AddRange(lines.Select(line => line.Content).Where(line =>
+                    line.Contains("Failed to process message CoreBanking.Contracts.V1.AccountAccrualPostedV1#", StringComparison.Ordinal)));
+            diagnostics.Add($"Recent acknowledgement failures: {string.Join("; ", logLines.TakeLast(20))}");
+            var types = (events ?? []).GroupBy(EventType).Select(group => $"{group.Key}={group.Count()}");
+            throw new TimeoutException($"Batch {streamId} events: {string.Join(", ", types)}. Dead letters: {string.Join("; ", diagnostics)}");
+        }
         return events!;
     }
 
@@ -412,6 +477,17 @@ public sealed class AccrualBatchTests(DemoFaultAspireFixture fixture)
     private async Task<long> EventCountAsync(string resource, Guid streamId) =>
         (long)(await ScalarAsync(resource,
             "select count(*) from mt_events where stream_id = @id", streamId))!;
+
+    private async Task<long> AccountAccrualDeadLetterCountAsync()
+    {
+        await using var connection = new NpgsqlConnection(
+            await fixture.GetConnectionStringAsync("accruals-demobank"));
+        await connection.OpenAsync(Cancellation);
+        await using var command = new NpgsqlCommand(
+            "select count(*) from wolverine_dead_letters where message_type = @messageType", connection);
+        command.Parameters.AddWithValue("messageType", "CoreBanking.Contracts.V1.AccountAccrualPostedV1");
+        return (long)(await command.ExecuteScalarAsync(Cancellation))!;
+    }
 
     private async Task<JsonElement[]> ReadEventsAsync(string resource, Guid streamId)
     {

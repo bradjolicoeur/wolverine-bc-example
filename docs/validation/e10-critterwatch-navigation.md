@@ -47,9 +47,11 @@ authorization header was read or recorded. No screenshots were saved.
 2. The service overview showed `Healthy`, communication URI
    `rabbitmq://queue/finance`, static-multiple tenancy, two tenants, two
    projections, one document store, 13 message types, 35 endpoints, two
-   brokers and three message stores. The overview's Health Checks card said
-   Wolverine status was not registered with ASP.NET Core health checks. This
-   is separate from the successful Aspire `/health` response.
+   brokers and three message stores. On current builds, the **Health checks**
+   card should show **Registered**, with the `wolverine` check tagged `ready`.
+   The existing Aspire `/health` endpoint includes Wolverine runtime readiness;
+   `/alive` still checks process liveness only. These endpoints are enabled in
+   Development.
 3. Open the **Durability** tab. Its **Message Stores** table listed:
 
    | URI | Role | Incoming | Outgoing | Scheduled | Handled | Dead Letter |

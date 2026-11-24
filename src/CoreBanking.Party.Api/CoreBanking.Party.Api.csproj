@@ -4,6 +4,7 @@
     <ProjectReference Include="../CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
     <ProjectReference Include="../CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
     <PackageReference Include="WolverineFx" />
+    <PackageReference Include="WolverineFx.HealthChecks" />
     <PackageReference Include="WolverineFx.Marten" />
     <PackageReference Include="WolverineFx.RabbitMQ" />
     <PackageReference Include="WolverineFx.RuntimeCompilation" />

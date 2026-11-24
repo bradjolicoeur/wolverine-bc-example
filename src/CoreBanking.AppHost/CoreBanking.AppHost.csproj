@@ -16,6 +16,8 @@
     <ProjectReference Include="../CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
     <ProjectReference Include="../CoreBanking.Accruals.Service/CoreBanking.Accruals.Service.csproj" />
     <ProjectReference Include="../CoreBanking.Portal/CoreBanking.Portal.csproj" />
+    <ProjectReference Include="../../tests/CoreBanking.LoadTests.Controller/CoreBanking.LoadTests.Controller.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../../tests/CoreBanking.LoadTests.Worker/CoreBanking.LoadTests.Worker.csproj" PrivateAssets="all" />
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />
