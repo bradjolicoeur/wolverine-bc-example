@@ -7,6 +7,15 @@ BankRealmFixtures.Validate(Path.GetFullPath(Path.Combine(builder.AppHostDirector
 var historicalFixtureEnabled = bool.TryParse(builder.Configuration["PortalHistory:Enabled"], out var historyEnabled) && historyEnabled;
 if (historicalFixtureEnabled && !builder.Environment.IsDevelopment())
     throw new InvalidOperationException("PortalHistory is Development-only; it cannot be enabled in another environment.");
+var demoActivityEnabled = bool.TryParse(builder.Configuration["DemoActivity:Enabled"], out var activityEnabled) && activityEnabled;
+if (demoActivityEnabled && (!builder.Environment.IsDevelopment() || builder.ExecutionContext.IsPublishMode))
+    throw new InvalidOperationException("DemoActivity is Development-only and local run-only.");
+if (demoActivityEnabled && !historicalFixtureEnabled)
+    throw new InvalidOperationException("DemoActivity requires PortalHistory:Enabled=true.");
+var demoActivityInterval = 60;
+if (demoActivityEnabled && builder.Configuration["DemoActivity:IntervalSeconds"] is { } interval &&
+    (!int.TryParse(interval, out demoActivityInterval) || demoActivityInterval is < 10 or > 3600))
+    throw new InvalidOperationException("DemoActivity:IntervalSeconds must be between 10 and 3600.");
 var loadTestingEnabled = bool.TryParse(builder.Configuration["LoadTesting:Enabled"], out var loadTesting) && loadTesting;
 if (loadTestingEnabled && !builder.Environment.IsDevelopment())
     throw new InvalidOperationException("LoadTesting is Development-only; it cannot be enabled in another environment.");
@@ -216,6 +225,12 @@ if (historicalFixtureEnabled)
         .WaitFor(party).WaitFor(products).WaitFor(accounts).WaitFor(accruals).WaitFor(finance)
         .WaitFor(keycloak);
     portal.WaitForCompletion(history);
+    if (demoActivityEnabled)
+        builder.AddExecutable("demo-activity", "python3", root,
+                "scripts/demo/transaction_drip.py", "--state", state,
+                "--interval-seconds", demoActivityInterval.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WaitForCompletion(history, exitCode: 0)
+            .WaitFor(accounts).WaitFor(keycloak);
 }
 
 if (loadTestingEnabled)

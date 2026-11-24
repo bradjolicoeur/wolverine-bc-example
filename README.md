@@ -43,6 +43,25 @@ the interactive workflow, on/after November 1, 2026. See
 [historical fixture preparation and exact-state resume](scripts/demo/06-portal-history.md).
 These historical accounts are separate from newly onboarded accounts.
 
+For slow synthetic activity on those two accounts, opt in explicitly:
+
+```sh
+dotnet run --project src/CoreBanking.AppHost -- --PortalHistory:Enabled=true --DemoActivity:Enabled=true
+```
+
+After preparation succeeds, `demo-activity` alternates banks, posting $5/C$5
+deposits or withdrawals every 60 seconds through the authenticated Accounts API.
+Set `DemoActivity:IntervalSeconds` to 10–3600 to change the cadence. It uses the
+current New York business date, checks Development preflight and account balances,
+and stops with the AppHost. It refuses activity when the observed balance is
+outside 100–1000 or available funds are insufficient; concurrent staff activity
+can change balances between the read and post. This is disabled by default,
+local Development only, and not a production workload.
+Unknown POST outcomes are retried with the same key while the process runs;
+after a restart an unresolved outcome is not replayed. Do not restart historical
+preparation against a topology after drip activity: its strict fixture checks
+expect the original history. Discard only your disposable topology to start fresh.
+
 The portal is also included in `dotnet publish src/CoreBanking.Portal -c Release
 -o artifacts/portal-publish`: Node.js/npm are needed **on the build machine**;
 the post-client-build publish target includes `ClientApp/dist/index.html` and

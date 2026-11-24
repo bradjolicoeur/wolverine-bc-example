@@ -74,6 +74,34 @@ public sealed class LoadTestingAppHostTopologyTests
     }
 
     [Fact]
+    public async Task DemoActivityIsAbsentByDefaultAndRequiresHistoricalFixture()
+    {
+        await using var appHost = await CreateAsync("false");
+        Assert.DoesNotContain(appHost.Resources, resource => resource.Name == "demo-activity");
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var invalid = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
+                ["DemoActivity:Enabled=true", "PortalHistory:Enabled=false"],
+                (options, settings) => settings.EnvironmentName = "Development");
+        });
+    }
+
+    [Fact]
+    public async Task DemoActivityIsRegisteredOnlyForEnabledDevelopmentFixture()
+    {
+        await using var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
+            ["DemoActivity:Enabled=true", "PortalHistory:Enabled=true"],
+            (options, settings) => settings.EnvironmentName = "Development");
+        Assert.Contains(appHost.Resources, resource => resource.Name == "demo-activity");
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var invalid = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
+                ["DemoActivity:Enabled=true", "PortalHistory:Enabled=true"],
+                (options, settings) => settings.EnvironmentName = "Production");
+        });
+    }
+
+    [Fact]
     public async Task ControllerOwnsItsListenersAndWorkerRegistersOverHttp2()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
