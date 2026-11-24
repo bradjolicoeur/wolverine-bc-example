@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: Core Banking load tests
+    orgId: 1
+    folder: Load testing
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

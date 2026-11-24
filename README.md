@@ -679,6 +679,22 @@ lookup and can otherwise stall the listener. All normal messages retain native
 wire metadata and per-bank durable inbox/outbox semantics. Broker publisher trust
 remains the local shared-credential boundary described above, not signed delegation.
 
+## Development load testing
+
+Start the Development-only DFrame harness with
+`dotnet run --project src/CoreBanking.AppHost -- --LoadTesting:Enabled=true`.
+Aspire automatically runs the **C# token refresh and seeder** (.NET 10; no Python
+required for preparation), then
+starts workers only after successful preparation. **Measured load remains manual.**
+When no `LoadTesting:SeedSet` is supplied, each AppHost launch creates one fresh
+seed set for its automatic preparation job; retries within that launch reuse it.
+The `loadtest-seed` log's manifest path identifies the exact set for recovery. A
+new launch creates a new bounded account pool even if the database persists; set
+`LoadTesting:SeedSet=<name>` explicitly when you intend to reuse a pool on the same
+live database. Never delete stale manifests. See the [local load-test
+guide](docs/validation/dframe-load-testing.md) for credential provisioning, startup
+settings, readiness logs, recovery, bounded workloads, and ledger reconciliation.
+
 ## Tests and CI
 
 [Core Banking CI](.github/workflows/core-banking-ci.yml) restores and builds

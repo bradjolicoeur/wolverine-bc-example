@@ -13,6 +13,7 @@ internal static class BankBrokerFixtures
 
     public static IResourceBuilder<RabbitMQServerResource> WithServiceUsers(
         this IResourceBuilder<RabbitMQServerResource> rabbit,
+        bool enablePrometheus,
         params (string User, IResourceBuilder<ParameterResource> Password)[] users) =>
         rabbit.WithContainerFiles("/etc/rabbitmq", async (_, cancellationToken) =>
         {
@@ -41,7 +42,7 @@ internal static class BankBrokerFixtures
                     user = user.User, vhost = "/", configure = ".*", write = ".*", read = ".*"
                 })
             });
-            return new ContainerFileSystemItem[]
+            var files = new List<ContainerFileSystemItem>
             {
                 new ContainerFile { Name = "bank-definitions.json", Contents = definitions },
                 new ContainerFile
@@ -50,5 +51,8 @@ internal static class BankBrokerFixtures
                     Contents = "management.load_definitions = /etc/rabbitmq/bank-definitions.json\n"
                 }
             };
+            if (enablePrometheus)
+                files.Add(new ContainerFile { Name = "enabled_plugins", Contents = "[rabbitmq_management,rabbitmq_prometheus].\n" });
+            return files.ToArray();
         });
 }

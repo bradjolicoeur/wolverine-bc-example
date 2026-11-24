@@ -9,15 +9,18 @@ using CoreBanking.Accounts.Contracts;
 using CoreBanking.Accounts.Contracts.V1;
 using Wolverine;
 using Wolverine.CritterWatch;
+using Wolverine.HealthChecks;
 using Wolverine.Marten;
 using Wolverine.RabbitMQ;
 using Wolverine.RabbitMQ.Internal;
 using Wolverine.Http;
+using Wolverine.Http.Marten;
 using Wolverine.ErrorHandling;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddHealthChecks().AddWolverine(tags: ["ready"]);
 
 var tenants = BankTenantRegistry.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(tenants);
@@ -118,6 +121,8 @@ app.MapDefaultEndpoints();
 app.MapPingEndpoint();
 app.MapWolverineEndpoints(options =>
 {
+    // AutoApplyTransactions marks HTTP chains after the default concurrency filter is evaluated.
+    options.MapMartenConcurrencyFailuresToConflict(_ => true);
     options.RequireAuthorizeOnAll();
     options.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim);
 });

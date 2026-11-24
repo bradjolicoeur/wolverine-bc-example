@@ -102,8 +102,11 @@ public sealed class AccountProductionHttpFixture(AspireFixture fixture) : IAsync
         catch (Exception exception)
         {
             await DisposeAsync();
-            // Startup exceptions can contain resource credentials; report only their types.
-            throw new InvalidOperationException($"Production Accounts Alba initialization failed ({exception.GetType().FullName}).");
+            // Do not expose resource credentials from startup exception messages.
+            var missingFile = exception.GetBaseException() is FileNotFoundException missing
+                ? $" Missing file: {missing.FileName}."
+                : string.Empty;
+            throw new InvalidOperationException($"Production Accounts Alba initialization failed ({exception.GetType().FullName}).{missingFile}");
         }
     }
 
@@ -311,6 +314,98 @@ public sealed class AccountProductionHttpTests(AspireFixture fixture, AccountPro
             .Select(item => (item.Id, item.StreamId, item.Version)).OrderBy(item => item.Id).ToArray();
         Assert.NotEmpty(before);
         Assert.Equal(before, after);
+    }
+
+    [Fact]
+    public async Task ConcurrentDepositsReturnConflictAndSameKeyRetryCommitsExactlyOnce()
+    {
+        const string tenant = "demobank";
+        var token = await new IdentityProbe(fixture).TokenAsync(tenant, "teller");
+        var accountId = Guid.NewGuid();
+        var store = Host.DocumentStore();
+        using (var seed = store.LightweightSession(tenant))
+        {
+            seed.Events.StartStream<DepositAccount>(accountId, Opened(tenant, accounts.OwnerPartyIds[tenant]));
+            await seed.SaveChangesAsync(Cancellation);
+        }
+
+        var keys = new[] { $"deposit-race-{Guid.NewGuid():N}", $"deposit-race-{Guid.NewGuid():N}" };
+        var listener = new ConcurrentDepositSaveListener(accountId);
+        var listeners = ((StoreOptions)store.Options).Listeners;
+        listeners.Add(listener);
+        IScenarioResult[] results;
+        try
+        {
+            results = await Task.WhenAll(keys.Select(DepositAsync));
+        }
+        finally
+        {
+            listeners.Remove(listener);
+        }
+
+        foreach (var result in results)
+        {
+            var exceptionTypes = System.Text.RegularExpressions.Regex.Matches(
+                await result.ReadAsTextAsync(), @"\b[\w.]+Exception\b").Select(match => match.Value).Distinct();
+            Assert.True(result.Context.Response.StatusCode is 200 or 201 or 409,
+                $"Unexpected HTTP {result.Context.Response.StatusCode}: {string.Join(", ", exceptionTypes)}");
+        }
+        Assert.Single(results.Where(result => result.Context.Response.StatusCode is 200 or 201));
+        var conflictedIndex = Assert.Single(Enumerable.Range(0, results.Length)
+            .Where(index => results[index].Context.Response.StatusCode == 409));
+        var conflict = results[conflictedIndex];
+        Assert.StartsWith("application/problem+json", conflict.Context.Response.ContentType!);
+        var problem = await conflict.ReadAsJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(409, problem.Status);
+        using (var beforeRetry = store.QuerySession(tenant))
+        {
+            var events = await beforeRetry.Events.FetchStreamAsync(accountId, token: Cancellation);
+            Assert.Single(events.Select(item => item.Data).OfType<AccountDepositPosted>());
+        }
+
+        var retry = await DepositAsync(keys[conflictedIndex]);
+        Assert.Equal(200, retry.Context.Response.StatusCode);
+        var retried = await retry.ReadAsJsonAsync<PostDepositResponse>();
+        Assert.NotNull(retried);
+        var replay = await DepositAsync(keys[conflictedIndex]);
+        Assert.Equal(200, replay.Context.Response.StatusCode);
+        Assert.Equal(retried, await replay.ReadAsJsonAsync<PostDepositResponse>());
+
+        using var verify = store.QuerySession(tenant);
+        var committed = (await verify.Events.FetchStreamAsync(accountId, token: Cancellation))
+            .Select(item => item.Data).OfType<AccountDepositPosted>().ToArray();
+        Assert.Equal(2, committed.Length);
+        Assert.Equal(2, committed.Select(deposit => deposit.TransactionId).Distinct().Count());
+        var account = await verify.Events.AggregateStreamAsync<DepositAccount>(accountId, token: Cancellation);
+        Assert.NotNull(account);
+        Assert.Equal(Amount(tenant) + 20m, account.CurrentBalance);
+
+        Task<IScenarioResult> DepositAsync(string key) => Host.Scenario(scenario =>
+        {
+            scenario.Post.Json(new PostDepositRequest(10m, "USD", SyntheticTestData.BusinessDate))
+                .ToUrl($"/api/accounts/{accountId}/deposits");
+            scenario.WithRequestHeader("Authorization", $"Bearer {token}");
+            scenario.WithRequestHeader("Idempotency-Key", key);
+            scenario.IgnoreStatusCode();
+        });
+    }
+
+    private sealed class ConcurrentDepositSaveListener(Guid accountId) : DocumentSessionListenerBase
+    {
+        private readonly TaskCompletionSource _bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _observed;
+
+        public override async Task BeforeSaveChangesAsync(IDocumentSession session, CancellationToken token)
+        {
+            if (!session.PendingChanges.Streams().Any(stream => stream.Id == accountId)) return;
+
+            // Hold both HTTP transactions after fetching the same version, before either can commit.
+            var observed = Interlocked.Increment(ref _observed);
+            if (observed > 2) return;
+            if (observed == 2) _bothReady.TrySetResult();
+            await _bothReady.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+        }
     }
 
     private async Task<IScenarioResult> PostAsync(string url, OpenAccountRequest request, string? token, int status)
