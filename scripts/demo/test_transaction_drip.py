@@ -36,6 +36,26 @@ class DripTests(unittest.TestCase):
         self.http = FakeHttp()
         self.accounts = drip.fixture_accounts(FixtureState())
         self.today = dt.date(2026, 11, 24)
+        amount_patch = patch.object(drip.random, "randint", return_value=500)
+        self.random_amount = amount_patch.start()
+        self.addCleanup(amount_patch.stop)
+
+    def test_random_amounts_include_cents_and_range_endpoints(self):
+        self.random_amount.side_effect = [100, 1234, 5000]
+        amounts = [drip.prepare(self.http, "demobank", self.accounts["demobank"], self.today)[2]["amount"]
+                   for _ in range(3)]
+        self.assertEqual(amounts, [1, 12.34, 50])
+        self.assertEqual(self.random_amount.call_count, 3)
+        self.random_amount.assert_called_with(100, 5000)
+
+    def test_random_withdrawal_respects_available_funds(self):
+        self.random_amount.return_value = 5000
+        self.http.balance["availableBalance"] = 49.99
+        with self.assertRaises(drip.Refused):
+            drip.prepare(self.http, "demobank", self.accounts["demobank"], self.today)
+        self.http.balance["availableBalance"] = 50
+        intent = drip.prepare(self.http, "demobank", self.accounts["demobank"], self.today)
+        self.assertEqual(intent[2]["amount"], 50)
 
     def test_requires_complete_exact_fixture(self):
         state = FixtureState()
@@ -88,12 +108,15 @@ class DripTests(unittest.TestCase):
             if len(calls) == 1:
                 raise drip.Unresolved("unknown outcome")
 
-        fixed_intent = drip.prepare(self.http, "demobank", self.accounts["demobank"], self.today)
-        with patch.object(drip, "prepare", return_value=fixed_intent), \
+        self.random_amount.return_value = 1234
+        with patch.object(drip, "prepare", wraps=drip.prepare) as prepare, \
                 patch.object(drip, "post", side_effect=fake_post):
             drip.run(self.http, FixtureState(), Stop(), 60)
+        prepare.assert_called_once()
+        self.random_amount.assert_called_once_with(100, 5000)
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0], calls[1])
+        self.assertEqual(calls[0][2]["amount"], 12.34)
 
     def test_posts_through_tenant_teller_with_idempotency_key(self):
         intent = drip.prepare(self.http, "demobank", self.accounts["demobank"], self.today)

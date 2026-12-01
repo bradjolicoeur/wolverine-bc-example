@@ -3,6 +3,7 @@
 import argparse
 import datetime as dt
 from decimal import Decimal
+import random
 import signal
 import sys
 import threading
@@ -12,7 +13,6 @@ from zoneinfo import ZoneInfo
 
 from portal_history import BANKS, END, LocalHttp, NAMESPACE, Refused, State, Unresolved, stable
 
-AMOUNT = 5
 MIN_BALANCE = Decimal("100")
 MAX_BALANCE = Decimal("1000")
 MID_BALANCE = Decimal("575")
@@ -59,13 +59,14 @@ def prepare(http, tenant, account, today):
         raise Refused(f"{tenant}: invalid balance.")
     if current < MIN_BALANCE or current > MAX_BALANCE:
         raise Refused(f"{tenant}: balance outside demo activity limits.")
+    amount = Decimal(random.randint(100, 5000)) / 100
     operation = "deposits" if current < MID_BALANCE else "withdrawals"
-    if operation == "withdrawals" and (available < AMOUNT or current - AMOUNT < MIN_BALANCE):
+    if operation == "withdrawals" and (available < amount or current - amount < MIN_BALANCE):
         raise Refused(f"{tenant}: insufficient available demo funds.")
-    if operation == "deposits" and current + AMOUNT > MAX_BALANCE:
+    if operation == "deposits" and current + amount > MAX_BALANCE:
         raise Refused(f"{tenant}: deposit exceeds demo balance limit.")
     return (tenant, f"/api/accounts/{account}/{operation}",
-            {"amount": AMOUNT, "currency": BANKS[tenant], "businessDate": today.isoformat()},
+            {"amount": float(amount), "currency": BANKS[tenant], "businessDate": today.isoformat()},
             f"demo-activity:{uuid.uuid4()}")
 
 
