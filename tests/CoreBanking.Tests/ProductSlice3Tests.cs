@@ -302,7 +302,7 @@ public sealed class ProductSlice3Tests(ProductSlice3Fixture fixture) : IClassFix
             Assert.Equal(0, page.Freshness.ProjectionPosition);
             Assert.True(page.Freshness.IsFresh);
         }
-        finally { await empty.Advanced.Clean.CompletelyRemoveAllAsync(); }
+        finally { await empty.Advanced.Clean.CompletelyRemoveAllAsync(Cancellation); }
     }
 
     [Theory]

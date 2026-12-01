@@ -32,7 +32,7 @@ public sealed class FinanceOriginalDeliveryTests(AspireFixture fixture, ITestOut
         request.Headers.Add("Idempotency-Key", SyntheticTestData.NewUniqueResourceName("original-delivery"));
         using var response = await fixture.Accounts.SendAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using var deposit = await response.Content.ReadFromJsonAsync<JsonDocument>();
+        using var deposit = await response.Content.ReadFromJsonAsync<JsonDocument>(TestContext.Current.CancellationToken);
         var transactionId = deposit!.RootElement.GetProperty("transactionId").GetGuid();
         await durability.WaitForJournalAsync("demobank", transactionId);
 
@@ -43,12 +43,12 @@ public sealed class FinanceOriginalDeliveryTests(AspireFixture fixture, ITestOut
                      ("CoreBanking.Contracts.V1.AccountTransactionPostedV1", transactionId)
                  })
         {
-            var fact = Assert.Single(messages.Where(message =>
+            var fact = Assert.Single(messages, message =>
             {
                 if (message?["properties"]?["type"]?.GetValue<string>() != type) return false;
                 using var payload = JsonDocument.Parse(message["payload"]!.GetValue<string>());
                 return payload.RootElement.GetProperty("accountId").GetGuid() == accountId;
-            }));
+            });
             var properties = fact!["properties"]!;
             var headers = properties["headers"]!;
             Assert.Equal(sourceId.ToString("D"), headers["source_event_id"]!.GetValue<string>());
@@ -62,12 +62,12 @@ public sealed class FinanceOriginalDeliveryTests(AspireFixture fixture, ITestOut
             foreach (var database in new[] { "finance-master", "finance-demobank", "finance-harborcu" })
             {
                 await using var connection = new NpgsqlConnection(await fixture.GetConnectionStringAsync(database));
-                await connection.OpenAsync();
+                await connection.OpenAsync(TestContext.Current.CancellationToken);
                 await using var command = new NpgsqlCommand("""
                     select exception_type from wolverine_dead_letters where id = @id
                     """, connection);
                 command.Parameters.AddWithValue("id", id);
-                var rejection = await command.ExecuteScalarAsync() as string;
+                var rejection = await command.ExecuteScalarAsync(TestContext.Current.CancellationToken) as string;
                 Assert.True(rejection is null, $"{database}, envelope {id:D}: {rejection}");
             }
         }

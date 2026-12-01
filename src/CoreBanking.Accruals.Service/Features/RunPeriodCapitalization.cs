@@ -106,7 +106,7 @@ public static class RunPeriodCapitalizationHandler
         foreach (var key in new[] { "actor_kind", "actor", "actor_id", "issuer", "tenant_id", "publisher",
                      "initiator_actor", "initiator_actor_id", "initiator_issuer" })
         {
-            if (envelope.Headers.TryGetValue(key, out var value))
+            if (envelope.Headers.TryGetValue(key, out var value) && value is not null)
                 session.SetHeader(key, value);
         }
         session.SetHeader("service_actor_id", "accruals-service");

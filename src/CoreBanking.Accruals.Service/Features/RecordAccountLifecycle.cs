@@ -15,15 +15,17 @@ public static class RecordAccountLifecycleHandler
         CancellationToken cancellationToken)
     {
         AccountEventContext.Validate(message, envelope, tenants);
+        var sourceVersion = message.SourceStreamVersion
+            ?? throw new InvalidOperationException("Accrual lifecycle source stream version is required.");
         if (session.TenantId != message.TenantId)
             throw new InvalidOperationException("Accrual lifecycle tenant does not match the session.");
         var account = await session.LoadAsync<AccrualAccountSnapshot>(message.AccountId, cancellationToken)
             ?? throw new InvalidOperationException("Accrual account opening input has not arrived.");
         if (account.TenantId != message.TenantId)
             throw new InvalidOperationException("Accrual lifecycle tenant does not match its account.");
-        if (message.SourceStreamVersion <= account.LifecycleStreamVersion) return;
+        if (sourceVersion <= account.LifecycleStreamVersion) return;
         account.Status = message.Status;
-        account.LifecycleStreamVersion = message.SourceStreamVersion.Value;
+        account.LifecycleStreamVersion = sourceVersion;
         session.Store(account);
     }
 }

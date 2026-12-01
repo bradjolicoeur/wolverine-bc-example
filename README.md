@@ -742,6 +742,14 @@ required. Each job is bounded to 45 minutes.
 See the [test guide and CI evidence](tests/CoreBanking.Tests/README.md#continuous-integration-e9-s2)
 for commands, timeout limits and report locations.
 
+The repository's `NuGet.Config` maps general packages to nuget.org and permits
+the JasperFx, WolverineFx, Marten, and CritterWatch package families from either
+nuget.org or the JasperFx feed. This overlap preserves explicit JasperFx feed
+usage but does not guarantee which of those two sources supplies a package.
+Other private package families must be explicitly mapped before use. The normal
+sample restore needs no JasperFx credentials; configure those separately if
+using private packages.
+
 ## Code conventions
 
 Use one HTTP endpoint or message handler per file (vertical slices). Keep its

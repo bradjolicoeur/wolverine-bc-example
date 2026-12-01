@@ -128,7 +128,7 @@ public sealed class AccountsSlice4Tests(AspireFixture fixture, AccountProduction
         }
         finally
         {
-            await empty.Advanced.Clean.CompletelyRemoveAllAsync();
+            await empty.Advanced.Clean.CompletelyRemoveAllAsync(Cancellation);
         }
     }
 
@@ -368,7 +368,7 @@ public sealed class AccountsSlice4Tests(AspireFixture fixture, AccountProduction
             DateTimeOffset.UtcNow, productId, productVersion, assignReference: true);
 
         var pending = await ReadPartyAccountsAsync(Tenant, owner, token);
-        var row = Assert.Single(pending.Items.Where(x => x.AccountId == accountId));
+        var row = Assert.Single(pending.Items, x => x.AccountId == accountId);
         Assert.Equal("Pending", row.Product.LabelStatus);
         Assert.Equal("Assigned", row.ReferenceStatus);
         Assert.Matches("^••[0-9]{4}$", row.AccountReference!);
@@ -385,12 +385,12 @@ public sealed class AccountsSlice4Tests(AspireFixture fixture, AccountProduction
             assignReference: true);
 
         var page = await ReadPartyAccountsAsync(Tenant, owner, token);
-        var available = Assert.Single(page.Items.Where(x => x.AccountId == accountId));
+        var available = Assert.Single(page.Items, x => x.AccountId == accountId);
         Assert.Equal("Everyday Checking", available.Product.Name);
         Assert.Equal("Checking", available.Product.ProductType);
         Assert.Equal("EVERYDAY-CHK", available.Product.FriendlyCode);
         Assert.Equal(2, available.Product.MetadataRevision);
-        var earlyLabel = Assert.Single(page.Items.Where(x => x.AccountId == accountAfterMetadata));
+        var earlyLabel = Assert.Single(page.Items, x => x.AccountId == accountAfterMetadata);
         Assert.Equal("Before Account", earlyLabel.Product.Name);
 
         var incomplete = Guid.NewGuid();

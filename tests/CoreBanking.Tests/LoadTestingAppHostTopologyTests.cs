@@ -82,7 +82,8 @@ public sealed class LoadTestingAppHostTopologyTests
         {
             await using var invalid = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
                 ["DemoActivity:Enabled=true", "PortalHistory:Enabled=false"],
-                (options, settings) => settings.EnvironmentName = "Development");
+                (options, settings) => settings.EnvironmentName = "Development",
+                TestContext.Current.CancellationToken);
         });
     }
 
@@ -91,13 +92,15 @@ public sealed class LoadTestingAppHostTopologyTests
     {
         await using var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
             ["DemoActivity:Enabled=true", "PortalHistory:Enabled=true"],
-            (options, settings) => settings.EnvironmentName = "Development");
+            (options, settings) => settings.EnvironmentName = "Development",
+            TestContext.Current.CancellationToken);
         Assert.Contains(appHost.Resources, resource => resource.Name == "demo-activity");
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await using var invalid = await DistributedApplicationTestingBuilder.CreateAsync<Projects.CoreBanking_AppHost>(
                 ["DemoActivity:Enabled=true", "PortalHistory:Enabled=true"],
-                (options, settings) => settings.EnvironmentName = "Production");
+                (options, settings) => settings.EnvironmentName = "Production",
+                TestContext.Current.CancellationToken);
         });
     }
 

@@ -21,7 +21,8 @@ public static class PublishProductVersionHandler
         var product = stream.Aggregate;
         var precondition = EvaluatePreconditions(product, command.ProductId, command.ProductVersion);
         if (precondition.CompletedResult is not null) return precondition.CompletedResult;
-        var version = precondition.Version!;
+        product = product ?? throw new InvalidOperationException("Product precondition returned no product.");
+        var version = precondition.Version ?? throw new InvalidOperationException("Product precondition returned no version.");
         ProductCommandSupport.Audit(session, messages);
         stream.AppendOne(new ProductVersionPublished(command.ProductVersion, DateTimeOffset.UtcNow));
         session.Store(new ProductVersionDocument(ProductCatalog.VersionId(command.ProductId, version.Version), command.ProductId,

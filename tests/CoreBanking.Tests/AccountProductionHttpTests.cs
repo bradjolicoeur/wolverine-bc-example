@@ -350,9 +350,9 @@ public sealed class AccountProductionHttpTests(AspireFixture fixture, AccountPro
             Assert.True(result.Context.Response.StatusCode is 200 or 201 or 409,
                 $"Unexpected HTTP {result.Context.Response.StatusCode}: {string.Join(", ", exceptionTypes)}");
         }
-        Assert.Single(results.Where(result => result.Context.Response.StatusCode is 200 or 201));
-        var conflictedIndex = Assert.Single(Enumerable.Range(0, results.Length)
-            .Where(index => results[index].Context.Response.StatusCode == 409));
+        Assert.Single(results, result => result.Context.Response.StatusCode is 200 or 201);
+        var conflictedIndex = Assert.Single(Enumerable.Range(0, results.Length),
+            index => results[index].Context.Response.StatusCode == 409);
         var conflict = results[conflictedIndex];
         Assert.StartsWith("application/problem+json", conflict.Context.Response.ContentType!);
         var problem = await conflict.ReadAsJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
