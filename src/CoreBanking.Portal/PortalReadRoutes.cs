@@ -150,6 +150,8 @@ public static class PortalReadRoutes
 
         if (targetClient == "accounts-api")
         {
+            if (method == HttpMethod.Get && path == $"/api/tenants/{tenantId}/accounts")
+                return IsQueryShape(rawQuery, PagingQueryKeys, PagingQueryValid);
             if (method == HttpMethod.Post && path == "/api/accounts" && rawQuery.Length == 0) return true;
             var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segments.Length == 3 && segments[0] == "api" && segments[1] == "accounts" &&
@@ -232,6 +234,66 @@ public static class PortalReadRoutes
         return targetClient == "accruals-api" && method == HttpMethod.Get &&
             GuidRoute(path, $"/api/tenants/{tenantId}/accruals/accounts/", "/input-status") &&
             IsQueryShape(rawQuery, AccrualEvidenceQueryKeys, AccrualInputQueryValid);
+    }
+
+    public static async Task<IResult> ForwardAccountBrowseAsync(
+        HttpClient accountsClient, HttpClient partyClient, HttpContext context,
+        string tenantId, string query, CancellationToken cancellationToken)
+    {
+        var path = $"/api/tenants/{tenantId}/accounts?{query}";
+        if (!IsAllowlisted("accounts-api", HttpMethod.Get, path, tenantId)) return Results.NotFound();
+        var token = await PortalHttp.ReadCurrentAccessTokenAsync(context);
+        if (token is null) return PortalHttp.ExpiredSessionResult();
+        var (response, error) = await SendAsync(accountsClient, HttpMethod.Get, path, token, cancellationToken);
+        if (error is not null) return error;
+        if (response is null) return UpstreamDataProblem(context, "Accounts response was unavailable.");
+        using (response)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!response.IsSuccessStatusCode) return CopyResponse(context, response, body);
+            try
+            {
+                var page = JsonNode.Parse(body) as JsonObject;
+                if (page?["items"] is not JsonArray items || items.Count > 100)
+                    return UpstreamDataProblem(context, "Accounts browse page was invalid.");
+                var summaries = new Dictionary<Guid, JsonObject>();
+                foreach (var item in items)
+                {
+                    if (item is not JsonObject row || row["account"] is not JsonObject account)
+                        return UpstreamDataProblem(context, "Accounts browse row was invalid.");
+                    if (account["partyId"] is null) continue;
+                    if (!TryGetString(account, "partyId", out var partyText) ||
+                        !Guid.TryParseExact(partyText, "D", out var partyId) || partyId == Guid.Empty)
+                        return UpstreamDataProblem(context, "Accounts Party identity was invalid.");
+                    if (!summaries.TryGetValue(partyId, out var summary))
+                    {
+                        var partyPath = $"/api/tenants/{tenantId}/parties/{partyId:D}/summary";
+                        var (partyResponse, partyError) = await SendAsync(
+                            partyClient, HttpMethod.Get, partyPath, token, cancellationToken);
+                        if (partyError is not null) return partyError;
+                        if (partyResponse is null) return UpstreamDataProblem(context, "Party summary was unavailable.");
+                        using (partyResponse)
+                        {
+                            var partyBody = await partyResponse.Content.ReadAsStringAsync(cancellationToken);
+                            if (!partyResponse.IsSuccessStatusCode) return CopyResponse(context, partyResponse, partyBody);
+                            summary = JsonNode.Parse(partyBody) as JsonObject;
+                            if (summary is null || !TryGetString(summary, "partyId", out var actual) ||
+                                !Guid.TryParseExact(actual, "D", out var actualId) || actualId != partyId ||
+                                !TryGetString(summary, "displayName", out var name) || string.IsNullOrWhiteSpace(name))
+                                return UpstreamDataProblem(context, "Party summary identity was invalid.");
+                            summaries.Add(partyId, summary);
+                        }
+                    }
+                    row["party"] = summary.DeepClone();
+                }
+                context.Response.Headers.CacheControl = "no-store";
+                return Results.Content(page.ToJsonString(PortalJson.Options), "application/json");
+            }
+            catch (JsonException)
+            {
+                return UpstreamDataProblem(context, "Accounts or Party response was invalid.");
+            }
+        }
     }
 
     public static async Task<IResult> ForwardAccountsByPartyAsync(

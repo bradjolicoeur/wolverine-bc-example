@@ -20,9 +20,17 @@ public static class GetAccountsByPartyEndpoint
         var query = new AccountDirectoryQuery(page, pageSize);
         if (partyId == Guid.Empty || !query.IsValid())
             return Results.BadRequest(new { error = "A non-empty partyId and page/pageSize within the supported range are required." });
-        var accounts = session.Query<AccountDirectoryEntry>().Where(x => x.PartyId == partyId);
-        var total = await accounts.CountAsync(cancellationToken);
-        var entries = await accounts.OrderBy(x => x.AccountReference).ThenBy(x => x.Id)
+        return Results.Ok(await ReadPageAsync(session, query, partyId, cancellationToken));
+    }
+
+    internal static async Task<AccountDirectoryPage<AccountDirectoryItem>> ReadPageAsync(
+        IQuerySession session, AccountDirectoryQuery query, Guid? partyId, CancellationToken cancellationToken)
+    {
+        var (page, pageSize) = query;
+        var accounts = session.Query<AccountDirectoryEntry>();
+        var filtered = partyId.HasValue ? accounts.Where(x => x.PartyId == partyId.Value) : accounts;
+        var total = await filtered.CountAsync(cancellationToken);
+        var entries = await filtered.OrderBy(x => x.AccountReference).ThenBy(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
 
         var labelIds = entries.Where(x => x.ProductId.HasValue && x.ProductVersion.HasValue)
@@ -42,8 +50,8 @@ public static class GetAccountsByPartyEndpoint
                 entry.AccountReference is null ? "Pending" : "Assigned", entry.Status, entry.Currency,
                 entry.ProductId, entry.ProductVersion, product);
         }).ToArray();
-        return Results.Ok(new AccountDirectoryPage<AccountDirectoryItem>(items, page, pageSize, total,
-            (long)page * pageSize < total, new AccountDirectoryFreshness(DateTimeOffset.UtcNow)));
+        return new AccountDirectoryPage<AccountDirectoryItem>(items, page, pageSize, total,
+            (long)page * pageSize < total, new AccountDirectoryFreshness(DateTimeOffset.UtcNow));
     }
 
     internal static string ProductVersionDisplayId(Guid productId, int productVersion) =>

@@ -43,6 +43,36 @@ the interactive workflow, on/after November 1, 2026. See
 [historical fixture preparation and exact-state resume](scripts/demo/06-portal-history.md).
 These historical accounts are separate from newly onboarded accounts.
 
+For slow synthetic activity across six accounts, opt in explicitly:
+
+```sh
+dotnet run --project src/CoreBanking.AppHost -- --PortalHistory:Enabled=true --DemoActivity:Enabled=true
+```
+
+After historical preparation succeeds, `demo-activity` onboards two additional
+customers per bank, **SYNTHETIC Alex Rivera** and **SYNTHETIC Taylor Morgan**,
+and opens a 500.00 account for each using the historical Checking product.
+It rotates through these and the historical account in each bank, alternating banks,
+posting deposits or
+withdrawals of random amounts from $1.00–$50.00 (C$1.00–C$50.00 for HarborCU),
+in one-cent increments, every 60 seconds through the authenticated Accounts API.
+Retries retain the original amount and idempotency key.
+Set `DemoActivity:IntervalSeconds` to 10–3600 to change the cadence. It uses the
+current New York business date, checks Development preflight and account balances,
+and stops with the AppHost. It refuses activity when the observed balance is
+outside 100–1000 or available funds are insufficient; concurrent staff activity
+can change balances between the read and post. This is disabled by default,
+local Development only, and not a production workload.
+Activity uses its own `.activity.json` state alongside the historical state;
+keep both for the lifetime of the topology. Restart the activity executable with
+the same arguments after interruption: unknown creation and transaction outcomes
+retain their original request and idempotency key. A repository-local lock prevents
+competing activity runners in the same checkout; do not run competing checkouts
+against the same topology. The synthetic identities are reserved for
+this activity; do not independently modify their accounts. Do not restart historical
+preparation against a topology after drip activity: its strict fixture checks
+expect the original history. Discard only your disposable topology to start fresh.
+
 The portal is also included in `dotnet publish src/CoreBanking.Portal -c Release
 -o artifacts/portal-publish`: Node.js/npm are needed **on the build machine**;
 the post-client-build publish target includes `ClientApp/dist/index.html` and

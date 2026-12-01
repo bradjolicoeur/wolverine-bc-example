@@ -56,6 +56,39 @@ Products read contains that exact published version. Refresh the effective
 product list for the desired bank business date, then select the returned
 product for account opening. The Account API still revalidates the terms.
 
+## Explore accounts without a customer search
+
+Open **Accounts** in the navigation or **Browse accounts** from Tasks. All four
+staff roles can browse the signed-in bank's accounts in pages of 20, including
+synthetic seeded accounts and newly opened accounts. Each row shows the current
+Party display name, Accounts reference/product label, observed current balance,
+currency and status. Previous/Next reaches the other pages; Refresh explicitly
+reads the current page again. No name or fixture identifier is required.
+
+**View details** retains the customer and account context and reads the existing
+Accounts details, balance and observed transaction APIs. **Back to accounts**
+returns to the same browse page. This is read-only for every role and does not
+grant deposit, withdrawal or opening permissions. Bank/session changes discard
+the browser's account list and selection; obsolete navigation responses cannot
+replace a newer page or detail observation.
+
+Accounts remains the balance authority, while the BFF resolves Party summaries
+once per distinct customer on the bounded page (at most 100 through the API).
+`GET /bff/accounts?page=1&pageSize=20` derives the bank from the signed session;
+it forwards to `GET /api/tenants/{tenantId}/accounts` under the existing
+`AccountDirectoryRead` policy. Accounts pages its transactional directory and
+batch-reads only balance summary fields from its own async projection; it never
+queries Party storage or loads every account's transaction history for the list.
+The BFF uses the existing Party summary API, not a second name store.
+
+The directory check time is not a balance timestamp or realtime guarantee.
+Balances and transaction lists are separate asynchronous observations; detail
+views show their stream versions and projection positions without comparing
+them as proof of freshness. Missing balance projections show **Balance not
+observed**, never zero. Legacy missing customer links and product/reference
+metadata are explicitly labeled unavailable/pending. Downstream errors are
+shown and can be retried with Refresh; names and balances are not fabricated.
+
 ## Deposits and withdrawals
 
 Select a customer by name and an account by its product/reference labels. Read
