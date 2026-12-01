@@ -269,6 +269,20 @@ bff.MapGet("/parties/{partyId:guid}/accounts", async (
 })
     .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
 
+bff.MapGet("/accounts", async (
+    HttpContext context,
+    IHttpClientFactory clients,
+    CancellationToken cancellationToken) =>
+{
+    if (!PortalReadRoutes.TryBuildAccountDirectoryQuery(context.Request, out var query))
+        return Results.BadRequest(new { error = "Invalid account browse query." });
+    var tenant = PortalIdentity.RequireTenant(context.User, tenants);
+    return await PortalReadRoutes.ForwardAccountBrowseAsync(
+        clients.CreateClient("accounts-api"), clients.CreateClient("party-api"),
+        context, tenant, query, cancellationToken);
+})
+    .RequireAuthorization(policy => policy.RequireRole("teller", "customer-service", "ops", "auditor"));
+
 bff.MapGet("/products/catalog", async (
     HttpContext context,
     IHttpClientFactory clients,

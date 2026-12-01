@@ -26,6 +26,7 @@ let statementListFresh: boolean;
 let statementArtifactResponse: () => Response | Promise<Response>;
 let observedTransactions: { transactionId: string; amount: number }[] | null;
 let failTransactionRead: boolean;
+let browseResponse: (path: string) => Response | Promise<Response>;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -122,6 +123,10 @@ beforeEach(() => {
   transactionObserved = false;
   observedTransactions = null;
   failTransactionRead = false;
+  browseResponse = () => json(page([{
+    account, party,
+    balance: { currentBalance: 500, currency: "USD", status: "Open", streamVersion: 2, projectionPosition: 17 },
+  }]));
   accountList = [account];
   transactionReadDelay = 0;
   transactionReadCount = 0;
@@ -154,6 +159,7 @@ beforeEach(() => {
       return reply();
     }
     if (path.startsWith("/bff/parties?")) return json(page([party]));
+    if (path.startsWith("/bff/accounts?")) return browseResponse(path);
     if (path.startsWith(`/bff/parties/${partyId}/accounts`)) return json(page(accountList));
     if (path.startsWith("/bff/products?")) return json([product]);
     if (path.startsWith("/bff/products/catalog?")) return json(page([{
@@ -204,6 +210,125 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("account browser", () => {
+  it.each(["teller", "customer-service", "ops", "auditor"])("lets %s browse and drill down without a name search or writes", async (role) => {
+    roles = [role];
+    observedTransactions = [{ transactionId, amount: 25 }];
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    const table = await screen.findByRole("table", { name: "Accounts in Demo Bank" });
+    expect(within(table).getByText(party.displayName)).toBeTruthy();
+    expect(within(table).getByText("$500.00")).toBeTruthy();
+    expect(within(table).getByText(account.accountReference)).toBeTruthy();
+    await user.click(within(table).getByRole("button", { name: `View account ${account.accountReference}` }));
+    await screen.findByRole("heading", { name: "Observed account transactions" });
+    expect(screen.getByRole("heading", { name: party.displayName })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Transactions returned by Accounts" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm deposit" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to accounts" }));
+    expect(screen.getByRole("table", { name: "Accounts in Demo Bank" })).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).startsWith("/bff/parties?"))).toBe(false);
+    expect(mutations).toEqual([]);
+  });
+
+  it("pages and refreshes bounded results and reports missing projections without a zero balance", async () => {
+    const paths: string[] = [];
+    browseResponse = (path) => {
+      paths.push(path);
+      return json({ ...page(path.includes("page=2") ? [] : [{ account, party, balance: null }]),
+        page: path.includes("page=2") ? 2 : 1, totalItems: 21, hasNextPage: !path.includes("page=2") });
+    };
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    await screen.findByText("Balance not observed");
+    expect(screen.queryByText("$0.00")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Next accounts" }));
+    await screen.findByText(/No accounts are visible on this page/);
+    await user.click(screen.getByRole("button", { name: "Previous accounts" }));
+    await screen.findByText("Balance not observed");
+    await user.click(screen.getByRole("button", { name: "Refresh accounts" }));
+    await screen.findByText("Balance not observed");
+    expect(paths).toEqual([
+      "/bff/accounts?page=1&pageSize=20", "/bff/accounts?page=2&pageSize=20",
+      "/bff/accounts?page=1&pageSize=20", "/bff/accounts?page=1&pageSize=20",
+    ]);
+  });
+
+  it("shows failed reads explicitly and permits refresh instead of fabricating customer names", async () => {
+    browseResponse = () => json({ error: "Party summary unavailable." }, 503);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Party summary unavailable");
+    expect(screen.queryByRole("table")).toBeNull();
+    browseResponse = () => json(page([]));
+    await user.click(screen.getByRole("button", { name: "Refresh accounts" }));
+    await screen.findByText(/No accounts are visible/);
+  });
+
+  it("ignores an older page response after navigation starts another browse", async () => {
+    const old = deferred<Response>();
+    browseResponse = () => old.promise;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    await screen.findByText("Loading this bank's accounts...");
+    await user.click(screen.getByRole("button", { name: "Tasks" }));
+    browseResponse = () => json(page([]));
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await screen.findByText(/No accounts are visible/);
+    await act(async () => old.resolve(json(page([{ account, party, balance: null }]))));
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("does not restore stale detail evidence after going back and starting a newer detail read", async () => {
+    const old = deferred<Response>();
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let deferBalance = true;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (String(input) === `/bff/accounts/${accountId}/balance` && deferBalance) return old.promise;
+      return original(input, init);
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    await user.click(await screen.findByRole("button", { name: `View account ${account.accountReference}` }));
+    await screen.findByText("Loading account details and observed transactions...");
+    await user.click(screen.getByRole("button", { name: "Back to accounts" }));
+    deferBalance = false;
+    await user.click(screen.getByRole("button", { name: `View account ${account.accountReference}` }));
+    await screen.findByRole("heading", { name: "Observed account transactions" });
+    await act(async () => old.resolve(json({
+      accountId, currentBalance: 9999, availableBalance: 9999, currency: "USD", status: "Open",
+    })));
+    expect(screen.queryByText("$9,999.00")).toBeNull();
+  });
+
+  it("discards the prior bank's browse data and ignores its pending response after sign-in changes", async () => {
+    const old = deferred<Response>();
+    browseResponse = () => old.promise;
+    const user = userEvent.setup();
+    const prior = render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    await screen.findByText("Loading this bank's accounts...");
+    prior.unmount();
+    sessionResponse = json({
+      user: "fixture-auditor", bank: "Harbor Credit Union", tenantId: "harborcu",
+      role: "auditor", roles: ["auditor"], csrfToken: "harbor-csrf",
+    });
+    browseResponse = () => json(page([]));
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    await screen.findByText(/No accounts are visible/);
+    await act(async () => old.resolve(json(page([{ account, party, balance: null }]))));
+    expect(screen.queryByText(party.displayName)).toBeNull();
+    expect(screen.queryByRole("table", { name: "Accounts in Demo Bank" })).toBeNull();
+    expect(mutations).toEqual([]);
+  });
 });
 
 async function openTask(name: string) {

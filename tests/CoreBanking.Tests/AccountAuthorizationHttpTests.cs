@@ -48,6 +48,51 @@ public sealed class AccountAuthorizationHttpTests(AccountAuthorizationHttpFixtur
     }
 
     [Fact]
+    public async Task AnonymousAccountBrowseChallengesBeforeOpeningAMartenSession()
+    {
+        NoAccountQuerySession.Reset();
+        await fixture.Host.Scenario(scenario =>
+        {
+            scenario.Get.Url("/api/tenants/demobank/accounts");
+            scenario.StatusCodeShouldBe(401);
+        });
+        Assert.Equal(0, NoAccountQuerySession.Resolutions);
+    }
+
+    [Theory]
+    [InlineData("customer", "demobank")]
+    [InlineData("unrelated", "demobank")]
+    [InlineData("auditor", "harborcu")]
+    public async Task AccountBrowseDeniesNonstaffAndForeignBankBeforeQuerying(string role, string tenant)
+    {
+        NoAccountQuerySession.Reset();
+        await fixture.Host.Scenario(scenario =>
+        {
+            scenario.WithRequestHeader(AccountAuthorizationHttpFixture.TestRoleHeader, role);
+            scenario.Get.Url($"/api/tenants/{tenant}/accounts");
+            scenario.StatusCodeShouldBe(403);
+        });
+        Assert.Equal(0, NoAccountQuerySession.Resolutions);
+    }
+
+    [Theory]
+    [InlineData("?page=0")]
+    [InlineData("?page=2147483647")]
+    [InlineData("?pageSize=101")]
+    [InlineData("?page=abc")]
+    [InlineData("?page=1&page=2")]
+    [InlineData("?tenantId=harborcu")]
+    public async Task AccountBrowseRejectsInvalidPaging(string query)
+    {
+        await fixture.Host.Scenario(scenario =>
+        {
+            scenario.WithRequestHeader(AccountAuthorizationHttpFixture.TestRoleHeader, "auditor");
+            scenario.Get.Url($"/api/tenants/demobank/accounts{query}");
+            scenario.StatusCodeShouldBe(400);
+        });
+    }
+
+    [Fact]
     public async Task UnknownRouteIsNotMistakenForAnAuthorizationChallenge()
     {
         NoAccountQuerySession.Reset();
@@ -186,7 +231,8 @@ public sealed class AccountAuthorizationHttpFixture : IAsyncLifetime
             {
                 options.CustomizeHttpEndpointDiscovery(query => query.Excludes.WithCondition(
                     "Only production account-read endpoints",
-                    type => type != typeof(GetAccountEndpoint) && type != typeof(GetTenantAccountEndpoint)));
+                    type => type != typeof(GetAccountEndpoint) && type != typeof(GetTenantAccountEndpoint) &&
+                            type != typeof(GetAccountsEndpoint)));
                 options.RequireAuthorizeOnAll();
                 options.TenantId.IsClaimTypeNamed(BankTenantRegistry.CanonicalTenantClaim);
             });

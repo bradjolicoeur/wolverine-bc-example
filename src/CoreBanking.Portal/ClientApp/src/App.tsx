@@ -135,6 +135,12 @@ type AccountDetail = {
   businessDate?: string | null;
 };
 
+type BrowseAccount = {
+  account: Account;
+  party?: Party | null;
+  balance: Pick<AccountBalance, "currentBalance" | "currency" | "status" | "streamVersion" | "projectionPosition"> | null;
+};
+
 type AccountTransaction = {
   transactionId: string;
   sourceEventId: string;
@@ -385,6 +391,12 @@ export function App() {
   const activeRef = useRef(true);
   const busyOwners = useRef(new Set<symbol>());
   const writeInFlight = useRef(false);
+  const accountReadGeneration = useRef(0);
+  const [browsePage, setBrowsePage] = useState<Page<BrowseAccount> | null>(null);
+  const [browsePageNumber, setBrowsePageNumber] = useState(1);
+  const [browseState, setBrowseState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [browseError, setBrowseError] = useState("");
+  const [browseSelection, setBrowseSelection] = useState<BrowseAccount | null>(null);
 
   function beginBusy() {
     const owner = Symbol();
@@ -532,6 +544,11 @@ export function App() {
       data = text;
     }
     if (response.status === 401 && activeRef.current) {
+      accountReadGeneration.current++;
+      setBrowsePage(null);
+      setBrowsePageNumber(1);
+      setBrowseSelection(null);
+      setBrowseState("idle");
       setAuth("anonymous");
       setSession(null);
       setCsrfToken("");
@@ -708,6 +725,12 @@ export function App() {
             sessionStorage.removeItem(`core-banking-portal.${key}`);
           }
           setSelectedParty(null);
+          accountReadGeneration.current++;
+          setBrowsePage(null);
+          setBrowsePageNumber(1);
+          setBrowseSelection(null);
+          setBrowseState("idle");
+          setBrowseError("");
           setAccounts([]);
           setSelectedAccountId("");
           setAccountDetail(null);
@@ -762,6 +785,7 @@ export function App() {
     return () => {
       active = false;
       activeRef.current = false;
+      accountReadGeneration.current++;
       busyOwners.current.clear();
     };
   }, []);
@@ -769,6 +793,10 @@ export function App() {
   useEffect(() => {
     document.getElementById("page-title")?.focus();
   }, [view]);
+
+  useEffect(() => {
+    if (browseSelection) document.getElementById("account-detail-heading")?.focus();
+  }, [browseSelection]);
 
   async function searchCustomers(query = partyQuery, eligibility = "eligible") {
     const trimmed = query.trim();
@@ -1040,6 +1068,7 @@ export function App() {
 
   async function loadAccountEvidence(accountId = selectedAccountId) {
     if (!accountId) return;
+    const generation = ++accountReadGeneration.current;
     setAccountEvidenceState("loading");
     setAccountDetailError("");
     setTransactionReadError("");
@@ -1055,6 +1084,7 @@ export function App() {
         api<AccountBalance>(`/bff/accounts/${encodeURIComponent(accountId)}/balance`),
         api<AccountTransactions>(`/bff/accounts/${encodeURIComponent(accountId)}/transactions`),
       ]);
+      if (!activeRef.current || generation !== accountReadGeneration.current) return;
       const detailError = detailRead.status === "rejected"
         ? `Account detail read unresolved: ${detailRead.reason instanceof Error ? detailRead.reason.message : "unknown error"}`
         : detailRead.value.id !== accountId ? "Account detail read returned a different account ID." : "";
@@ -1780,11 +1810,42 @@ export function App() {
   }
 
   function selectTask(next: string) {
+    accountReadGeneration.current++;
     setFeedback("");
     setFeedbackKind("status");
     setView(next);
     if (next === "open" && canTellerWrite && products.length === 0) void loadPublishedProducts();
     if (next === "operations") setOpsAccountId("");
+    if (next === "accounts") {
+      setBrowseSelection(null);
+      void loadBrowsePage(browsePageNumber);
+    }
+  }
+
+  async function loadBrowsePage(page = 1) {
+    const generation = ++accountReadGeneration.current;
+    setBrowsePageNumber(page);
+    setBrowseState("loading");
+    setBrowseError("");
+    setBrowsePage(null);
+    try {
+      const result = await api<Page<BrowseAccount>>(`/bff/accounts?page=${page}&pageSize=20`);
+      if (!activeRef.current || generation !== accountReadGeneration.current) return;
+      setBrowsePage(result);
+      setBrowseState("ready");
+    } catch (error) {
+      if (!activeRef.current || generation !== accountReadGeneration.current) return;
+      setBrowseError(error instanceof Error ? error.message : "Account browsing is unavailable.");
+      setBrowseState("error");
+    }
+  }
+
+  function browseAccount(row: BrowseAccount) {
+    setBrowseSelection(row);
+    setSelectedParty(row.party ?? null);
+    setAccounts([row.account]);
+    setSelectedAccountId(row.account.accountId);
+    void loadAccountEvidence(row.account.accountId);
   }
 
   const chosenAccount = accounts.find((item) => item.accountId === selectedAccountId);
@@ -1823,6 +1884,7 @@ export function App() {
     operations: "Run month-end operations",
     statements: "Review a statement",
     products: "Product catalog",
+    accounts: "Browse accounts",
   } as Record<string, string>)[view] ?? "Your next steps";
   const range = monthRange(opsJourney.period);
   const canClose = Boolean(opsReadiness && !opsReadiness.journalsInFlight && !opsReadiness.closed &&
@@ -1850,6 +1912,7 @@ export function App() {
       <nav className="task-nav" aria-label="Portal tasks">
         {[
           ["home", "Tasks"],
+          ["accounts", "Accounts"],
           ["onboard", "Onboard"],
           ["open", canTellerRead ? (canTellerWrite ? "Open account" : "Customer lookup") : "Open account"],
           ["transactions", "Transactions"],
@@ -1883,6 +1946,7 @@ export function App() {
 
       {view === "home" && <div className="cards">
         {[
+          { id: "accounts", title: "Browse accounts", desc: "Explore this bank's customers, accounts and observed balances without searching for a name.", roles: "All staff · read only", allowed: true },
           { id: "onboard", title: "Welcome someone new", desc: "Register customer details, then verify the Party-owned onboarding state.", roles: "Teller or customer-service", allowed: canOnboard },
           { id: "open", title: canTellerWrite ? "Open & fund" : canTellerRead ? "Customer/account lookup" : "Open & fund", desc: canTellerWrite ? "Find a customer and published product by name. Open with $0 or a suggested $500." : canTellerRead ? "Read the signed-in bank's customer and account directory; this role cannot open accounts." : "Find a customer and open a published product account.", roles: canTellerRead && !canTellerWrite ? "Teller or customer-service" : "Teller", allowed: canTellerRead },
           { id: "transactions", title: "Move money", desc: "Choose a customer and account, review the exact amount, then reconcile the transaction ID.", roles: "Teller", allowed: canTellerWrite },
@@ -1896,6 +1960,52 @@ export function App() {
           {!item.allowed && <small className="muted">Not available to your actual signed-in role.</small>}
         </section>)}
       </div>}
+
+      {view === "accounts" && <section className="panel" aria-label="Account browser">
+        {!browseSelection ? <>
+          <p>Accounts owns balances; Party owns current customer names. Balances are asynchronous projection observations, not realtime guarantees.</p>
+          <button type="button" className="secondary" disabled={browseState === "loading"} onClick={() => void loadBrowsePage(browsePageNumber)}>Refresh accounts</button>
+          {browseState === "loading" && <p role="status">Loading this bank's accounts...</p>}
+          {browseError && <p role="alert" className="alert">{browseError}</p>}
+          {browsePage && <>
+            <p>Page {browsePage.page} · {browsePage.totalItems} accounts</p>
+            <p className="muted">Directory checked {browsePage.freshness.checkedAt ? new Date(browsePage.freshness.checkedAt).toLocaleString() : "at an unavailable time"}. Balance positions are separate observations.</p>
+            {browsePage.items.length === 0 ? <p className="empty-state">No accounts are visible on this page. Refresh after opening an account.</p> :
+              <div className="table-scroll"><table><caption>Accounts in {session?.bank}</caption>
+                <thead><tr><th>Customer</th><th>Account</th><th>Product</th><th>Current balance</th><th>Currency</th><th>Status</th><th>Details</th></tr></thead>
+                <tbody>{browsePage.items.map((row) => <tr key={row.account.accountId}>
+                  <td>{row.party?.displayName ?? "Customer link unavailable"}</td>
+                  <td>{row.account.accountReference ?? "Reference pending"}</td>
+                  <td>{row.account.product.name ?? "Product label pending"}</td>
+                  <td>{row.balance ? money(row.balance.currentBalance, row.balance.currency) : "Balance not observed"}</td>
+                  <td>{row.balance?.currency ?? row.account.currency}</td>
+                  <td>{row.balance?.status ?? row.account.status}</td>
+                  <td><button type="button" className="link-button" aria-label={`View account ${row.account.accountReference ?? row.account.accountId}`} onClick={() => browseAccount(row)}>View details</button></td>
+                </tr>)}</tbody>
+              </table></div>}
+            <div className="button-row">
+              <button type="button" className="secondary" disabled={browsePage.page <= 1} onClick={() => void loadBrowsePage(browsePage.page - 1)}>Previous accounts</button>
+              <button type="button" className="secondary" disabled={!browsePage.hasNextPage} onClick={() => void loadBrowsePage(browsePage.page + 1)}>Next accounts</button>
+            </div>
+          </>}
+        </> : <>
+          <button type="button" className="secondary" onClick={() => {
+            accountReadGeneration.current++;
+            setBrowseSelection(null);
+          }}>Back to accounts</button>
+          <h2 id="account-detail-heading" tabIndex={-1}>{browseSelection.party?.displayName ?? "Customer link unavailable"}</h2>
+          <StateLine label="Account">{browseSelection.account.accountReference ?? "Reference pending"} · {browseSelection.account.product.name ?? "Product label pending"}</StateLine>
+          <button type="button" className="secondary" disabled={accountEvidenceState === "loading"} onClick={() => void loadAccountEvidence(browseSelection.account.accountId)}>Refresh account evidence</button>
+          {accountEvidenceState === "loading" && <p role="status">Loading account details and observed transactions...</p>}
+          {[accountDetailError, balanceReadError, transactionReadError].filter(Boolean).map((error) => <p role="alert" className="alert" key={error}>{error}</p>)}
+          <StateLine label="Current balance">{accountBalance ? money(accountBalance.currentBalance, accountBalance.currency) : "Not observed"}</StateLine>
+          <StateLine label="Available balance">{accountBalance ? money(accountBalance.availableBalance, accountBalance.currency) : "Not observed"}</StateLine>
+          <StateLine label="Status">{accountBalance?.status ?? accountDetail?.status ?? "Not observed"}</StateLine>
+          {accountBalance && <p className="muted">Accounts balance projection position {accountBalance.projectionPosition}; stream version {accountBalance.streamVersion}. Refresh explicitly; this is not a realtime balance guarantee.</p>}
+          {accountDetail && <details><summary>Account details</summary><StateLine label="Account ID">{accountDetail.id}</StateLine><StateLine label="Opening amount">{money(accountDetail.openingAmount, accountDetail.currency)}</StateLine><StateLine label="Business date">{accountDetail.businessDate ?? "Unavailable"}</StateLine></details>}
+          {transactions && <ObservedTransactions value={transactions} />}
+        </>}
+      </section>}
 
       {view === "presenter" && <section className="panel">
         <h2>One persistent browser profile per role</h2>
@@ -2071,11 +2181,7 @@ export function App() {
                 <div className="button-row"><button className="secondary" type="button" onClick={() => setMovementReview(false)} disabled={busy || pending !== null}>Edit</button><button className="primary" type="button" onClick={() => void submitMovement()} disabled={busy || !!pending && pending.operation !== movementType}>{pending?.operation === movementType ? "Replay unchanged request" : `Confirm ${movementType}`}</button></div>
               </div>}
               {movementResult && <div className="evidence-card" role="status"><h3>Transaction result</h3><p>{movementResult}</p>{transactionObservationMessage && <p className={/unresolved|not observed/i.test(transactionObservationMessage) ? "alert" : "muted"} role={/unresolved|not observed/i.test(transactionObservationMessage) ? "alert" : "status"}>{transactionObservationMessage}</p>}{transactionTarget && <details><summary>Returned transaction ID</summary><code>{transactionTarget.transactionId}</code></details>}<button type="button" className="secondary" onClick={() => void refreshTransactionEvidence()} disabled={busy}>Reconcile transaction read</button></div>}
-              {transactions && <section className="flow-panel"><h3>Observed account transactions</h3>
-                <p className="muted">Projection position {transactions.projectionPosition}; account stream version {transactions.streamVersion}. These are different observations, not a freshness comparison.</p>
-                {transactions.transactions.length === 0 ? <p className="empty-state">No transactions are visible in this read.</p> :
-                  <div className="table-scroll"><table><caption>Transactions returned by Accounts</caption><thead><tr><th>Date</th><th>Activity</th><th>Amount</th><th>Currency</th></tr></thead><tbody>{transactions.transactions.map((item) => <tr key={item.transactionId}><td>{item.businessDate ?? "Date unavailable"}</td><td>{item.transactionType}</td><td>{money(item.amount, item.currency)}</td><td>{item.currency}</td></tr>)}</tbody></table></div>}
-              </section>}
+              {transactions && <ObservedTransactions value={transactions} />}
             </section>}
 
             {view === "statements" && canFinanceRead && <section className="flow-panel">
@@ -2249,6 +2355,14 @@ export function App() {
       <footer className="footer-note">Synthetic local-only demo · not a bank or production financial system · all results are returned by the signed-in bank APIs.</footer>
     </main>
   );
+}
+
+function ObservedTransactions({ value }: { value: AccountTransactions }) {
+  return <section className="flow-panel"><h3>Observed account transactions</h3>
+    <p className="muted">Projection position {value.projectionPosition}; account stream version {value.streamVersion}. These are different observations, not a freshness comparison.</p>
+    {value.transactions.length === 0 ? <p className="empty-state">No transactions are visible in this read.</p> :
+      <div className="table-scroll"><table><caption>Transactions returned by Accounts</caption><thead><tr><th>Date</th><th>Activity</th><th>Amount</th><th>Currency</th></tr></thead><tbody>{value.transactions.map((item) => <tr key={item.transactionId}><td>{item.businessDate ?? "Date unavailable"}</td><td>{item.transactionType}</td><td>{money(item.amount, item.currency)}</td><td>{item.currency}</td></tr>)}</tbody></table></div>}
+  </section>;
 }
 
 function Notice() {

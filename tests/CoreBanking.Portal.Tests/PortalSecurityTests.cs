@@ -677,6 +677,87 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
     }
 
     [Theory]
+    [InlineData("demobank", "teller")]
+    [InlineData("harborcu", "customer-service")]
+    [InlineData("demobank", "ops")]
+    [InlineData("harborcu", "auditor")]
+    public async Task Account_browse_composes_bounded_accounts_and_deduplicated_party_summaries(string tenant, string role)
+    {
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        _factory.State.SetIdentity(tenant, [role]);
+        _factory.Recorder.Clear();
+        _factory.Recorder.SetResponse($"/api/tenants/{tenant}/accounts?page=2&pageSize=20", HttpStatusCode.OK,
+            $$$"""
+            {"items":[
+              {"account":{"accountId":"22222222-2222-2222-2222-222222222222","partyId":"{{{partyId}}}"},"balance":{"currentBalance":125.5,"currency":"USD"}},
+              {"account":{"accountId":"33333333-3333-3333-3333-333333333333","partyId":"{{{partyId}}}"},"balance":null},
+              {"account":{"accountId":"44444444-4444-4444-4444-444444444444","partyId":null},"balance":null}
+            ],"page":2,"pageSize":20,"totalItems":23,"hasNextPage":false,"freshness":{"kind":"async"}}
+            """);
+        _factory.Recorder.SetResponse($"/api/tenants/{tenant}/parties/{partyId}/summary", HttpStatusCode.OK,
+            $$"""{"partyId":"{{partyId}}","displayName":"SYNTHETIC Customer","eligibility":"Eligible"}""");
+        using var client = CreateHttpsClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/bff/accounts?page=2&pageSize=20");
+        request.Headers.Add("X-Tenant-Id", tenant == "demobank" ? "harborcu" : "demobank");
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.GetProperty("page").GetInt32());
+        var rows = result.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal("SYNTHETIC Customer", rows[0].GetProperty("party").GetProperty("displayName").GetString());
+        Assert.Equal(125.5m, rows[0].GetProperty("balance").GetProperty("currentBalance").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("balance").ValueKind);
+        Assert.False(rows[2].TryGetProperty("party", out _));
+        Assert.Equal(2, _factory.Recorder.Requests.Count);
+        Assert.All(_factory.Recorder.Requests, read =>
+        {
+            Assert.StartsWith($"/api/tenants/{tenant}/", read.Path);
+            Assert.Equal(HttpMethod.Get, read.Method);
+            Assert.Equal("Bearer", read.AuthorizationScheme);
+        });
+    }
+
+    [Theory]
+    [InlineData("customer")]
+    [InlineData("finance")]
+    public async Task Account_browse_denies_nonstaff_before_forwarding(string role)
+    {
+        _factory.State.SetIdentity("demobank", [role]);
+        _factory.Recorder.Clear();
+        using var client = CreateHttpsClient();
+        using var response = await client.GetAsync("/bff/accounts", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(_factory.Recorder.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"error":"Party unavailable"}""", HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.NotFound, """{"error":"Party absent"}""", HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.OK, """{"partyId":"22222222-2222-2222-2222-222222222222","displayName":"Wrong customer"}""", HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.OK, """{"partyId":"11111111-1111-1111-1111-111111111111"}""", HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.OK, "{", HttpStatusCode.BadGateway)]
+    public async Task Account_browse_does_not_invent_names_when_party_read_fails(
+        HttpStatusCode partyStatus, string body, HttpStatusCode expected)
+    {
+        const string partyId = "11111111-1111-1111-1111-111111111111";
+        _factory.State.SetIdentity("demobank", ["auditor"]);
+        _factory.Recorder.Clear();
+        _factory.Recorder.SetResponse("/api/tenants/demobank/accounts?page=1&pageSize=20", HttpStatusCode.OK,
+            $$"""{"items":[{"account":{"partyId":"{{partyId}}"},"balance":null}]}""");
+        _factory.Recorder.SetResponse($"/api/tenants/demobank/parties/{partyId}/summary", partyStatus, body);
+        using var client = CreateHttpsClient();
+        using var response = await client.GetAsync("/bff/accounts", TestContext.Current.CancellationToken);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.DoesNotContain("Wrong customer", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("/bff/accounts?tenantId=harborcu")]
+    [InlineData("/bff/accounts?page=0")]
+    [InlineData("/bff/accounts?pageSize=101")]
+    [InlineData("/bff/accounts?page=1&page=2")]
+    [InlineData("/bff/accounts?pageSize=all")]
     [InlineData("/bff/parties?query=ja&query=jam")]
     [InlineData("/bff/parties?query=ja&unknown=x")]
     [InlineData("/bff/parties?query=ja%26pageSize%3D100")]
@@ -812,6 +893,7 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
             ("party-api", HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/summary"),
             ("party-api", HttpMethod.Get, $"/api/tenants/demobank/parties/{partyId}/onboarding"),
             ("accounts-api", HttpMethod.Post, "/api/accounts"),
+            ("accounts-api", HttpMethod.Get, "/api/tenants/demobank/accounts?page=1&pageSize=20"),
             ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}"),
             ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}/balance"),
             ("accounts-api", HttpMethod.Get, $"/api/accounts/{accountId}/transactions"),
@@ -837,6 +919,9 @@ public sealed class PortalSecurityTests : IClassFixture<PortalWebApplicationFact
 
         var denied = new (string Client, HttpMethod Method, string Path)[]
         {
+            ("accounts-api", HttpMethod.Get, "/api/tenants/harborcu/accounts?page=1&pageSize=20"),
+            ("accounts-api", HttpMethod.Get, "/api/tenants/demobank/accounts?pageSize=101"),
+            ("party-api", HttpMethod.Get, "/api/tenants/demobank/accounts?pageSize=20"),
             ("finance-api", HttpMethod.Post, "/api/finance/trial-balance"),
             ("products-api", HttpMethod.Get, "/api/tenants/harborcu/products/catalog?status=all&page=1&pageSize=20"),
             ("party-api", HttpMethod.Get, "/api/tenants/demobank/parties?query=Jamie&query=Alex"),
