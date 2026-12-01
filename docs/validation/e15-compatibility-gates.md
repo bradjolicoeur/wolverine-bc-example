@@ -84,7 +84,7 @@ aggregate entries remain explicitly open.
 
 - Current pins/API: `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost/CoreBanking.AppHost.csproj`, `tests/CoreBanking.Tests/CoreBanking.Tests.csproj`, and service `Program.cs`/`Persistence/MartenConfiguration.cs`.
 - Schedule: `tests/CoreBanking.Tests/AccrualScheduleTests.cs`, `AccrualScheduleRestartTests.cs`, and `AccrualScheduleDefinitions.cs`; E13 package-upgrade results.
-- Account transactions: `src/CoreBanking.Accounts.Api/Features/AccountTransactionCommand.cs` and `tests/CoreBanking.Tests/AccountTransactionTests.cs`.
+- Account transactions: `src/CoreBanking.Accounts.Api/Features/Transactions/AccountTransactionCommand.cs` and `tests/CoreBanking.Tests/AccountTransactionTests.cs`.
 - Rabbit durability: [E7 durability](e7-durability.md), `tests/CoreBanking.Tests/BrokerDurabilityTests.cs`, and [E11 identity verification](e11-identity.md#verification).
 - Tenant projection evidence: [E6 Finance recovery](e6-finance-recovery.md) and [E13 package upgrade](e13-package-upgrade.md#verification).
 - Identity and runtime: [E0 platform smoke](e0-platform-smoke.md), [E11 identity validation](e11-identity.md#verification), [E12 fresh-clone smoke](e12-fresh-clone-smoke.md), [E13 package upgrade](e13-package-upgrade.md), and [E14 visible recovery demo](e14-visible-recovery-demo.md).

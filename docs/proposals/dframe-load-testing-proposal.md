@@ -107,13 +107,13 @@ Requires a Teller token and exactly one valid `Idempotency-Key`. Response is **2
 
 **Existing execution path:**
 
-1. [PostDeposit](../../src/CoreBanking.Accounts.Api/Features/PostDeposit.cs) calls
-   [AccountTransactionCommand.Execute](../../src/CoreBanking.Accounts.Api/Features/AccountTransactionCommand.cs).
+1. [PostDeposit](../../src/CoreBanking.Accounts.Api/Features/Transactions/PostDepositEndpoint.cs) calls
+   [AccountTransactionCommand.Execute](../../src/CoreBanking.Accounts.Api/Features/Transactions/AccountTransactionCommand.cs).
    Accounts validates preconditions/idempotency, uses `FetchForWriting<DepositAccount>`, appends `AccountDepositPosted`, inserts the idempotency receipt, and publishes
    [AccountTransactionPostedV1](../../src/CoreBanking.Accounts.Contracts/V1/AccountTransactionPostedV1.cs).
 2. [Accounts routing](../../src/CoreBanking.Accounts.Api/Program.cs) sends that contract with durable outbox to topic exchange **`accounts.events.v2`**, routing key **`account-transactions`**, bound to queue **`finance.account-transactions`** through `ToRabbitRoutingKey(...)`.
 3. [Finance listener](../../src/CoreBanking.Finance.Service/Program.cs) uses its tenant/provenance mapper and durable inbox.
-   [AccountTransactionPostedHandler](../../src/CoreBanking.Finance.Service/AccountTransactionPostedHandler.cs) validates the authenticated publisher/tenant, deduplicates by `SourceEventId`, and creates a balanced journal through [GLJournalPosting](../../src/CoreBanking.Finance.Service/GLJournalPosting.cs).
+   [AccountTransactionPostedHandler](../../src/CoreBanking.Finance.Service/Features/GeneralLedger/AccountTransactionPostedHandler.cs) validates the authenticated publisher/tenant, deduplicates by `SourceEventId`, and creates a balanced journal through [GLJournalPosting](../../src/CoreBanking.Finance.Service/Features/GeneralLedger/GLJournalPosting.cs).
    For deposits, lines are `synthetic-cash +amount`, `deposit-liability -amount`. `TransactionId == SourceEventId` is enforced.
 4. [AccountBalanceProjection](../../src/CoreBanking.Accounts.Api/Persistence/AccountBalanceProjection.cs) asynchronously exposes the transaction in Accounts.
    [TrialBalanceProjection](../../src/CoreBanking.Finance.Service/Persistence/TrialBalanceProjection.cs) asynchronously updates the tenant Finance balance.
@@ -130,9 +130,9 @@ Requires a Teller token and exactly one valid `Idempotency-Key`. Response is **2
 
 Existing observation endpoints:
 
-- Accounts `GET /api/accounts/{accountId}/transactions` ([source](../../src/CoreBanking.Accounts.Api/Features/GetAccountTransactions.cs)).
-- Finance Development diagnostic `GET /diagnostics/tenants/{tenantId}/journals/{id:guid}` ([source](../../src/CoreBanking.Finance.Service/Features/GetJournalDiagnostics.cs)), using `transactionId` as journal ID, Operations token.
-- Finance `GET /api/finance/trial-balance` ([source](../../src/CoreBanking.Finance.Service/Features/GetTrialBalance.cs)), FinanceRead token; returns projection/event target positions, `isCurrent`, progress age, and balances.
+- Accounts `GET /api/accounts/{accountId}/transactions` ([source](../../src/CoreBanking.Accounts.Api/Features/Transactions/GetAccountTransactionsEndpoint.cs)).
+- Finance Development diagnostic `GET /diagnostics/tenants/{tenantId}/journals/{id:guid}` ([source](../../src/CoreBanking.Finance.Service/Features/GeneralLedger/GetJournalDiagnosticsEndpoint.cs)), using `transactionId` as journal ID, Operations token.
+- Finance `GET /api/finance/trial-balance` ([source](../../src/CoreBanking.Finance.Service/Features/GeneralLedger/GetTrialBalanceEndpoint.cs)), FinanceRead token; returns projection/event target positions, `isCurrent`, progress age, and balances.
 
 The journal diagnostic does **not** expose its event sequence, and tenant-wide `isCurrent` can chase a moving target during continuous writes. The trial-balance endpoint also queries journal history and takes an evidence fence: polling it per request could dominate the benchmark.
 
@@ -146,14 +146,14 @@ Operations token plus `Idempotency-Key`; **202** with `jobId`, tenant, accepted.
 
 **Path:**
 
-1. [TriggerEndOfDayEndpoint](../../src/CoreBanking.Finance.Service/Features/TriggerEndOfDay.cs) validates tenant, acquires the Finance service identity and calls
+1. [TriggerEndOfDayEndpoint](../../src/CoreBanking.Finance.Service/Features/EndOfDay/TriggerEndOfDayEndpoint.cs) validates tenant, acquires the Finance service identity and calls
    [ProcessAdmission.ExecuteAsync](../../src/CoreBanking.Processes/ProcessAdmission.cs).
 2. Admission stores `ProcessAdmissionReceipt` and queues
    [EndOfDayRunRequested](../../src/CoreBanking.Finance.Contracts/EndOfDayRunRequested.cs) in a Marten outbox transaction.
    [Finance routing](../../src/CoreBanking.Finance.Service/Program.cs) targets **`finance.eod`**, durable outbox/inbox, Finance service identity mapper.
-3. [EndOfDayRunHandler](../../src/CoreBanking.Finance.Service/EndOfDayRunHandler.cs) validates provenance, ignores an existing job stream, and appends **`EndOfDayRunStarted`** to
-   [EndOfDayRun](../../src/CoreBanking.Finance.Service/FinanceEndOfDay.cs).
-4. [GET `/api/ops/eod/{jobId:guid}`](../../src/CoreBanking.Finance.Service/Features/GetEndOfDayRun.cs) live-aggregates that stream. A matching 200 establishes backend audit-job persistence.
+3. [EndOfDayRunHandler](../../src/CoreBanking.Finance.Service/Features/EndOfDay/EndOfDayRunHandler.cs) validates provenance, ignores an existing job stream, and appends **`EndOfDayRunStarted`** to
+   [EndOfDayRun](../../src/CoreBanking.Finance.Service/Features/EndOfDay/FinanceEndOfDay.cs).
+4. [GET `/api/ops/eod/{jobId:guid}`](../../src/CoreBanking.Finance.Service/Features/EndOfDay/GetEndOfDayRunEndpoint.cs) live-aggregates that stream. A matching 200 establishes backend audit-job persistence.
 
 **Do not overclaim:** this is a lightweight **EOD audit/admission workflow**, not account-wide interest accrual, period close, or statement issuance. The model has no “all EOD banking work completed” status. There is no async EOD read-model projection to wait for; its GET is a live stream read. Full daily-accrual fan-out is a later scenario requiring its own explicit completion contract, not silently added here.
 
@@ -166,7 +166,7 @@ Use a bounded polling observer to measure POST start → matching GET 200. A tim
 - Guard both AppHost feature flag and run coordinator: **`LoadTesting:Enabled=false` by default**, Development only, explicit owned local instance/allowed target addresses. Fail closed for nonlocal/public targets, unknown tenants, excessive duration/rate/concurrency, or missing authorization. Isolated generators may target an explicitly allowlisted private lab SUT; this is not permission to load production.
 - Use existing `demobank` and `harborcu` allowlists/issuers from [BankTenantRegistry](../../src/CoreBanking.ServiceDefaults/BankTenantRegistry.cs); never select a tenant database from unchecked input. Verify `aud=core-banking-api`, issuer, roles and tenant claims using [BankAuthentication](../../src/CoreBanking.ServiceDefaults/BankAuthentication.cs).
 - Seed a synthetic eligible Party, published effective Product/currency/version, then open a **bounded pool** of accounts via public APIs. Follow the account walkthrough’s exact eligibility polling gates, including Accounts’ local broker-fed models. Party/Product setup and initial Finance journals must settle before measurement.
-- Do not create an account per iteration: display references are capped at **9,999 per tenant** in [OpenTenantAccount](../../src/CoreBanking.Accounts.Api/Features/OpenTenantAccount.cs). Initial uniform account-pool distribution distinguishes general throughput from contention. A separate named “hot-account” profile deliberately measures optimistic-concurrency pressure. Account histories/read models grow, so pin starting stream lengths and operation counts.
+- Do not create an account per iteration: display references are capped at **9,999 per tenant** in [OpenTenantAccount](../../src/CoreBanking.Accounts.Api/Features/Accounts/OpenTenantAccountEndpoint.cs). Initial uniform account-pool distribution distinguishes general throughput from contention. A separate named “hot-account” profile deliberately measures optimistic-concurrency pressure. Account histories/read models grow, so pin starting stream lengths and operation counts.
 - Use existing local human fixture authentication for Teller and Operations/FinanceRead. The first implementation prompts for credentials outside measurement and atomically saves tokens to a user-only file outside the repository; workers reload snapshots without restarting disposable Keycloak (see the [run guide](../validation/dframe-load-testing.md)). Local issuer/tenant/expiry decoding is only a sanity check; API authentication remains authoritative. EOD’s server-side Finance service token acquisition **is** part of admission cost. Never print tokens, read `.env`, put secrets in manifests, or bypass provenance by injecting broker messages.
 - Prefer cached, bounded `SocketsHttpHandler` clients and explicit timeouts; no new HttpClient per iteration. Existing ServiceDefaults applies a standard resilience handler to default clients: isolate load clients from automatic retry/rate-limiting policies. One deliberate idempotent recovery policy must be visible in attempts/retries; otherwise offered load and 5xx rates are misleading.
 - Per logical operation, allocate a stable key such as `load-v1:<worker-slot>:<operation-number>:<nonce>` within the 128-character printable limit. Store key → returned transaction/job ID in a bounded on-disk ledger under `artifacts/load-tests/<run>/` (proposed). Run/transaction IDs belong in that ledger and sampled traces, not metric labels.
