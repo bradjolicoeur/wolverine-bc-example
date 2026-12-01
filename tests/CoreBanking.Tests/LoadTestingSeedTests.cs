@@ -136,6 +136,11 @@ public sealed class LoadTestingSeedTests : IDisposable
     [Fact]
     public async Task PrivateTokenPairIsValidatedBeforeAnyHttp()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file permissions are required.");
+            return;
+        }
         var privateDir = Path.Combine(directory, "private");
         Directory.CreateDirectory(privateDir);
         File.SetUnixFileMode(privateDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
