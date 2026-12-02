@@ -112,13 +112,13 @@ Acceptance criteria:
 - When I omit a CritterWatch license key, read-only monitoring and application startup still work. Seeded users/credentials are disposable local-only identities.
 
 Tasks:
-- [x] Create `CoreBanking.slnx`, `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost`, `src/CoreBanking.ServiceDefaults`, `src/CoreBanking.Accounts.Api`, and `src/CoreBanking.Finance.Service` with selected SDK/packages; build and live startup verified.
+- [x] Create `CoreBanking.slnx`, `Directory.Packages.props`, `global.json`, `src/CoreBanking.AppHost`, `src/CoreBanking.ServiceDefaults`, `src/CoreBanking.Accounts.Service`, and `src/CoreBanking.Finance.Service` with selected SDK/packages; build and live startup verified.
 - [x] Add `Aspire.Hosting.PostgreSQL` and `Aspire.Hosting.RabbitMQ`; define `AddPostgres()`, `AddRabbitMQ()`, service references and `WaitFor()` in `CoreBanking.AppHost/Program.cs`.
 - [x] Pin `Aspire.Hosting.Keycloak` and `Aspire.Keycloak.Authentication` to `13.6.1-preview.1.26506.6` after checking compatibility; configure `builder.AddKeycloak("keycloak", port: 18080, adminUsername: ..., adminPassword: ...).WithoutHttpsCertificate().WithRealmImport("../../realms")` with secret Aspire parameters. Use disposable data (no volume) for repeatable fixture imports. See [AddKeycloak source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs).
 - [x] Record `quay.io/keycloak/keycloak:26.6` as the verified Aspire package default (runtime reports 26.6.4; explicitly pinned to `26.6.4` in AppHost) ([image tag source](https://github.com/microsoft/aspire/blob/main/src/Aspire.Hosting.Keycloak/KeycloakContainerImageTags.cs)), then verify image resolved by pinned package; HTTPS is conditional on TLS setup.
 - [x] Add client authentication package to consuming services and register the uniquely named demo-realm scheme. Aspire/package compatibility and discovery/token/API issuer alignment verified live; browser callbacks are outside this slice.
 - [x] Add `AddDatabase()` resources for Accounts/Finance tenant DBs, each service's Wolverine master DB, and CritterWatchConsole's own DB; keep business, master and console references distinct. Aspire does not create Marten tenant mappings.
-- [x] Wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Api/Program.cs` and authenticated `/ping`; Backend subsequently added the versioned `CoreBanking.Accounts.Contracts.AccountOpened` (wire alias `CoreBanking.Contracts.AccountOpened`) integration DTO and authorized banking endpoints.
+- [x] Wire `MapWolverineEndpoints()` in `CoreBanking.Accounts.Service/Program.cs` and authenticated `/ping`; Backend subsequently added the versioned `CoreBanking.Accounts.Contracts.AccountOpened` (wire alias `CoreBanking.Contracts.AccountOpened`) integration DTO and authorized banking endpoints.
 - [x] Implement one dev-only account-opening endpoint/handler and a Finance consumer. **Backend:** authorized `POST /api/accounts`, tenant-scoped GET, actor-attributed `DepositAccount` stream, durable `accounts.events` → `finance.account-opened` integration and one balanced `GLJournalTransaction` per account verified live; see `docs/validation/e0-backend-slice.md`.
 - [x] Configure initial services with `IntegrateWithWolverine(x => x.MainDatabaseConnectionString = masterConnectionString)` and `AddResourceSetupOnStartup()`; verify message storage initializes in every mapped tenant database.
 - [x] Run AppHost manually and capture startup/readiness evidence before adding remaining services. See `docs/validation/e0-platform-smoke.md` (Podman, imported realm, password grant, ping 401/200, CritterWatch 200, all resources healthy).
@@ -236,7 +236,7 @@ Acceptance criteria:
 - Only `PartyEligible` can authorize an account opening; rejection leaves no account.
 
 Tasks:
-- [x] Create `src/CoreBanking.Party.Api` with Wolverine.Http, Wolverine, Marten and service-specific tenant database config.
+- [x] Create `src/CoreBanking.Party.Service` with Wolverine.Http, Wolverine, Marten and service-specific tenant database config.
 - [x] Add `Party`, `OnboardingCase` aggregates and event types under `Domain/`; add `RegisterParty` and `RunSyntheticKyc` handlers with aggregate workflow where appropriate.
 - [x] Add `POST /tenants/{tenantId}/parties` and status GET endpoint; map via `MapWolverineEndpoints()`.
 - [x] Publish versioned `PartyEligible` / `PartyIneligible` from local transaction outbox; exclude PII/evidence details.
@@ -249,7 +249,7 @@ Acceptance criteria:
 - Given the same party id under another tenant, no information is exposed.
 
 Tasks:
-- [x] Add `OnboardingStatus` projection/read model in `Party.Api/Persistence/Projections.cs`, register `ProjectionLifecycle.Async`, and configure `AddAsyncDaemon()` in Party.
+- [x] Add `OnboardingStatus` projection/read model in `Party.Service/Persistence/Projections.cs`, register `ProjectionLifecycle.Async`, and configure `AddAsyncDaemon()` in Party.
 - [x] Add tenant isolation and projection freshness tests in `CoreBanking.Tests/PartyOnboardingTests.cs` (reuse the existing shared Aspire runtime fixture).
 - [x] Add real HTTP tests for status/authorization behavior after endpoint API version is pinned (existing Aspire fixture rather than a separate Alba harness).
 
@@ -616,7 +616,7 @@ Tasks:
 - [x] Add [`docs/architecture/core-banking-context-map.md`](../architecture/core-banking-context-map.md) matching the implemented service, tenant, broker and hosting boundaries.
 - [x] Verify/update [`docs/architecture/messaging.md`](../architecture/messaging.md) against implemented queues and contracts.
   - [x] Contract owners and producer/consumer routes are enumerated in the [matrix](../architecture/messaging.md#producerconsumer-matrix) and [topology](../architecture/messaging.md#exchange-and-queue-topology); checked against all five context `Program.cs` configurations.
-  - [x] Exception-specific retry/error-queue wording now matches the [Accounts](../../src/CoreBanking.Accounts.Api/Program.cs), [Finance](../../src/CoreBanking.Finance.Service/Program.cs), [Accruals](../../src/CoreBanking.Accruals.Service/Program.cs), [Party](../../src/CoreBanking.Party.Api/Program.cs), and [Products](../../src/CoreBanking.Products.Service/Program.cs) policies; the guide does not claim EOD orchestrates Accruals.
+  - [x] Exception-specific retry/error-queue wording now matches the [Accounts](../../src/CoreBanking.Accounts.Service/Program.cs), [Finance](../../src/CoreBanking.Finance.Service/Program.cs), [Accruals](../../src/CoreBanking.Accruals.Service/Program.cs), [Party](../../src/CoreBanking.Party.Service/Program.cs), and [Products](../../src/CoreBanking.Products.Service/Program.cs) policies; the guide does not claim EOD orchestrates Accruals.
 - [x] Document `global.json`/package pins, tenant provisioning, migrations and reset/cleanup workflow.
   - [x] SDK and central package pins are linked from the [README resource seams](../../README.md#resource-and-implementation-seams) to [`global.json`](../../global.json) and [`Directory.Packages.props`](../../Directory.Packages.props).
   - [x] The shared two-bank registry, per-context databases and static provisioning boundary are documented in [tenant provisioning](../../README.md#two-bank-tenancy-and-local-provisioning) and the [context map](../architecture/core-banking-context-map.md#persistence-and-tenant-boundary).

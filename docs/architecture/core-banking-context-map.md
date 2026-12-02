@@ -47,9 +47,9 @@ uses `accounts-demobank` and `accounts-harborcu`; Finance uses
 their own corresponding per-bank databases as well. The same canonical tenant
 registry supplies each context's database mapping. See the [README tenant
 provisioning table](../../README.md#two-bank-tenancy-and-local-provisioning)
-and the [Party](../../src/CoreBanking.Party.Api/Persistence/MartenConfiguration.cs),
+and the [Party](../../src/CoreBanking.Party.Service/Persistence/MartenConfiguration.cs),
 [Products](../../src/CoreBanking.Products.Service/Persistence/MartenConfiguration.cs),
-[Accounts](../../src/CoreBanking.Accounts.Api/Persistence/MartenConfiguration.cs),
+[Accounts](../../src/CoreBanking.Accounts.Service/Persistence/MartenConfiguration.cs),
 [Accruals](../../src/CoreBanking.Accruals.Service/Persistence/MartenConfiguration.cs)
 and [Finance](../../src/CoreBanking.Finance.Service/Persistence/MartenConfiguration.cs)
 Marten configurations.

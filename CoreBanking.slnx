@@ -6,10 +6,10 @@
     <Project Path="tests/CoreBanking.LoadTests.Worker/CoreBanking.LoadTests.Worker.csproj" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
+    <Project Path="src/CoreBanking.Accounts.Service/CoreBanking.Accounts.Service.csproj" />
     <Project Path="src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
     <Project Path="src/CoreBanking.Contracts.Abstractions/CoreBanking.Contracts.Abstractions.csproj" />
-    <Project Path="src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" />
+    <Project Path="src/CoreBanking.Party.Service/CoreBanking.Party.Service.csproj" />
     <Project Path="src/CoreBanking.Portal/CoreBanking.Portal.csproj" />
     <Project Path="src/CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
     <Project Path="src/CoreBanking.Processes/CoreBanking.Processes.csproj" />

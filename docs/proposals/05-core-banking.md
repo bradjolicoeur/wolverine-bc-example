@@ -22,9 +22,9 @@ Each context is an independently deployable service with its own Marten configur
 
 | Context / service | Responsibilities and owned data | Marten/Postgres boundary |
 |---|---|---|
-| **Party & Onboarding** (`Party.Api`) | Own synthetic customer/organization identity, consent, onboarding case and simulated KYC decision; publish whether a party may hold an account. | One `party-{tenant}` DB per bank; `Party` and `OnboardingCase` streams plus onboarding status projection. |
+| **Party & Onboarding** (`Party.Service`) | Own synthetic customer/organization identity, consent, onboarding case and simulated KYC decision; publish whether a party may hold an account. | One `party-{tenant}` DB per bank; `Party` and `OnboardingCase` streams plus onboarding status projection. |
 | **Product Catalog** (`Products.Service`) | Own deposit product definitions, effective-dated rate/fee versions, product publication/retirement and immutable term snapshots. | One `products-{tenant}` DB per bank; `DepositProduct` streams and versioned product documents. |
-| **Deposit Accounts** (`Accounts.Api`) | Own account lifecycle, holds, deposit/withdrawal/fee/interest sub-ledger entries and account balance source events. | One `accounts-{tenant}` DB per bank; `DepositAccount` streams, `FundsHold` streams and account transaction projection. |
+| **Deposit Accounts** (`Accounts.Service`) | Own account lifecycle, holds, deposit/withdrawal/fee/interest sub-ledger entries and account balance source events. | One `accounts-{tenant}` DB per bank; `DepositAccount` streams, `FundsHold` streams and account transaction projection. |
 | **Interest & Fees** (`Accruals.Service`) | Own daily accrual batches, calculation inputs/results, capitalization runs and idempotent retry/reconciliation state. | One `accruals-{tenant}` DB per bank; `AccrualBatch`/`CapitalizationRun` streams and calculation snapshots. |
 | **General Ledger & Statements** (`Finance.Service`) | Own double-entry GL journals, period close/trial-balance projections and generated customer statement artifacts from published account facts. | One `finance-{tenant}` DB per bank; `GLJournalTransaction`, `AccountingPeriod` streams and async trial-balance/statement projections. |
 
@@ -131,9 +131,9 @@ src/
   CoreBanking.CritterWatchConsole/         # separate operator UI host, own Marten/Postgres DB
   CoreBanking.ServiceDefaults/             # health, telemetry, common host defaults only
   CoreBanking.Contracts/                   # versioned public integration DTOs
-  CoreBanking.Party.Api/                   # party onboarding and simulated KYC
+  CoreBanking.Party.Service/               # party onboarding and simulated KYC
   CoreBanking.Products.Service/            # product/rate/fee versions
-  CoreBanking.Accounts.Api/                # deposit account lifecycle and sub-ledger
+  CoreBanking.Accounts.Service/            # deposit account lifecycle and sub-ledger
   CoreBanking.Accruals.Service/            # scheduled batch calculations
   CoreBanking.Finance.Service/              # GL, period close and statement projections
   CoreBanking.DemoFixtures/                 # deterministic synthetic party/rule/batch data
@@ -146,6 +146,8 @@ src/
 ```
 
 Keep `ServiceDefaults` technical only; no shared persistence/domain libraries. Each service references `Wolverine.CritterWatch` 1.0.1 and has a unique `serviceQueueUri`; all point at the same `consoleQueueUri`. The console project references `CritterWatch` and `WolverineFx.RabbitMQ`, has its own database (not one of the business context stores), and registers the shared control queue. Set `EnableEventStoreExplorer = true` only where its access is appropriately protected. `JASPERFX__LICENSEKEY` is only needed for licensed operator actions; do not require it for read-only monitoring or basic app startup.
+
+The Accounts and Party project directories and project names use `.Service`. Their existing CLR namespaces, assembly names, and runtime service identities remain `CoreBanking.Accounts.Api` and `CoreBanking.Party.Api` for compatibility with persisted data and messages.
 
 ## Aspire resource topology
 

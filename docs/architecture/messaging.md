@@ -117,10 +117,10 @@ moving to Wolverine's error queue. Finance additionally retries its configured
 development fault and existing-stream collision; Accruals retries its configured
 development fault. Unknown-tenant and rejected-envelope policies move directly
 to the error queue. These policies are configured in each service's
-[Accounts](../../src/CoreBanking.Accounts.Api/Program.cs),
+[Accounts](../../src/CoreBanking.Accounts.Service/Program.cs),
 [Finance](../../src/CoreBanking.Finance.Service/Program.cs),
 [Accruals](../../src/CoreBanking.Accruals.Service/Program.cs),
-[Party](../../src/CoreBanking.Party.Api/Program.cs), and
+[Party](../../src/CoreBanking.Party.Service/Program.cs), and
 [Products](../../src/CoreBanking.Products.Service/Program.cs) `Program.cs`. Native RabbitMQ
 dead-lettering is disabled as this sample's explicit policy; this does not assert
 that RabbitMQ dead-letter exchanges are universally incompatible with Wolverine.
