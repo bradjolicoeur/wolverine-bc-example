@@ -1,8 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- Preserve persisted Marten and Wolverine CLR type identities while renaming the project. -->
+    <AssemblyName>CoreBanking.Accounts.Api</AssemblyName>
+    <RootNamespace>CoreBanking.Accounts.Api</RootNamespace>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
+    <ProjectReference Include="../CoreBanking.Accounts.Contracts/CoreBanking.Accounts.Contracts.csproj" />
     <ProjectReference Include="../CoreBanking.Party.Contracts/CoreBanking.Party.Contracts.csproj" />
-    <ProjectReference Include="../CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
+    <ProjectReference Include="../CoreBanking.Products.Contracts/CoreBanking.Products.Contracts.csproj" />
     <PackageReference Include="WolverineFx" />
     <PackageReference Include="WolverineFx.HealthChecks" />
     <PackageReference Include="WolverineFx.Marten" />
@@ -11,5 +17,6 @@
     <PackageReference Include="Marten" />
     <PackageReference Include="Wolverine.CritterWatch" />
     <PackageReference Include="WolverineFx.Http" />
+    <PackageReference Include="WolverineFx.Http.Marten" />
   </ItemGroup>
 </Project>

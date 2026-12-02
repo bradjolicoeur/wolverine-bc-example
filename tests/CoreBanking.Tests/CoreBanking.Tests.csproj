@@ -20,8 +20,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CoreBanking.AppHost/CoreBanking.AppHost.csproj" />
-    <ProjectReference Include="../../src/CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" Aliases="global,AccountsApi" />
-    <ProjectReference Include="../../src/CoreBanking.Party.Api/CoreBanking.Party.Api.csproj" Aliases="global,PartyApi" />
+    <ProjectReference Include="../../src/CoreBanking.Accounts.Service/CoreBanking.Accounts.Service.csproj" Aliases="global,AccountsApi" />
+    <ProjectReference Include="../../src/CoreBanking.Party.Service/CoreBanking.Party.Service.csproj" Aliases="global,PartyApi" />
     <ProjectReference Include="../../src/CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
     <ProjectReference Include="../../src/CoreBanking.Portal/CoreBanking.Portal.csproj" Aliases="global,PortalService" />

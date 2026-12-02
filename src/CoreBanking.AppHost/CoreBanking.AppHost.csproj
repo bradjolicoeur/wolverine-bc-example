@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" IsAspireProjectResource="false" />
-    <ProjectReference Include="../CoreBanking.Accounts.Api/CoreBanking.Accounts.Api.csproj" />
+    <ProjectReference Include="../CoreBanking.Accounts.Service/CoreBanking.Accounts.Service.csproj" />
     <ProjectReference Include="../CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
     <ProjectReference Include="../CoreBanking.CritterWatchConsole/CoreBanking.CritterWatchConsole.csproj" />
     <ProjectReference Include="../CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
@@ -24,6 +24,6 @@
     <PackageReference Include="Aspire.Hosting.Keycloak" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\CoreBanking.Party.Api\CoreBanking.Party.Api.csproj" />
+    <ProjectReference Include="..\CoreBanking.Party.Service\CoreBanking.Party.Service.csproj" />
   </ItemGroup>
 </Project>

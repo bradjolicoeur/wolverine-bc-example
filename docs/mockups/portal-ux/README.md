@@ -34,7 +34,7 @@ Presenter overview’s links open independent fixture windows using `#role=...&p
 
 ## Business-calendar honesty and real inputs
 
-Evidence read: Finance `TriggerEndOfDay.cs`, `GetEndOfDayRun.cs`, `CloseAccountingPeriodEndpoint.cs`, `IssueStatementEndpoint.cs`, `AccountingPeriodCloseHandler.cs`, `StatementIssuance.cs`; Accruals `RunDailyAccrualEndpoint.cs`, `TriggerMonthEndCapitalization.cs`, `ScheduledBankDay.cs`; Accounts deposit/withdrawal endpoints; Portal `PortalHttp.cs` allowlist and `Program.cs` role mappings.
+Evidence read: Finance `TriggerEndOfDayEndpoint.cs`, `GetEndOfDayRunEndpoint.cs`, `CloseAccountingPeriodEndpoint.cs`, `IssueStatementEndpoint.cs`, `AccountingPeriodCloseHandler.cs`, `StatementIssuance.cs`; Accruals `RunDailyAccrualEndpoint.cs`, `TriggerMonthEndCapitalizationEndpoint.cs`, `ScheduledBankDayHandler.cs`; Accounts deposit/withdrawal endpoints; Portal `PortalHttp.cs` allowlist and `Program.cs` role mappings.
 
 | Step | Existing downstream input / actual behavior | UI implications |
 |---|---|---|

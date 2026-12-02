@@ -262,7 +262,7 @@ already-open account's terms.
 implementation has no per-rule frequency field and assesses every copied fee
 rule once per daily accrual run.
 
-The implementation evidence is in [Party eligibility handlers](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/PartyEligibleHandler.cs),
-[ineligible handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/PartyIneligibleHandler.cs),
-[product catalog handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/ProductVersionPublishedHandler.cs),
-and [account opening handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Api/Features/OpenAccount.cs).
+The implementation evidence is in [Party eligibility handlers](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Service/Features/PartyEligibility/PartyEligibleHandler.cs),
+[ineligible handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Service/Features/PartyEligibility/PartyIneligibleHandler.cs),
+[product catalog handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Service/Features/ProductCatalog/ProductVersionPublishedHandler.cs),
+and [account opening handler](https://github.com/bradjolicoeur/wolverine-bc-example/blob/main/src/CoreBanking.Accounts.Service/Features/Accounts/OpenAccountEndpoint.cs).

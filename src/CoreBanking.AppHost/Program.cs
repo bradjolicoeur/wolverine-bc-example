@@ -84,7 +84,7 @@ var console = builder.AddProject<Projects.CoreBanking_CritterWatchConsole>("crit
     .WithEnvironment("ServiceProvenance__BrokerUserId", "critterwatch")
     .WaitFor(consoleDb).WaitFor(rabbit);
 
-var accounts = builder.AddProject<Projects.CoreBanking_Accounts_Api>("accounts-api")
+var accounts = builder.AddProject<Projects.CoreBanking_Accounts_Service>("accounts-api")
     .WithHttpEndpoint(port: 18081, name: "http")
     .WithHttpHealthCheck("/health")
     .WithReference(accountsMaster).WithReference(accountsRabbit, connectionName: "rabbitmq")
@@ -102,7 +102,7 @@ var finance = builder.AddProject<Projects.CoreBanking_Finance_Service>("finance-
     .WithEnvironment("ServiceProvenance__BrokerUserId", "finance-service")
     .WaitFor(financeMaster).WaitFor(rabbit).WaitFor(console);
 
-var party = builder.AddProject<Projects.CoreBanking_Party_Api>("party-api")
+var party = builder.AddProject<Projects.CoreBanking_Party_Service>("party-api")
     .WithHttpEndpoint(port: 18085, name: "http")
     .WithHttpHealthCheck("/health")
     .WithReference(partyMaster).WithReference(partyRabbit, connectionName: "rabbitmq")

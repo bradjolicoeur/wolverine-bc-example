@@ -766,12 +766,13 @@ This supersedes the shared `CoreBanking.Contracts` convention. See the
 infrastructure boundaries, and the [ownership table and producer/consumer
 matrix](docs/architecture/messaging.md) for contract routing.
 
-Accounts slices include `Features/OpenAccount.cs`, `GetAccount.cs`, `Ping.cs`
-and separate `OpenTenantAccount.cs` / `GetTenantAccount.cs` scoped endpoints.
+Accounts slices include `Features/Accounts/OpenAccountEndpoint.cs`,
+`GetAccountEndpoint.cs`, `Features/PingEndpoint.cs` and separate
+`OpenTenantAccountEndpoint.cs` / `GetTenantAccountEndpoint.cs` scoped endpoints.
 Finance period, trial-balance and statement APIs live in `Features/`; the
-Accruals daily trigger lives in `Features/RunDailyAccrualEndpoint.cs`.
-Finance diagnostics live in `Features/GetJournalDiagnostics.cs`; its
-`Features/RejectedBankEnvelope.cs` owns the infrastructure-only rejection handler.
+Accruals daily trigger lives in `Features/DailyAccrual/RunDailyAccrualEndpoint.cs`.
+Finance diagnostics live in `Features/GeneralLedger/GetJournalDiagnosticsEndpoint.cs`;
+`Features/Messaging/RejectedBankEnvelopeHandler.cs` handles infrastructure-only rejection.
 The existing Finance `AccountOpenedHandler.cs` owns one integration handler.
 OpenAccount uses Wolverine's built-in `Before` convention (no FluentValidation
 package): invalid amounts/currency return **400 ValidationProblemDetails** with
