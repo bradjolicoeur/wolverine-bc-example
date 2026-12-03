@@ -711,19 +711,18 @@ remains the local shared-credential boundary described above, not signed delegat
 
 ## Development load testing
 
-Start the Development-only DFrame harness with
+Start the Development-only, opt-in Aspire topology with
 `dotnet run --project src/CoreBanking.AppHost -- --LoadTesting:Enabled=true`.
-Aspire automatically runs the **C# token refresh and seeder** (.NET 10; no Python
-required for preparation), then
-starts workers only after successful preparation. **Measured load remains manual.**
-When no `LoadTesting:SeedSet` is supplied, each AppHost launch creates one fresh
-seed set for its automatic preparation job; retries within that launch reuse it.
-The `loadtest-seed` log's manifest path identifies the exact set for recovery. A
-new launch creates a new bounded account pool even if the database persists; set
-`LoadTesting:SeedSet=<name>` explicitly when you intend to reuse a pool on the same
-live database. Never delete stale manifests. See the [local load-test
-guide](docs/validation/dframe-load-testing.md) for credential provisioning, startup
-settings, readiness logs, recovery, bounded workloads, and ledger reconciliation.
+Aspire runs the **C# token refresh and seeder** (.NET 10; no Python required for
+preparation), then starts the controller and k6 only after successful preparation.
+k6 idles until a bounded workload is manually submitted through the launcher;
+startup does not send measured banking traffic. Without `LoadTesting:SeedSet`,
+each AppHost launch creates one fresh seed set; retries within that launch reuse it.
+The `loadtest-seed` log's manifest identifies the exact set for recovery. A new
+launch creates a new bounded account pool even if the database persists; set
+`LoadTesting:SeedSet=<name>` explicitly to reuse a pool on the same live database.
+Never delete stale manifests. See the [local k6 load-test guide](docs/validation/k6-load-testing.md)
+for credentials, settings, readiness, recovery, bounded workloads, and dashboards.
 
 ## Tests and CI
 

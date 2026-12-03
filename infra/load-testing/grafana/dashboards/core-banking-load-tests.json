@@ -2,8 +2,8 @@
   "id": null,
   "uid": "core-banking-load-tests",
   "title": "Core banking load tests",
-  "description": "DFrame closed-loop full-journey scenarios. EOD panels measure audit-job persistence only; no panel represents full end-of-day business processing. Missing series remain No data.",
-  "tags": ["core-banking", "load-testing", "dframe"],
+  "description": "k6 closed-loop full-journey scenarios. EOD panels measure audit-job persistence only; no panel represents full end-of-day business processing. Missing series remain No data.",
+  "tags": ["core-banking", "load-testing", "k6"],
   "timezone": "browser",
   "schemaVersion": 41,
   "version": 1,
@@ -42,14 +42,14 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Logical operations by stage",
-      "description": "Closed-loop workload executions, accepted requests and exact business completion. EOD audit persistence is not full EOD processing.",
+      "title": "Completed logical operations",
+      "description": "Successfully completed closed-loop logical operations. EOD audit persistence is not full EOD processing.",
       "datasource": { "type": "prometheus", "uid": "corebanking-prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "targets": [
         {
-          "expr": "sum by (workflow, stage) (rate(loadtest_operations_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))",
-          "legendFormat": "{{workflow}} / {{stage}}",
+          "expr": "sum by (workflow, outcome) (rate(loadtest_operations_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))",
+          "legendFormat": "{{workflow}} / {{outcome}}",
           "refId": "A"
         }
       ],
@@ -60,17 +60,17 @@
       "id": 2,
       "type": "timeseries",
       "title": "Full observed business latency (p95)",
-      "description": "Deposit: submission to Finance journal and Accounts transaction projection. EOD: submission to persisted audit job. Closed-loop only; unresolved work is excluded, so inspect failures and outstanding work beside this panel.",
+      "description": "Deposit: submission to Finance journal and Accounts transaction projection. EOD: submission to persisted audit job. Closed-loop only; inspect failed operations beside this panel.",
       "datasource": { "type": "prometheus", "uid": "corebanking-prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, workflow, stage) (rate(loadtest_business_duration_seconds_bucket{tenant=~\"$tenant\",workflow=~\"$workflow\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, workflow, stage) (rate(loadtest_business_duration_milliseconds_bucket{tenant=~\"$tenant\",workflow=~\"$workflow\"}[5m])))",
           "legendFormat": "{{workflow}} / {{stage}}",
           "refId": "A"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
       "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
     },
     {
@@ -93,15 +93,12 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Unresolved, cancelled and failed work",
-      "description": "Outstanding and oldest age are worker-wide gauges across ALL tenants/workflows, unaffected by those filters. Failure/cancellation counters follow the filters. Gauges reset with a worker restart; reconcile the append-only ledger first.",
+      "title": "Failed logical operations",
+      "description": "k6 operations that did not reach their exact business completion condition. Compare with successful operations and inspect the failure outcome labels.",
       "datasource": { "type": "prometheus", "uid": "corebanking-prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
       "targets": [
-        { "expr": "sum(loadtest_outstanding)", "legendFormat": "all workers outstanding (all tenants/workflows)", "refId": "A" },
-        { "expr": "sum by (workflow) (rate(loadtest_cancelled_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[5m]))", "legendFormat": "{{workflow}} cancelled/s", "refId": "B" },
-        { "expr": "sum by (workflow, outcome) (rate(loadtest_operation_failures_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[5m]))", "legendFormat": "{{workflow}} failure / {{outcome}}", "refId": "C" },
-        { "expr": "max(loadtest_outstanding_oldest_age_seconds)", "legendFormat": "oldest unresolved age (all tenants/workflows)", "refId": "D" }
+        { "expr": "sum by (workflow, outcome) (rate(loadtest_operation_failures_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))", "legendFormat": "{{workflow}} / {{outcome}}", "refId": "A" }
       ],
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
@@ -139,33 +136,15 @@
       "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "timeseries",
-      "title": "Generator / controller process resources",
-      "description": "CPU is consumed cores, not percent. Resource labels identify process role and service. Runtime GC/thread-pool instruments are available only when emitted by the installed .NET runtime instrumentation.",
+      "title": "Completion observer activity",
+      "description": "Observer requests and errors make completion-check traffic visible. Observer traffic is separate from the business requests under test.",
       "datasource": { "type": "prometheus", "uid": "corebanking-prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
       "targets": [
-        { "expr": "sum by (service_name, component_role, worker_slot) (rate(loadtest_process_cpu_time_seconds_total{component_role=~\"generator|controller\"}[1m]))", "legendFormat": "{{service_name}} {{component_role}} slot={{worker_slot}} CPU cores", "refId": "A" },
-        { "expr": "loadtest_process_memory_bytes{component_role=~\"generator|controller\"}", "legendFormat": "{{service_name}} {{component_role}} slot={{worker_slot}} RSS", "refId": "B" },
-        { "expr": "sum by (service_name, component_role) (process_runtime_dotnet_gc_heap_size_bytes{component_role=~\"generator|controller\"})", "legendFormat": "{{service_name}} GC heap", "refId": "C" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
-    },
-    {
-      "id": 8,
-      "type": "timeseries",
-      "title": "Completion observer and exporter health",
-      "description": "Observer traffic and last successful poll age make observation overhead/staleness visible. Collector refused/dropped metrics are exporter health, not zero-success indicators.",
-      "datasource": { "type": "prometheus", "uid": "corebanking-prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
-      "targets": [
         { "expr": "sum by (workflow) (rate(loadtest_observer_requests_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))", "legendFormat": "{{workflow}} observer requests/s", "refId": "A" },
-        { "expr": "sum by (workflow) (rate(loadtest_observer_errors_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))", "legendFormat": "{{workflow}} observer errors/s", "refId": "B" },
-        { "expr": "max by (service_name, worker_slot) (loadtest_observer_last_success_age_seconds)", "legendFormat": "{{service_name}} slot={{worker_slot}} last success age", "refId": "C" },
-        { "expr": "sum(rate(otelcol_exporter_enqueue_failed_metric_points[5m]))", "legendFormat": "Collector enqueue failures/s", "refId": "D" },
-        { "expr": "sum(rate(otelcol_receiver_refused_metric_points[5m]))", "legendFormat": "Collector refused points/s", "refId": "E" }
+        { "expr": "sum by (workflow) (rate(loadtest_observer_errors_total{tenant=~\"$tenant\",workflow=~\"$workflow\"}[1m]))", "legendFormat": "{{workflow}} observer errors/s", "refId": "B" }
       ],
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }

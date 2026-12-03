@@ -1,5 +1,6 @@
 using CoreBanking.ServiceDefaults;
 using Microsoft.Extensions.Hosting;
+using System.Security.Cryptography;
 
 var builder = DistributedApplication.CreateBuilder(args);
 var tenants = new BankTenantRegistry(BankTenantRegistry.DevelopmentBanks);
@@ -264,27 +265,25 @@ if (loadTestingEnabled)
         .WithHttpHealthCheck("/api/health", endpointName: "http")
         .WaitFor(prometheus);
 
-    var controller = builder.AddProject<Projects.CoreBanking_LoadTests_Controller>("dframe-controller", options =>
+    var controller = builder.AddProject<Projects.CoreBanking_LoadTests_Controller>("loadtest-controller", options =>
         {
             options.ExcludeKestrelEndpoints = true;
             options.ExcludeLaunchProfile = true;
         })
-        // DFrame binds the two explicit Kestrel listeners; DCP must not reserve their ports.
         .WithEndpoint(port: 7312, targetPort: 7312, scheme: "http", name: "http", isProxied: false)
+        .WithEndpoint(port: 7313, targetPort: 7312, scheme: "http", name: "control")
         .WithUrlForEndpoint("http", url => { url.Url = "/launch"; url.DisplayText = "Launch load test"; })
-        .WithEndpoint(port: 7313, targetPort: 7313, scheme: "http", name: "worker-control", isProxied: false)
         .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
         .WithEnvironment("LoadTesting__Enabled", "true")
         .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
         .WithEnvironment("Kestrel__Endpoints__Http__Url", "http://localhost:7312")
         .WithEnvironment("Kestrel__Endpoints__Http__Protocols", "Http1")
-        .WithEnvironment("Kestrel__Endpoints__Grpc__Url", "http://localhost:7313")
-        .WithEnvironment("Kestrel__Endpoints__Grpc__Protocols", "Http2")
-        .WithEnvironment("OTEL_SERVICE_NAME", "dframe-controller")
+        .WithEnvironment("OTEL_SERVICE_NAME", "loadtest-controller")
         .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.namespace=corebanking,component_role=controller");
 
     var preparation = loadTestPreparation!;
     var root = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
+    var controlKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var tellerPassword = builder.AddParameter("loadtest-teller-password",
         () => builder.Configuration["Parameters:loadtest-teller-password"] ??
               CoreBanking.AppHost.LoadTestingFixtureCredentials.ReadPassword(root, preparation.Tenant, "teller"),
@@ -308,41 +307,44 @@ if (loadTestingEnabled)
         .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
         .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.namespace=corebanking,component_role=sut");
 
-    var workerCount = int.TryParse(builder.Configuration["LoadTesting:WorkerCount"], out var configuredWorkerCount)
-        ? configuredWorkerCount
-        : 1;
-    if (workerCount is < 1 or > 4)
-        throw new InvalidOperationException("LoadTesting:WorkerCount must be between 1 and 4.");
     controller
         .WithEnvironment("LoadTesting__RepositoryRoot", root)
         .WithEnvironment("LoadTesting__Tenant", preparation.Tenant)
         .WithEnvironment("LoadTesting__SeedSet", preparation.SeedSet)
         .WithEnvironment("LoadTesting__TokenFilePath", preparation.TokenFilePath)
-        .WithEnvironment("LoadTesting__WorkerCount", workerCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        .WithEnvironment("LoadTesting__ControlKey", controlKey)
         .WithEnvironment("LOADTEST_TELLER_PASSWORD", tellerPassword)
-        .WithEnvironment("LOADTEST_OPERATIONS_PASSWORD", operationsPassword);
-    for (var slot = 1; slot <= workerCount; slot++)
-    {
-        builder.AddProject<Projects.CoreBanking_LoadTests_Worker>($"dframe-worker-{slot}")
-            .WithEnvironment("DFrame__ControllerAddress", controller.GetEndpoint("worker-control"))
-            .WithEnvironment("LoadTesting__Enabled", "true")
-            .WithEnvironment("LoadTesting__WorkerSlot", slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .WithEnvironment("LoadTesting__WorkerCount", workerCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
-            .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES",
-                "service.namespace=corebanking,component_role=generator,worker_slot=" +
-                slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .WithEnvironment("OTEL_SERVICE_NAME",
-                "dframe-worker-" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .WithEnvironment("LoadTesting__AccountsBaseAddress", "http://localhost:18081")
-            .WithEnvironment("LoadTesting__FinanceBaseAddress", "http://localhost:18082")
-            .WithEnvironment("LoadTesting__OtlpEndpoint", "http://localhost:14317")
-            .WithEnvironment("LoadTesting__ArtifactDirectory", Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../artifacts/load-tests")))
-            .WithEnvironment("LoadTesting__TokenFilePath", preparation.TokenFilePath)
-            .WithReference(accounts).WithReference(finance)
-            .WaitFor(accounts).WaitFor(finance).WaitFor(controller).WaitFor(otelCollector)
-            .WaitForCompletion(seed, exitCode: 0);
-    }
+        .WithEnvironment("LOADTEST_OPERATIONS_PASSWORD", operationsPassword)
+        .WaitForCompletion(seed, exitCode: 0);
+
+    var k6Scripts = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../../tests/CoreBanking.LoadTests.K6"));
+    var k6Reports = Path.Combine(root, "artifacts", "load-tests", "k6");
+    Directory.CreateDirectory(k6Reports);
+    builder.AddK6("loadtest-k6")
+        .WithBindMount(k6Scripts, "/scripts", isReadOnly: true)
+        .WithBindMount(k6Reports, "/reports")
+        .WithScript("/scripts/load-test.js")
+        .WithReference(controller.GetEndpoint("control"))
+        .WithReference(accounts.GetEndpoint("http"))
+        .WithReference(finance.GetEndpoint("http"))
+        .WithReference(otelCollector.GetEndpoint("otlp-grpc"))
+        .WithEnvironment("LOADTEST_CONTROL_URL", controller.GetEndpoint("control"))
+        .WithEnvironment("LOADTEST_CONTROL_KEY", controlKey)
+        .WithEnvironment("LOADTEST_ACCOUNTS_URL", accounts.GetEndpoint("http"))
+        .WithEnvironment("LOADTEST_FINANCE_URL", finance.GetEndpoint("http"))
+        .WithEnvironment("K6_WEB_DASHBOARD", "true")
+        .WithEnvironment("K6_WEB_DASHBOARD_EXPORT", "/reports/k6-summary.html")
+        .WithEnvironment("K6_OUT", "opentelemetry")
+        .WithEnvironment("K6_OTEL_GRPC_EXPORTER_ENDPOINT", "loadtest-otel-collector:4317")
+        .WithEnvironment("K6_OTEL_GRPC_EXPORTER_INSECURE", "true")
+        .WithHttpEndpoint(port: 5665, targetPort: 5665, name: "dashboard", isProxied: false)
+        .WithUrlForEndpoint("dashboard", url => url.DisplayText = "K6 dashboard")
+        .WithK6OtlpEnvironment()
+        .WaitFor(controller)
+        .WaitFor(accounts)
+        .WaitFor(finance)
+        .WaitFor(otelCollector)
+        .WaitForCompletion(seed, exitCode: 0);
 }
 
 builder.Build().Run();

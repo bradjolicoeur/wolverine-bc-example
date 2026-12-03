@@ -1,16 +1,8 @@
 # Proposal: DFrame load testing with Aspire, OpenTelemetry, and Grafana
 
-> **Implementation status:** A first opt-in local version has been added in this
-> worktree. It includes isolated DFrame controller/worker projects, two bounded
-> closed-loop workflows, an append-only result ledger, metrics and provisioned
-> dashboards. An isolated smoke verified controller UI/static assets, one
-> connected worker over HTTP/2, no automatic execution, Collector health, and
-> scraped controller/worker process CPU/RSS metrics. Prometheus/Grafana
-> provisioning loaded and all 23 panel queries parsed. This does not satisfy
-> every proposal validation gate: end-to-end banking workload correctness,
-> SUT and RabbitMQ/Wolverine/Marten metric families, cancellation under DFrame,
-> repeatability, and performance calibration remain unverified. See the
-> [run guide](../validation/dframe-load-testing.md).
+> **Superseded:** DFrame was replaced by the opt-in Aspire-hosted k6 harness.
+> This file records historical DFrame research and design only; do not use it as
+> current run instructions. See the [k6 load-test guide](../validation/k6-load-testing.md).
 
 **Author:** Architect · **Requested by:** Brad Jolicoeur · **Researched:** 2026-11-16
 
@@ -167,7 +159,7 @@ Use a bounded polling observer to measure POST start → matching GET 200. A tim
 - Use existing `demobank` and `harborcu` allowlists/issuers from [BankTenantRegistry](../../src/CoreBanking.ServiceDefaults/BankTenantRegistry.cs); never select a tenant database from unchecked input. Verify `aud=core-banking-api`, issuer, roles and tenant claims using [BankAuthentication](../../src/CoreBanking.ServiceDefaults/BankAuthentication.cs).
 - Seed a synthetic eligible Party, published effective Product/currency/version, then open a **bounded pool** of accounts via public APIs. Follow the account walkthrough’s exact eligibility polling gates, including Accounts’ local broker-fed models. Party/Product setup and initial Finance journals must settle before measurement.
 - Do not create an account per iteration: display references are capped at **9,999 per tenant** in [OpenTenantAccount](../../src/CoreBanking.Accounts.Service/Features/Accounts/OpenTenantAccountEndpoint.cs). Initial uniform account-pool distribution distinguishes general throughput from contention. A separate named “hot-account” profile deliberately measures optimistic-concurrency pressure. Account histories/read models grow, so pin starting stream lengths and operation counts.
-- Use existing local human fixture authentication for Teller and Operations/FinanceRead. The first implementation prompts for credentials outside measurement and atomically saves tokens to a user-only file outside the repository; workers reload snapshots without restarting disposable Keycloak (see the [run guide](../validation/dframe-load-testing.md)). Local issuer/tenant/expiry decoding is only a sanity check; API authentication remains authoritative. EOD’s server-side Finance service token acquisition **is** part of admission cost. Never print tokens, read `.env`, put secrets in manifests, or bypass provenance by injecting broker messages.
+- Use existing local human fixture authentication for Teller and Operations/FinanceRead. The original DFrame design called for credential entry outside measurement and atomically saved tokens in a user-only file outside the repository; the current k6 flow is documented in the [run guide](../validation/k6-load-testing.md). Local issuer/tenant/expiry decoding is only a sanity check; API authentication remains authoritative. EOD’s server-side Finance service token acquisition **is** part of admission cost. Never print tokens, read `.env`, put secrets in manifests, or bypass provenance by injecting broker messages.
 - Prefer cached, bounded `SocketsHttpHandler` clients and explicit timeouts; no new HttpClient per iteration. Existing ServiceDefaults applies a standard resilience handler to default clients: isolate load clients from automatic retry/rate-limiting policies. One deliberate idempotent recovery policy must be visible in attempts/retries; otherwise offered load and 5xx rates are misleading.
 - Per logical operation, allocate a stable key such as `load-v1:<worker-slot>:<operation-number>:<nonce>` within the 128-character printable limit. Store key → returned transaction/job ID in a bounded on-disk ledger under `artifacts/load-tests/<run>/` (proposed). Run/transaction IDs belong in that ledger and sampled traces, not metric labels.
 - HTTP `traceparent` follows W3C tracing. Preserve existing business correlation/provenance conventions; do not equate a business GUID with a trace ID. Verify propagation through the custom Rabbit mappers. No account IDs, tokens, or arbitrary baggage in metrics.
@@ -437,28 +429,15 @@ Add a concise run/interpretation guide under `docs/validation/` and update the p
 
 Research used upstream README, tagged source/project targets, release metadata and current master revision; current repository endpoints, queue routing, handlers, projections, authentication, fixtures, reset docs, AppHost and telemetry configuration; and official Aspire/OTEL/RabbitMQ/Prometheus/Grafana/Marten/Wolverine documentation linked above.
 
-The first local implementation now exists in this worktree. DFrame controller and
-worker projects use MessagePack 3.1.12 in isolation; AppHost, services, and the
-central package pin retain 2.5.307. Load mode is Development-only, opt-in, and
-does not launch traffic automatically. The implemented scenarios are closed-loop:
-deposit admission through matching Finance journal and Accounts transaction
-visibility, and Finance EOD admission through exact audit-job persistence only.
-The latter is **not** full EOD business processing.
+The historical DFrame implementation described when this proposal was written
+has been removed. The current Aspire topology runs k6 in closed-loop mode with a
+bounded controller, manual-only dispatch, deposit visibility checks, and EOD
+audit-job persistence checks; the latter is **not** full EOD business
+processing. Its token, seeding, operational, and dashboard behavior is
+documented in the [k6 load-test guide](../validation/k6-load-testing.md).
 
-The worker and AppHost have built successfully; six focused load-test tests
-pass. The final project assets retain MessagePack 2.5.307 in AppHost/tests and
-3.1.12 in each DFrame process. An isolated runtime smoke confirmed the controller
-UI returns HTTP 200, one worker connects over the explicit HTTP/2 control port,
-the controller is idle with zero results, and the 0.140.0 Collector exports
-controller/worker process CPU/RSS series at its Prometheus endpoint. This smoke used dummy
-credentials and generated no banking requests.
-
-Prometheus/Grafana provisioning loaded in containers and all 23 dashboard
-PromQL expressions parsed successfully; collector scrape targets were healthy.
-RabbitMQ targets were down because no banking topology was started, and
-RabbitMQ/Wolverine/Marten metric families remain unverified. Actual deposit/EOD
-business requests, DFrame cancellation/partial-run reconciliation, repeatability,
-and performance calibration remain unverified. No actual banking load was
-executed and no benchmark or overhead claim is made. Strict open-model
-scheduling, remote workers, automatic fixture seeding, and calibration remain
-later work.
+The current focused load-testing suite passes 90 tests and the Aspire AppHost
+builds with no warnings. These checks do not prove live Keycloak signature
+validation, container networking, full banking startup, measured business
+requests, or performance characteristics. No live banking load or benchmark
+claim is made.

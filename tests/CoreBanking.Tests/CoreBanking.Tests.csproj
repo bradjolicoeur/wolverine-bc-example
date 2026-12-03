@@ -30,8 +30,6 @@
     <ProjectReference Include="../../src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" Aliases="global,ProductsService" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Exercise worker logic without loading its DFrame/MessagePack 3 runtime into the Aspire test host. -->
-    <Compile Include="../CoreBanking.LoadTests.Worker/LoadTest*.cs" Link="LoadTesting/Worker/%(Filename)%(Extension)" />
     <Compile Include="../CoreBanking.LoadTests.Controller/LoadTestLauncher.cs" Link="LoadTesting/Controller/LoadTestLauncher.cs" />
     <Compile Include="../../scripts/load-testing/seed.cs" Link="LoadTesting/Seed.cs" />
     <Compile Include="../../scripts/load-testing/refresh_tokens.cs" Link="LoadTesting/RefreshTokens.cs" />

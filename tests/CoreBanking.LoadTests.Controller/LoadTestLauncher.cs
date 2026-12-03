@@ -5,7 +5,7 @@ using CoreBanking.DemoFixtures;
 namespace CoreBanking.LoadTests.Controller;
 
 internal sealed record LoadTestLaunchSettings(
-    string Tenant, string RepositoryRoot, string TokenFilePath, string SeedSet, int WorkerCount)
+    string Tenant, string RepositoryRoot, string TokenFilePath, string SeedSet, string ControlKey)
 {
     public SeedInputs ReadSeed()
     {
@@ -19,7 +19,7 @@ internal sealed record LoadTestLaunchSettings(
         var ready = json.RootElement.GetProperty("ready");
         var date = ready.GetProperty("businessDate").GetString();
         var accounts = ready.GetProperty("accountIds").GetString()!.Split(',');
-        if (config.GetProperty("version").GetString() != "dframe-seed-v1" ||
+        if (config.GetProperty("version").GetString() is not ("dframe-seed-v1" or "loadtest-seed-v1") ||
             config.GetProperty("tenantId").GetString() != Tenant ||
             config.GetProperty("seedSet").GetString() != SeedSet ||
             config.GetProperty("businessDate").GetString() != date ||
@@ -37,16 +37,31 @@ internal sealed record LoadTestLaunchSettings(
 }
 
 internal sealed record SeedInputs(string BusinessDate, string AccountIds);
-internal sealed record LaunchRequest(string Ticket, string Workload, string Requests, string Concurrency, string Workers, string Amount);
-internal sealed record BoundedRun(string Workload, int Requests, int Concurrency, int Workers, KeyValuePair<string, string?>[] Parameters);
+internal sealed record LaunchRequest(string Ticket, string Workload, string Requests, string Concurrency, string Amount);
+internal sealed record BoundedRun(
+    string ExecutionId, string Workload, int Requests, int Concurrency, string Tenant,
+    string? AccountIds, string? Amount, string? BusinessDate);
 internal sealed record LaunchResult(int StatusCode, string Message);
+internal sealed record LoadTestProgress(string? ExecutionId, string? Workload, int Requested, int Completed, int Failed);
+internal sealed record K6WorkItem(
+    string ExecutionId, string OperationId, string Workload, string Tenant,
+    string IdempotencyKey, string? AccountId, string? Amount, string? BusinessDate,
+    string TellerToken, string OperationsToken);
+internal sealed record K6Stage(string Name, string? EntityId, string? AccountId, string? DetailCode);
+internal sealed record K6Completion(
+    string ExecutionId, string OperationId, string Workload, string Tenant,
+    string IdempotencyKey, string? EntityId, string? AccountId, bool Succeeded,
+    string? DetailCode, K6Stage[] Stages);
 
 internal interface ILoadTestDispatch
 {
     bool IsRunning { get; }
     int ConnectedWorkers { get; }
+    LoadTestProgress Progress { get; }
     bool HasWorkload(string name);
     bool Start(BoundedRun run);
+    K6WorkItem? Claim();
+    bool Complete(K6Completion completion);
 }
 
 internal sealed class LoadTestLauncher(LoadTestLaunchSettings settings, ILoadTestDispatch dispatcher,
@@ -66,17 +81,18 @@ internal sealed class LoadTestLauncher(LoadTestLaunchSettings settings, ILoadTes
         {
             if (input.Ticket != Ticket)
                 return new(409, "This form is stale or already submitted. Use the new form to start another run.");
-            if (dispatcher.IsRunning) return new(409, "A DFrame run is already active.");
+            if (dispatcher.IsRunning) return new(409, "A k6 run is already active.");
             var workload = input.Workload switch { "deposit" => Deposit, "eod" => Eod, _ => null };
             if (workload is null ||
                 !TryBound(input.Requests, 10_000, out var requests) ||
-                !TryBound(input.Concurrency, 32, out var concurrency) ||
-                !TryBound(input.Workers, settings.WorkerCount, out var workers))
-                return new(400, $"Select a workload, 1–10,000 requests, concurrency 1–32, and 1–{settings.WorkerCount} workers.");
-            if (dispatcher.ConnectedWorkers < workers || !dispatcher.HasWorkload(workload))
-                return new(409, "Requested DFrame workers are not ready. Check that loadtest-seed succeeded and the workers connected.");
+                !TryBound(input.Concurrency, 32, out var concurrency))
+                return new(400, "Select a workload, 1–10,000 requests, and concurrency 1–32.");
+            if (dispatcher.ConnectedWorkers < 1 || !dispatcher.HasWorkload(workload))
+                return new(409, "The k6 runner is not ready. Check that loadtest-seed succeeded and loadtest-k6 is healthy.");
 
-            var parameters = new List<KeyValuePair<string, string?>> { new("tenantId", settings.Tenant) };
+            string? accountIds = null;
+            string? amountValue = null;
+            string? businessDate = null;
             if (workload == Deposit)
             {
                 if (!decimal.TryParse(input.Amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
@@ -88,9 +104,9 @@ internal sealed class LoadTestLauncher(LoadTestLaunchSettings settings, ILoadTes
                 {
                     return new(409, "The current deposit seed manifest is missing or invalid. Check loadtest-seed in Aspire.");
                 }
-                parameters.Add(new("accountIds", seed.AccountIds));
-                parameters.Add(new("amount", amount.ToString("0.00", CultureInfo.InvariantCulture)));
-                parameters.Add(new("businessDate", seed.BusinessDate));
+                accountIds = seed.AccountIds;
+                amountValue = amount.ToString("0.00", CultureInfo.InvariantCulture);
+                businessDate = seed.BusinessDate;
             }
 
             try
@@ -109,20 +125,22 @@ internal sealed class LoadTestLauncher(LoadTestLaunchSettings settings, ILoadTes
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (dispatcher.IsRunning || dispatcher.ConnectedWorkers < workers || !dispatcher.HasWorkload(workload))
-                return new(409, "DFrame availability changed during preflight. This launch was not dispatched.");
+            if (dispatcher.IsRunning || dispatcher.ConnectedWorkers < 1 || !dispatcher.HasWorkload(workload))
+                return new(409, "k6 availability changed during preflight. This launch was not dispatched.");
 
             // Invalidate all forms issued before this dispatch, including retries after a very short run.
             Volatile.Write(ref ticket, NewTicket());
             try
             {
-                return dispatcher.Start(new(workload, requests, concurrency, workers, [.. parameters]))
-                    ? new(200, "Run dispatched. Open DFrame to watch results.")
-                    : new(409, "DFrame did not accept the start. Check its workers and active run.");
+                var run = new BoundedRun(Guid.NewGuid().ToString("N"), workload, requests, concurrency,
+                    settings.Tenant, accountIds, amountValue, businessDate);
+                return dispatcher.Start(run)
+                    ? new(200, "Run dispatched to k6. Open the K6 dashboard to watch results.")
+                    : new(409, "k6 did not accept the start. Check its runner and active run.");
             }
             catch (Exception)
             {
-                return new(503, "DFrame reported an error during dispatch. Check its current run before retrying.");
+                return new(503, "k6 reported an error during dispatch. Check its current run before retrying.");
             }
         }
         finally { launchLock.Release(); }
@@ -145,4 +163,154 @@ internal sealed class LoadTestLauncher(LoadTestLaunchSettings settings, ILoadTes
     private static string NewTicket() => Guid.NewGuid().ToString("N");
     private static bool TryBound(string input, int max, out int value) =>
         int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= 1 && value <= max;
+}
+
+internal sealed class K6Dispatch(Func<Dictionary<string, string>> readTokens) : ILoadTestDispatch
+{
+    private static readonly TimeSpan WorkerStaleAfter = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan OperationLease = TimeSpan.FromMinutes(2);
+    private readonly object sync = new();
+    private BoundedRun? run;
+    private int issued;
+    private int completed;
+    private int failed;
+    private int inFlight;
+    private DateTimeOffset lastHeartbeat;
+    private readonly Dictionary<string, (DateTimeOffset ClaimedAt, K6WorkItem? Work)> activeOperations = [];
+    private LoadTestProgress lastProgress = new(null, null, 0, 0, 0);
+
+    public bool IsRunning
+    {
+        get { lock (sync) { ExpireRun(); return run is not null; } }
+    }
+
+    public int ConnectedWorkers
+    {
+        get { lock (sync) return DateTimeOffset.UtcNow - lastHeartbeat <= WorkerStaleAfter ? 1 : 0; }
+    }
+
+    public LoadTestProgress Progress
+    {
+        get
+        {
+            lock (sync)
+            {
+                ExpireRun();
+                return lastProgress with { Completed = completed, Failed = failed };
+            }
+        }
+    }
+
+    public bool HasWorkload(string name) => name is LoadTestLauncher.Deposit or LoadTestLauncher.Eod;
+
+    public bool Start(BoundedRun next)
+    {
+        lock (sync)
+        {
+            ExpireRun();
+            if (run is not null || ConnectedWorkers == 0 || !HasWorkload(next.Workload)) return false;
+            run = next;
+            issued = completed = failed = inFlight = 0;
+            activeOperations.Clear();
+            lastProgress = new(next.ExecutionId, next.Workload, next.Requests, 0, 0);
+            return true;
+        }
+    }
+
+    public K6WorkItem? Claim()
+    {
+        BoundedRun current;
+        string operationId;
+        string? accountId = null;
+        string? amount = null;
+        string? businessDate = null;
+        lock (sync)
+        {
+            lastHeartbeat = DateTimeOffset.UtcNow;
+            ExpireRun();
+            if (run is null || issued >= run.Requests || inFlight >= run.Concurrency) return null;
+            current = run;
+            operationId = Guid.NewGuid().ToString("N");
+            if (current.Workload == LoadTestLauncher.Deposit)
+            {
+                var accounts = current.AccountIds!.Split(',');
+                accountId = accounts[issued % accounts.Length];
+                amount = current.Amount;
+                businessDate = current.BusinessDate;
+            }
+            issued++;
+            inFlight++;
+            activeOperations.Add(operationId, (DateTimeOffset.UtcNow, null));
+        }
+
+        try
+        {
+            var tokens = readTokens();
+            var work = new K6WorkItem(current.ExecutionId, operationId,
+                current.Workload == LoadTestLauncher.Deposit ? "deposit" : "eod", current.Tenant,
+                $"load-v1:k6:{Guid.NewGuid():N}", accountId, amount, businessDate,
+                tokens["Teller"], tokens["Operations"]);
+            lock (sync) activeOperations[operationId] = (DateTimeOffset.UtcNow, work);
+            return work;
+        }
+        catch
+        {
+            lock (sync)
+            {
+                activeOperations.Remove(operationId);
+                inFlight--;
+                var unissued = current.Requests - issued;
+                completed += unissued + 1;
+                failed++;
+                failed += unissued;
+                issued += unissued;
+                FinishIfDrained();
+            }
+            throw;
+        }
+    }
+
+    public bool Complete(K6Completion completion)
+    {
+        lock (sync)
+        {
+            if (run is null || completion.ExecutionId != run.ExecutionId ||
+                !activeOperations.TryGetValue(completion.OperationId, out var operation) ||
+                operation.Work is null || completion.Workload != operation.Work.Workload ||
+                completion.Tenant != operation.Work.Tenant ||
+                completion.IdempotencyKey != operation.Work.IdempotencyKey)
+                return false;
+            activeOperations.Remove(completion.OperationId);
+            inFlight--;
+            completed++;
+            if (!completion.Succeeded) failed++;
+            FinishIfDrained();
+            return true;
+        }
+    }
+
+    private void ExpireRun()
+    {
+        var expired = activeOperations.Where(pair => DateTimeOffset.UtcNow - pair.Value.ClaimedAt > OperationLease)
+            .Select(pair => pair.Key).ToArray();
+        foreach (var operationId in expired)
+        {
+            activeOperations.Remove(operationId);
+            inFlight--;
+            completed++;
+            failed++;
+        }
+        if (run is not null && inFlight == 0 && issued >= run.Requests)
+            run = null;
+        if (run is null && lastProgress.Requested > 0)
+            lastProgress = lastProgress with { Completed = completed, Failed = failed };
+    }
+
+    private void FinishIfDrained()
+    {
+        if (run is not null && inFlight == 0 && issued >= run.Requests)
+            run = null;
+        if (run is null && lastProgress.Requested > 0)
+            lastProgress = lastProgress with { Completed = completed, Failed = failed };
+    }
 }

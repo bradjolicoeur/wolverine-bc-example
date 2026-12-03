@@ -1,10 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
-  </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Update="MessagePack" Version="3.1.12" />
-    <PackageReference Include="DFrame.Controller" PrivateAssets="all" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <ProjectReference Include="../../src/CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
     <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />

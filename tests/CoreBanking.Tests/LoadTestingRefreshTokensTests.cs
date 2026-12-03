@@ -81,7 +81,8 @@ public sealed class LoadTestingRefreshTokensTests : IDisposable
         Assert.Equal(expectedRequests, identity.Requests.Count);
         var run = Assert.Single(dispatcher.Runs);
         Assert.Equal("EOD audit job (closed persistence journey)", run.Workload);
-        Assert.Equal(new("tenantId", "demobank"), Assert.Single(run.Parameters));
+        Assert.Equal("demobank", run.Tenant);
+        Assert.Null(run.AccountIds);
         Assert.NotNull(dispatcher.TokensAtDispatch);
         Assert.Equal(expectedRequests == 0 ? pair.Values.ToArray() : identity.Tokens.ToArray(), dispatcher.TokensAtDispatch.Values.ToArray());
         Assert.Equal(409, (await launcher.StartAsync(form, TestContext.Current.CancellationToken)).StatusCode);
@@ -142,7 +143,7 @@ public sealed class LoadTestingRefreshTokensTests : IDisposable
     {
         var dispatcher = new FakeDispatcher();
         var launcher = Launcher(dispatcher);
-        var form = EodForm(launcher) with { Workload = "deposit", Requests = "400", Concurrency = "3", Workers = "2", Amount = "1.25" };
+        var form = EodForm(launcher) with { Workload = "deposit", Requests = "400", Concurrency = "3", Amount = "1.25" };
         var ct = TestContext.Current.CancellationToken;
         Assert.Equal(400, (await launcher.StartAsync(form with { Requests = "10001" }, ct)).StatusCode);
         Assert.Equal(400, (await launcher.StartAsync(form with { Amount = "1.234" }, ct)).StatusCode);
@@ -159,23 +160,24 @@ public sealed class LoadTestingRefreshTokensTests : IDisposable
             """);
         Assert.Equal(200, (await launcher.StartAsync(form, ct)).StatusCode);
         var run = Assert.Single(dispatcher.Runs);
-        Assert.Equal((400, 3, 2), (run.Requests, run.Concurrency, run.Workers));
-        var parameters = run.Parameters.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal("demobank", parameters["tenantId"]);
-        Assert.Equal("1.25", parameters["amount"]);
-        Assert.Equal("2024-01-15", parameters["businessDate"]);
-        Assert.Equal(accountId, parameters["accountIds"]);
+        Assert.Equal((400, 3), (run.Requests, run.Concurrency));
+        Assert.Equal("demobank", run.Tenant);
+        Assert.Equal("1.25", run.Amount);
+        Assert.Equal("2024-01-15", run.BusinessDate);
+        Assert.Equal(accountId, run.AccountIds);
     }
 
     LoadTestLauncher Launcher(FakeDispatcher dispatcher) =>
-        new(new("demobank", Root, TokenPath, "test", 4), dispatcher, identity.Client, key => secrets.GetValueOrDefault(key));
+        new(new("demobank", Root, TokenPath, "test", new string('A', 64)),
+            dispatcher, identity.Client, key => secrets.GetValueOrDefault(key));
 
-    static LaunchRequest EodForm(LoadTestLauncher launcher) => new(launcher.Ticket, "eod", "20", "2", "1", "");
+    static LaunchRequest EodForm(LoadTestLauncher launcher) => new(launcher.Ticket, "eod", "20", "2", "");
 
     sealed class FakeDispatcher : ILoadTestDispatch
     {
         public bool IsRunning => false;
-        public int ConnectedWorkers => 4;
+        public int ConnectedWorkers => 1;
+        public LoadTestProgress Progress => new(null, null, 0, 0, 0);
         public bool HasWorkload(string name) => true;
         public List<BoundedRun> Runs { get; } = [];
         public Func<Dictionary<string, string>>? OnStart { get; init; }
@@ -186,6 +188,8 @@ public sealed class LoadTestingRefreshTokensTests : IDisposable
             TokensAtDispatch = OnStart?.Invoke();
             return true;
         }
+        public K6WorkItem? Claim() => null;
+        public bool Complete(K6Completion completion) => false;
     }
 
     [Theory]

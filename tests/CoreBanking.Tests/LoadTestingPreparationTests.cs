@@ -35,12 +35,11 @@ public sealed class LoadTestingPreparationTests
     public void CommandsShareThePrivateTokenFileAndSelectedDefinitionWithoutSecrets()
     {
         var options = Options(("Tenant", "harborcu"), ("SeedAccounts", "3"), ("SeedSet", "local02"),
-            ("WorkerCount", "4"),
             ("BusinessDate", "2026-01-02"), ("SeedWaitTimeoutSeconds", "12"),
             ("TellerPassword", "never-an-argument"), ("OperationsPassword", "also-never-an-argument"));
         Assert.Equal("local02", options.SeedSet);
         Assert.Matches(@"\A[a-z0-9][a-z0-9-]{0,31}\z", options.SeedSet);
-        Assert.Equal("local02", Options(("SeedSet", "local02"), ("WorkerCount", "1")).SeedSet);
+        Assert.Equal("local02", Options(("SeedSet", "local02")).SeedSet);
         Assert.Equal(new[] { "run", "--file", "scripts/load-testing/refresh_tokens.cs", "--", "harborcu", "--non-interactive",
             "--token-file", PrivateTokens }, options.RefreshArguments());
         Assert.Equal(new[] { "run", "--file", "scripts/load-testing/seed.cs", "--", "harborcu",
