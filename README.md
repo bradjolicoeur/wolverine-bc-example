@@ -711,18 +711,18 @@ remains the local shared-credential boundary described above, not signed delegat
 
 ## Development load testing
 
-Start the Development-only, opt-in Aspire topology with
-`dotnet run --project src/CoreBanking.AppHost -- --LoadTesting:Enabled=true`.
-Aspire runs the **C# token refresh and seeder** (.NET 10; no Python required for
-preparation), then starts the controller and k6 only after successful preparation.
-k6 idles until a bounded workload is manually submitted through the launcher;
-startup does not send measured banking traffic. Without `LoadTesting:SeedSet`,
-each AppHost launch creates one fresh seed set; retries within that launch reuse it.
-The `loadtest-seed` log's manifest identifies the exact set for recovery. A new
-launch creates a new bounded account pool even if the database persists; set
-`LoadTesting:SeedSet=<name>` explicitly to reuse a pool on the same live database.
-Never delete stale manifests. See the [local k6 load-test guide](docs/validation/k6-load-testing.md)
-for credentials, settings, readiness, recovery, bounded workloads, and dashboards.
+The Development-only `LoadTesting:Enabled=true` flag explicitly opts into a
+finite native-k6 run. Aspire first refreshes local fixture tokens, seeds and
+verifies accounts, refreshes tokens again, then starts k6; default profile is
+one-iteration smoke. Select `LoadTesting:Profile=stepped` for the 15-minute
+10-to-100-VU profile, or `LoadTesting:Workload=eod` for the accepted-and-persisted
+EOD audit-job flow. Without `LoadTesting:SeedSet`, each launch creates a fresh
+pool; a named set reuses its manifest for safe recovery. The stepped deposit
+profile requires 100 seeded accounts and assigns one account to each VU, with
+at least 500 ms between transaction admissions per account. No custom controller
+or work queue is involved. See the [local k6 load-test guide](docs/validation/k6-load-testing.md)
+for exact configuration, private token handling, direct native-k6 commands,
+recovery, and dashboards.
 
 ## Tests and CI
 

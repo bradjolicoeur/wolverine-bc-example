@@ -22,6 +22,5 @@
     <Project Path="src/CoreBanking.Finance.Service/CoreBanking.Finance.Service.csproj" />
     <Project Path="src/CoreBanking.Products.Service/CoreBanking.Products.Service.csproj" />
     <Project Path="src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
-    <Project Path="tests/CoreBanking.LoadTests.Controller/CoreBanking.LoadTests.Controller.csproj" />
   </Folder>
 </Solution>

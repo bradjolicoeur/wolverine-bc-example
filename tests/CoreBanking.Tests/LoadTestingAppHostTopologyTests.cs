@@ -12,19 +12,15 @@ public sealed class LoadTestingAppHostTopologyTests
 {
     private static readonly string[] LoadTestResources =
         ["loadtest-otel-collector", "loadtest-prometheus", "loadtest-grafana",
-            "loadtest-controller", "loadtest-tokens", "loadtest-seed", "loadtest-k6"];
+            "loadtest-tokens", "loadtest-seed", "loadtest-final-tokens", "loadtest-k6"];
 
     [Fact]
-    public async Task EnabledTopologyAddsK6AfterPreparationAndObservabilityResources()
+    public async Task EnabledTopologyAddsFiniteNativeK6AfterPreparationAndObservabilityResources()
     {
         await using var appHost = await CreateAsync("true");
 
         foreach (var name in LoadTestResources)
             Assert.Contains(appHost.Resources, resource => resource.Name == name);
-        Assert.DoesNotContain(appHost.Resources, resource =>
-            resource.Name.Contains("dframe", StringComparison.OrdinalIgnoreCase) ||
-            resource.Name.StartsWith("dframe-worker-", StringComparison.Ordinal));
-
         var registrations = appHost.Services.BuildServiceProvider()
             .GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
             .Select(registration => registration.Name).ToHashSet();
@@ -40,24 +36,13 @@ public sealed class LoadTestingAppHostTopologyTests
             Assert.Contains(healthCheck.Key, registrations);
         }
 
-        var launcher = Assert.IsType<ProjectResource>(
-            Assert.Single(appHost.Resources, resource => resource.Name == "loadtest-controller"));
-        var launchEndpoint = Assert.Single(launcher.Annotations.OfType<EndpointAnnotation>(),
-            endpoint => endpoint.Name == "http");
-        Assert.Equal("http", launchEndpoint.Name);
-        Assert.Equal(7312, launchEndpoint.Port);
-        Assert.False(launchEndpoint.IsProxied);
-        var controlEndpoint = Assert.Single(launcher.Annotations.OfType<EndpointAnnotation>(),
-            endpoint => endpoint.Name == "control");
-        Assert.Equal(7313, controlEndpoint.Port);
-        Assert.Equal(7312, controlEndpoint.TargetPort);
-        Assert.True(controlEndpoint.IsProxied);
-
         var k6 = Assert.Single(appHost.Resources, resource => resource.Name == "loadtest-k6");
         var dashboard = Assert.Single(k6.Annotations.OfType<EndpointAnnotation>(),
             endpoint => endpoint.Name == "dashboard");
         Assert.Equal("dashboard", dashboard.Name);
         Assert.Equal(5665, dashboard.Port);
+        Assert.DoesNotContain(appHost.Resources, resource =>
+            resource.Name.Contains("controller", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -66,8 +51,6 @@ public sealed class LoadTestingAppHostTopologyTests
         await using var appHost = await CreateAsync("false");
 
         Assert.DoesNotContain(appHost.Resources, resource => LoadTestResources.Contains(resource.Name));
-        Assert.DoesNotContain(appHost.Resources, resource =>
-            resource.Name.Contains("dframe", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

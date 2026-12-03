@@ -40,7 +40,7 @@ internal static class SeedProgram
     {
         if (tenant is not ("demobank" or "harborcu")) throw new SeedException("Only demobank and harborcu are supported.");
         if (!Regex.IsMatch(set, @"\A[a-z0-9][a-z0-9-]{0,31}\z")) throw new SeedException("Seed set must be 1–32 lowercase ASCII letters, digits or hyphens.");
-        if (count is < 1 or > 32) throw new SeedException("Account count must be 1–32.");
+        if (count is < 1 or > 100) throw new SeedException("Account count must be 1–100.");
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) || parsed == DateOnly.MinValue || parsed > Today())
             throw new SeedException("Business date must be yyyy-MM-dd, non-default and not in the future.");
         if (timeout is < 1 or > 600) throw new SeedException("Wait timeout must be 1–600 seconds per stage.");
@@ -51,7 +51,7 @@ internal static class SeedProgram
     {
         if (args.Contains("--help") || args.Contains("-h"))
         {
-            Console.WriteLine("Usage: dotnet run --file scripts/load-testing/seed.cs -- TENANT [--accounts 1..32] [--seed-set NAME] [--business-date yyyy-MM-dd] [--wait-timeout 1..600] [--token-file PATH]");
+            Console.WriteLine("Usage: dotnet run --file scripts/load-testing/seed.cs -- TENANT [--accounts 1..100] [--seed-set NAME] [--business-date yyyy-MM-dd] [--wait-timeout 1..600] [--token-file PATH]");
             return 0;
         }
         try
@@ -68,7 +68,7 @@ internal static class SeedProgram
                 var value = args[++i];
                 switch (args[i - 1])
                 {
-                    case "--accounts": if (!int.TryParse(value, out count)) throw new SeedException("Account count must be 1–32."); break;
+                    case "--accounts": if (!int.TryParse(value, out count)) throw new SeedException("Account count must be 1–100."); break;
                     case "--seed-set": set = value; break;
                     case "--business-date": date = value; break;
                     case "--wait-timeout": if (!int.TryParse(value, out timeout)) throw new SeedException("Wait timeout must be 1–600 seconds per stage."); break;

@@ -32,6 +32,9 @@
   "clients": [
     {
       "clientId": "core-banking-api",
+      "attributes": {
+        "access.token.lifespan": "1800"
+      },
       "enabled": true,
       "publicClient": true,
       "protocol": "openid-connect",

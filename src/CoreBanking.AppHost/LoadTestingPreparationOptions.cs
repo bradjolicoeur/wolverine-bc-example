@@ -5,14 +5,32 @@ using Microsoft.Extensions.Configuration;
 namespace CoreBanking.AppHost;
 
 public sealed record LoadTestingPreparationOptions(
-    string Tenant, int Accounts, string SeedSet, string? BusinessDate, int WaitTimeout, string TokenFilePath)
+    string Tenant, int Accounts, string SeedSet, string? BusinessDate, int WaitTimeout, string TokenFilePath,
+    string Workload, string Profile, string Amount)
 {
+    public const int SteppedPeakVus = 100;
+    public const int SteppedDurationSeconds = 900;
+    public const int MinimumRunTokenLifetimeSeconds = SteppedDurationSeconds + 60;
+
     public static LoadTestingPreparationOptions FromConfiguration(IConfiguration configuration, string root)
     {
         var tenant = configuration["LoadTesting:Tenant"] ?? "demobank";
         if (tenant is not ("demobank" or "harborcu"))
             throw new InvalidOperationException("LoadTesting:Tenant must be demobank or harborcu.");
-        var accounts = Number("SeedAccounts", 4, 1, 32);
+        var workload = configuration["LoadTesting:Workload"] ?? "deposit";
+        if (workload is not ("deposit" or "eod"))
+            throw new InvalidOperationException("LoadTesting:Workload must be deposit or eod.");
+        var profile = configuration["LoadTesting:Profile"] ?? "smoke";
+        if (profile is not ("smoke" or "stepped"))
+            throw new InvalidOperationException("LoadTesting:Profile must be smoke or stepped.");
+        var amount = configuration["LoadTesting:Amount"] ?? "1.25";
+        if (!decimal.TryParse(amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsedAmount) ||
+            parsedAmount is < 0.01m or > 1_000m || decimal.Round(parsedAmount, 2) != parsedAmount)
+            throw new InvalidOperationException("LoadTesting:Amount must be 0.01–1,000.00 with at most two decimal places.");
+        var defaultAccounts = workload == "deposit" && profile == "stepped" ? SteppedPeakVus : 4;
+        var accounts = Number("SeedAccounts", defaultAccounts, 1, SteppedPeakVus);
+        if (workload == "deposit" && profile == "stepped" && accounts < SteppedPeakVus)
+            throw new InvalidOperationException("Stepped deposit runs need LoadTesting:SeedAccounts=100 so every active VU has a distinct account.");
         var timeout = Number("SeedWaitTimeoutSeconds", 120, 1, 600);
         var set = configuration["LoadTesting:SeedSet"];
         if (set is null)
@@ -33,7 +51,8 @@ public sealed record LoadTestingPreparationOptions(
         var relative = Path.GetRelativePath(Path.GetFullPath(root), tokenFile);
         if (relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal) && !Path.IsPathFullyQualified(relative))
             throw new InvalidOperationException("LoadTesting:TokenFilePath must be outside the repository.");
-        return new(tenant, accounts, set, date, timeout, tokenFile);
+        return new(tenant, accounts, set, date, timeout, tokenFile, workload, profile,
+            parsedAmount.ToString("0.00", CultureInfo.InvariantCulture));
 
         int Number(string name, int fallback, int min, int max)
         {
@@ -45,9 +64,10 @@ public sealed record LoadTestingPreparationOptions(
         }
     }
 
-    public string[] RefreshArguments() =>
+    public string[] RefreshArguments(int minimumLifetimeSeconds = 5) =>
         ["run", "--file", "scripts/load-testing/refresh_tokens.cs", "--", Tenant,
-            "--non-interactive", "--token-file", TokenFilePath];
+            "--non-interactive", "--token-file", TokenFilePath,
+            "--minimum-lifetime-seconds", minimumLifetimeSeconds.ToString(CultureInfo.InvariantCulture)];
 
     public string[] SeedArguments() =>
         ["run", "--file", "scripts/load-testing/seed.cs", "--", Tenant,

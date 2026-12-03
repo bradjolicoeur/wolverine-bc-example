@@ -16,12 +16,15 @@ public sealed class LoadTestingPreparationTests
             .Build(), Root);
 
     [Fact]
-    public void DefaultsUseASmallLaunchScopedPoolAndLeaveDateToManifestRecovery()
+    public void DefaultsUseAProfileSizedPoolAndSmokeProfile()
     {
         var options = Options();
         var nextLaunch = Options();
         Assert.Equal("demobank", options.Tenant);
         Assert.Equal(4, options.Accounts);
+        Assert.Equal("deposit", options.Workload);
+        Assert.Equal("smoke", options.Profile);
+        Assert.Equal("1.25", options.Amount);
         Assert.Matches(@"\Alaunch-[a-f0-9]{24}\z", options.SeedSet);
         Assert.NotEqual(options.SeedSet, nextLaunch.SeedSet);
         Assert.Equal(120, options.WaitTimeout);
@@ -41,7 +44,9 @@ public sealed class LoadTestingPreparationTests
         Assert.Matches(@"\A[a-z0-9][a-z0-9-]{0,31}\z", options.SeedSet);
         Assert.Equal("local02", Options(("SeedSet", "local02")).SeedSet);
         Assert.Equal(new[] { "run", "--file", "scripts/load-testing/refresh_tokens.cs", "--", "harborcu", "--non-interactive",
-            "--token-file", PrivateTokens }, options.RefreshArguments());
+            "--token-file", PrivateTokens, "--minimum-lifetime-seconds", "5" }, options.RefreshArguments());
+        Assert.Equal(960, LoadTestingPreparationOptions.MinimumRunTokenLifetimeSeconds);
+        Assert.Equal(900, LoadTestingPreparationOptions.SteppedDurationSeconds);
         Assert.Equal(new[] { "run", "--file", "scripts/load-testing/seed.cs", "--", "harborcu",
             "--accounts", "3", "--seed-set", "local02", "--wait-timeout", "12", "--token-file", PrivateTokens,
             "--business-date", "2026-01-02" }, options.SeedArguments());
@@ -51,8 +56,13 @@ public sealed class LoadTestingPreparationTests
     [InlineData("Tenant", "unknown")]
     [InlineData("Tenant", "")]
     [InlineData("SeedAccounts", "0")]
-    [InlineData("SeedAccounts", "33")]
+    [InlineData("SeedAccounts", "101")]
     [InlineData("SeedAccounts", "oops")]
+    [InlineData("Workload", "unknown")]
+    [InlineData("Profile", "long")]
+    [InlineData("Amount", "0")]
+    [InlineData("Amount", "1.001")]
+    [InlineData("Amount", "1001")]
     [InlineData("SeedWaitTimeoutSeconds", "0")]
     [InlineData("SeedWaitTimeoutSeconds", "601")]
     [InlineData("SeedWaitTimeoutSeconds", "invalid")]
@@ -77,6 +87,16 @@ public sealed class LoadTestingPreparationTests
         Assert.Throws<InvalidOperationException>(() => Options(("TokenFilePath", Path.Combine(Root, "artifacts/tokens.json"))));
         var sibling = Root + "-private/tokens.json";
         Assert.Equal(sibling, Options(("TokenFilePath", sibling)).TokenFilePath);
+    }
+
+    [Fact]
+    public void SteppedDepositRequiresOneAccountPerPeakVu()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Options(("Profile", "stepped"), ("Workload", "deposit"), ("SeedAccounts", "99")));
+        Assert.Contains("SeedAccounts=100", error.Message);
+        Assert.Equal(99, Options(("Profile", "stepped"), ("Workload", "eod"), ("SeedAccounts", "99")).Accounts);
+        Assert.Equal(100, Options(("Profile", "stepped")).Accounts);
     }
 
     [Theory]

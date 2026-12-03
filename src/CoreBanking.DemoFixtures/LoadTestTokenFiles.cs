@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CoreBanking.DemoFixtures;
 
-// Shared by the local preparation scripts and launcher. APIs still verify JWT signatures.
+// Shared by the local preparation scripts. APIs still verify JWT signatures.
 public static class LoadTestTokenFiles
 {
     [DllImport("libc", SetLastError = true)] static extern int open(string path, int flags, int mode);
@@ -137,7 +137,7 @@ public static class LoadTestTokenFiles
             }
             catch (Exception)
             {
-                throw new InvalidOperationException($"{name} token must have the selected local tenant/issuer, API audience, {role} role and current expiry; refresh local tokens.");
+                throw new InvalidOperationException($"{name} token must have the selected local tenant/issuer, API audience, {role} role and at least {minimumLifetimeSeconds} seconds of remaining lifetime; refresh local tokens.");
             }
         }
     }

@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
-    <ProjectReference Include="../../src/CoreBanking.DemoFixtures/CoreBanking.DemoFixtures.csproj" />
-    <ProjectReference Include="../../src/CoreBanking.ServiceDefaults/CoreBanking.ServiceDefaults.csproj" />
-  </ItemGroup>
-</Project>
