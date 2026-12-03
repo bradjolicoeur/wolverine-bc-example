@@ -51,7 +51,7 @@ internal static class RefreshTokensProgram
     {
         if (args.Contains("--help") || args.Contains("-h"))
         {
-            await output.WriteLineAsync("Usage: dotnet run --file scripts/load-testing/refresh_tokens.cs -- TENANT [--token-file PATH] [--non-interactive]\nNoninteractive mode requires LOADTEST_TELLER_PASSWORD and LOADTEST_OPERATIONS_PASSWORD environment secrets.");
+            await output.WriteLineAsync("Usage: dotnet run --file scripts/load-testing/refresh_tokens.cs -- TENANT [--token-file PATH] [--minimum-lifetime-seconds SECONDS] [--non-interactive]\nNoninteractive mode requires LOADTEST_TELLER_PASSWORD and LOADTEST_OPERATIONS_PASSWORD environment secrets.");
             return 0;
         }
         try
@@ -61,6 +61,7 @@ internal static class RefreshTokensProgram
             LoadTestTokenFiles.RequireTenant(tenant);
             var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ".corebanking-load-tests", "tokens.json");
+            var minimumLifetimeSeconds = 5;
             var noninteractive = false;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 1; i < args.Length; i++)
@@ -70,6 +71,11 @@ internal static class RefreshTokensProgram
                 {
                     case "--non-interactive": noninteractive = true; break;
                     case "--token-file" when i + 1 < args.Length: path = args[++i]; break;
+                    case "--minimum-lifetime-seconds" when i + 1 < args.Length:
+                        if (!int.TryParse(args[++i], out minimumLifetimeSeconds) ||
+                            minimumLifetimeSeconds is < 1 or > 3600)
+                            throw new InvalidOperationException("Minimum token lifetime must be 1–3600 seconds.");
+                        break;
                     default: throw new InvalidOperationException("Unknown refresh option or missing value; use --help.");
                 }
             }
@@ -77,8 +83,9 @@ internal static class RefreshTokensProgram
             var identity = noninteractive
                 ? LoadTestTokenAcquisition.LocalIdentities(tenant, environment)
                 : role => prompt.Read(tenant, role);
-            await LoadTestTokenAcquisition.RefreshAsync(http, path, tenant, root, identity, requestTimeout: requestTimeout);
-            await output.WriteLineAsync($"Short-lived {tenant} tokens saved privately. Idle workers reload automatically; no topology restart is needed.");
+            await LoadTestTokenAcquisition.RefreshAsync(http, path, tenant, root, identity,
+                minimumLifetimeSeconds, requestTimeout: requestTimeout);
+            await output.WriteLineAsync($"Local {tenant} tokens saved privately with the requested minimum lifetime.");
             return 0;
         }
         catch (InvalidOperationException error)

@@ -19,11 +19,12 @@ public sealed class LoadTestingSeedTests : IDisposable
     public void ValidationAndStableIdentifiers()
     {
         Assert.True(File.Exists(Path.Combine(SourceRoot(), "scripts/load-testing/seed.cs")));
-        Assert.Equal("a70c697c-2b70-c395-9ee4-72417d40d427", StableId("demobank", "dframe-seed-v1:demobank:tests:party"));
-        Assert.Equal("e2bf2536-496c-5201-a038-ab2834fbc98e", StableId("demobank", "dframe-seed-v1:demobank:tests:account-0", true));
+        Assert.Equal("51197ba2-d973-f51f-392a-e360c76accc1", StableId("demobank", "loadtest-seed-v1:demobank:tests:party"));
+        Assert.Equal("6fecfc3a-f412-5434-9b2e-742619bef242", StableId("demobank", "loadtest-seed-v1:demobank:tests:account-0", true));
         Assert.Throws<SeedException>(() => Config("other", "tests", 1, "2026-01-02", 1));
         Assert.Throws<SeedException>(() => Config("demobank", "../bad", 1, "2026-01-02", 1));
-        Assert.Throws<SeedException>(() => Config("demobank", "tests", 33, "2026-01-02", 1));
+        Assert.Equal(100, Config("demobank", "tests", 100, "2026-01-02", 1)["accounts"]!.GetValue<int>());
+        Assert.Throws<SeedException>(() => Config("demobank", "tests", 101, "2026-01-02", 1));
         Assert.Throws<SeedException>(() => Config("demobank", "tests", 1, "0001-01-01", 1));
         Assert.Throws<SeedException>(() => Config("demobank", "tests", 1, "2026-01-02", 601));
     }

@@ -1,4 +1,23 @@
 receivers:
+  sqlquery/database-size:
+    driver: postgres
+    host: postgres
+    port: 5432
+    database: postgres
+    username: postgres
+    password: ${env:LOADTEST_POSTGRES_PASSWORD}
+    additional_params:
+      sslmode: disable
+    collection_interval: 30s
+    max_open_conn: 1
+    queries:
+      - sql: "SELECT datname AS database_name, pg_database_size(oid) AS size_bytes FROM pg_database WHERE datallowconn AND NOT datistemplate"
+        metrics:
+          - metric_name: loadtest.postgresql.database.size
+            value_column: size_bytes
+            attribute_columns: [database_name]
+            unit: By
+            description: On-disk size of the PostgreSQL database.
   otlp:
     protocols:
       grpc:
@@ -40,6 +59,6 @@ service:
   extensions: [health_check]
   pipelines:
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, sqlquery/database-size]
       processors: [memory_limiter, batch]
       exporters: [prometheus]

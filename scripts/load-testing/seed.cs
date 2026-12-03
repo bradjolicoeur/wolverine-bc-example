@@ -22,7 +22,8 @@ return await SeedProgram.MainAsync(args);
 
 internal static class SeedProgram
 {
-    const string Version = "dframe-seed-v1";
+    const string Version = "loadtest-seed-v1";
+    const string LegacyVersion = "dframe-seed-v1";
     static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
     static readonly Dictionary<string, int> Ports = new() { ["party"] = 18085, ["products"] = 18086, ["accounts"] = 18081, ["finance"] = 18082 };
     static readonly HashSet<string> EligibilityErrors = [
@@ -39,7 +40,7 @@ internal static class SeedProgram
     {
         if (tenant is not ("demobank" or "harborcu")) throw new SeedException("Only demobank and harborcu are supported.");
         if (!Regex.IsMatch(set, @"\A[a-z0-9][a-z0-9-]{0,31}\z")) throw new SeedException("Seed set must be 1–32 lowercase ASCII letters, digits or hyphens.");
-        if (count is < 1 or > 32) throw new SeedException("Account count must be 1–32.");
+        if (count is < 1 or > 100) throw new SeedException("Account count must be 1–100.");
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) || parsed == DateOnly.MinValue || parsed > Today())
             throw new SeedException("Business date must be yyyy-MM-dd, non-default and not in the future.");
         if (timeout is < 1 or > 600) throw new SeedException("Wait timeout must be 1–600 seconds per stage.");
@@ -50,7 +51,7 @@ internal static class SeedProgram
     {
         if (args.Contains("--help") || args.Contains("-h"))
         {
-            Console.WriteLine("Usage: dotnet run --file scripts/load-testing/seed.cs -- TENANT [--accounts 1..32] [--seed-set NAME] [--business-date yyyy-MM-dd] [--wait-timeout 1..600] [--token-file PATH]");
+            Console.WriteLine("Usage: dotnet run --file scripts/load-testing/seed.cs -- TENANT [--accounts 1..100] [--seed-set NAME] [--business-date yyyy-MM-dd] [--wait-timeout 1..600] [--token-file PATH]");
             return 0;
         }
         try
@@ -67,7 +68,7 @@ internal static class SeedProgram
                 var value = args[++i];
                 switch (args[i - 1])
                 {
-                    case "--accounts": if (!int.TryParse(value, out count)) throw new SeedException("Account count must be 1–32."); break;
+                    case "--accounts": if (!int.TryParse(value, out count)) throw new SeedException("Account count must be 1–100."); break;
                     case "--seed-set": set = value; break;
                     case "--business-date": date = value; break;
                     case "--wait-timeout": if (!int.TryParse(value, out timeout)) throw new SeedException("Wait timeout must be 1–600 seconds per stage."); break;
@@ -237,19 +238,28 @@ internal static class SeedProgram
         public JsonObject Commands => (JsonObject)Data["commands"]!;
         public Manifest(string path, JsonObject config)
         {
-            this.path = path; Config = config; UnixFiles.SafePath(path);
+            this.path = path; UnixFiles.SafePath(path);
             if (File.Exists(path))
             {
                 try
                 {
                     Data = StrictJson(UnixFiles.ReadManifest(path)) as JsonObject ?? throw new JsonException();
-                    if (!Equal(Data["config"], config) || Data["commands"] is not JsonObject commands ||
+                    var existingConfig = Data["config"] as JsonObject;
+                    var legacyConfig = config.DeepClone().AsObject();
+                    legacyConfig["version"] = LegacyVersion;
+                    if (!(Equal(existingConfig, config) || Equal(existingConfig, legacyConfig)) ||
+                        Data["commands"] is not JsonObject commands ||
                         commands.Any(c => c.Value is not JsonObject o || o["request"] is not JsonObject || o.ContainsKey("done") && (o["done"] is not JsonValue v || !v.TryGetValue<bool>(out _))))
                         throw new SeedException("Manifest definition differs; retain it and select a new --seed-set.");
+                    Config = existingConfig!.DeepClone().AsObject();
                 }
                 catch (JsonException) { throw new SeedException("Invalid manifest; retain it and select a new --seed-set."); }
             }
-            else Data = new JsonObject { ["config"] = config.DeepClone(), ["commands"] = new JsonObject() };
+            else
+            {
+                Config = config;
+                Data = new JsonObject { ["config"] = config.DeepClone(), ["commands"] = new JsonObject() };
+            }
         }
         public void Save() => UnixFiles.Save(path, Encoding.UTF8.GetBytes(Data.ToJsonString(Pretty) + "\n"));
     }
@@ -304,11 +314,11 @@ internal static class SeedProgram
             this.http = http; this.state = state; this.timeout = timeout;
             tenant = S(state.Config, "tenantId")!; date = S(state.Config, "businessDate")!;
             count = state.Config["accounts"]!.GetValue<int>();
-            prefix = $"{Version}:{tenant}:{S(state.Config, "seedSet")}";
+            prefix = $"{S(state.Config, "version")}:{tenant}:{S(state.Config, "seedSet")}";
             basePath = $"/api/tenants/{tenant}";
             partyId = StableId(tenant, Key("party")); productId = StableId(tenant, Key("product"));
             accountIds = Enumerable.Range(0, count).Select(i => StableId(tenant, Key($"account-{i}"), true)).ToArray();
-            name = $"SYNTHETIC DFrame {S(state.Config, "seedSet")}";
+            name = $"{(S(state.Config, "version") == LegacyVersion ? "SYNTHETIC DFrame" : "SYNTHETIC LOADTEST")} {S(state.Config, "seedSet")}";
             document = $"DEMO-APPROVE-{prefix}";
             maskedDocument = "DEMO-****" + new string(document.Where(char.IsAsciiLetterOrDigit).ToArray())[^4..].ToUpperInvariant();
             code = "LT-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(prefix)))[..16];

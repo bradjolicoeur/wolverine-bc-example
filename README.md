@@ -711,19 +711,18 @@ remains the local shared-credential boundary described above, not signed delegat
 
 ## Development load testing
 
-Start the Development-only DFrame harness with
-`dotnet run --project src/CoreBanking.AppHost -- --LoadTesting:Enabled=true`.
-Aspire automatically runs the **C# token refresh and seeder** (.NET 10; no Python
-required for preparation), then
-starts workers only after successful preparation. **Measured load remains manual.**
-When no `LoadTesting:SeedSet` is supplied, each AppHost launch creates one fresh
-seed set for its automatic preparation job; retries within that launch reuse it.
-The `loadtest-seed` log's manifest path identifies the exact set for recovery. A
-new launch creates a new bounded account pool even if the database persists; set
-`LoadTesting:SeedSet=<name>` explicitly when you intend to reuse a pool on the same
-live database. Never delete stale manifests. See the [local load-test
-guide](docs/validation/dframe-load-testing.md) for credential provisioning, startup
-settings, readiness logs, recovery, bounded workloads, and ledger reconciliation.
+The Development-only `LoadTesting:Enabled=true` flag explicitly opts into a
+finite native-k6 run. Aspire first refreshes local fixture tokens, seeds and
+verifies accounts, refreshes tokens again, then starts k6; default profile is
+one-iteration smoke. Select `LoadTesting:Profile=stepped` for the 15-minute
+10-to-100-VU profile, or `LoadTesting:Workload=eod` for the accepted-and-persisted
+EOD audit-job flow. Without `LoadTesting:SeedSet`, each launch creates a fresh
+pool; a named set reuses its manifest for safe recovery. The stepped deposit
+profile requires 100 seeded accounts and assigns one account to each VU, with
+at least 500 ms between transaction admissions per account. No custom controller
+or work queue is involved. See the [local k6 load-test guide](docs/validation/k6-load-testing.md)
+for exact configuration, private token handling, direct native-k6 commands,
+recovery, and dashboards.
 
 ## Tests and CI
 
